@@ -8,13 +8,23 @@ const out = path.join(__dirname, "../ui/themes.js");
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 
 const families = [
-  ["vscode-2026", "VS Code 2026", "Dark 2026", "Light 2026"],
-  ["vscode-modern", "VS Code Modern", "Dark Modern", "Light Modern"],
-  ["vscode-plus", "VS Code Plus", "Dark+", "Light+"],
-  ["visual-studio", "Visual Studio", "Visual Studio Dark", "Visual Studio Light"],
-  ["high-contrast", "VS Code High Contrast", "Default High Contrast", "Default High Contrast Light"],
-  ["solarized", "Solarized", "Solarized Dark", "Solarized Light"]
+  ["vscode-2026", "Blueberry Slate", "Dark 2026", "Light 2026"],
+  ["vscode-modern", "Rainy Rooftop", "Dark Modern", "Light Modern"],
+  ["vscode-plus", "Steel Bluebell", "Dark+", "Light+"],
+  ["visual-studio", "Pencil & Porcelain", "Visual Studio Dark", "Visual Studio Light"],
+  ["high-contrast", "Campfire Contrast", "Default High Contrast", "Default High Contrast Light"],
+  ["solarized", "Teal & Toast", "Solarized Dark", "Solarized Light"]
 ];
+
+const folioLabels = {
+  Abyss:"Midnight Tide",
+  "Kimbie Dark":"Cinnamon Sand",
+  Monokai:"Olive Pebble",
+  "Monokai Dimmed":"Charcoal Mist",
+  "Quiet Light":"Lavender Hush",
+  Red:"Cherry Jam",
+  "Tomorrow Night Blue":"Moonlit Denim"
+};
 
 const sources = new Map();
 for (const entry of fs.readdirSync(root).sort()) {
@@ -147,7 +157,7 @@ function opposite(palette, mode) {
 
 const catalog = {
   "paper-ink": {
-    label:"Paper + Ink",
+    label:"Cocoa & Parchment",
     dark:complete({bg:"#211d19",surface:"#292420",raised:"#38302a",soft:"#302923",ink:"#efe2cc",
       muted:"#c3b29b",line:"#4a3e33",accent:"#d28c72"}, "dark"),
     light:{bg:"#f4efe4",surface:"#fbf8f0",raised:"#e9e2d4",soft:"#f1ebdf",ink:"#242724",
@@ -161,11 +171,11 @@ for (const [name, source] of sources) {
   if (joined.has(name)) continue;
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const base = "vscode-" + slug;
-  let id = base, label = source.label;
+  const displayName = folioLabels[name] ?? source.label + " Palette";
+  let id = base, label = displayName;
   for (let suffix = 2; families.some(([key]) => key === id); suffix++) id = base + "-" + suffix;
   const usedLabels = [catalog["paper-ink"].label, ...families.map(([, label]) => label)];
-  if (usedLabels.includes(label)) label += " (VS Code)";
-  for (let suffix = 2; usedLabels.includes(label); suffix++) label = source.label + " (VS Code " + suffix + ")";
+  for (let suffix = 2; usedLabels.includes(label); suffix++) label = displayName + " (" + suffix + ")";
   families.push([id, label, source.mode === "dark" ? name : null, source.mode === "light" ? name : null]);
 }
 
