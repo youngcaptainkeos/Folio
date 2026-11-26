@@ -1120,42 +1120,67 @@ function selectWords(state) {
           rects:[...lines.values()].map(([x,y,r,b]) => [x,y,r-x,b-y])};
 }
 
-$("pages").addEventListener("pointerdown", event => {
-  const word = event.target.closest(".word");
-  if (!word || event.button !== 0) return;
-  event.preventDefault();
-  clearSelection();
+function wordSelection(word) {
   const sheet = word.closest(".sheet");
   const doc = chunks.get(sheet.closest(".deck-section"));
   const index = Number(word.dataset.word);
   activate(doc, Number(sheet.dataset.page));
-  drag = {sheet, doc, start:index, end:index, layer:word.parentElement, pointer:event.pointerId};
-  drag.layer.setPointerCapture(event.pointerId);
-  drag.layer.classList.add("selecting");
-  selectWords(drag);
+  return {sheet, doc, start:index, end:index, layer:word.parentElement};
+}
+
+document.addEventListener("pointerdown", event => {
+  if (selection && !$("selectionToolbar").contains(event.target)) clearSelection();
+}, true);
+
+$("pages").addEventListener("pointerdown", event => {
+  const word = event.target.closest(".word");
+  if (!word || event.button !== 0 || event.isPrimary === false) return;
+  drag = {...wordSelection(word), pointer:event.pointerId, x:event.clientX, y:event.clientY, started:false};
 });
 
-$("pages").addEventListener("pointermove", event => {
+function updateWordDrag(event) {
   if (!drag || event.pointerId !== drag.pointer) return;
+  const starting = !drag.started;
+  if (starting) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+    drag.started = true;
+    if (event.type === "pointermove") drag.layer.setPointerCapture(event.pointerId);
+    drag.layer.classList.add("selecting");
+  }
   const index = closestWord(drag.layer, drag.sheet.words, event.clientX, event.clientY);
-  if (index !== null && index !== drag.end) {
+  if (index !== null && (starting || index !== drag.end)) {
     drag.end = index;
     selectWords(drag);
   }
-});
+}
 
-$("pages").addEventListener("pointerup", event => {
-  if (!drag || event.pointerId !== drag.pointer) return;
-  selection = selectWords(drag);
-  drag.layer.classList.remove("selecting");
-  drag = null;
+function showWordSelection(state, event) {
+  selection = selectWords(state);
   const tools = $("selectionToolbar");
   const stage = tools.parentElement.getBoundingClientRect();
   tools.hidden = false;
   tools.style.left = between(event.clientX - stage.left - 30, 5, stage.width - tools.offsetWidth - 5) + "px";
   tools.style.top = between(event.clientY - stage.top - 45, 47, stage.height - tools.offsetHeight - 5) + "px";
+}
+
+document.addEventListener("pointermove", updateWordDrag);
+document.addEventListener("pointerup", event => {
+  if (!drag || event.pointerId !== drag.pointer) return;
+  updateWordDrag(event);
+  const finished = drag;
+  drag = null;
+  finished.layer.classList.remove("selecting");
+  if (finished.started) showWordSelection(finished, event);
 });
-$("pages").addEventListener("pointercancel", clearSelection);
+document.addEventListener("pointercancel", event => {
+  if (drag?.pointer === event.pointerId) clearSelection();
+});
+$("pages").addEventListener("dblclick", event => {
+  const word = event.target.closest(".word");
+  if (!word || event.button !== 0) return;
+  clearSelection();
+  showWordSelection(wordSelection(word), event);
+});
 
 function placeNotes(sheet, rects) {
   const stage = $("stage") || $("scroll").parentElement;
@@ -1294,8 +1319,6 @@ $("pages").addEventListener("click", event => {
   } else if (event.target.closest(".retry-page")) {
     sheet.failed = false;
     void loadPage(doc, sheet);
-  } else if (!event.target.closest(".word") && !event.target.closest(".words")) {
-    clearSelection();
   }
 });
 
