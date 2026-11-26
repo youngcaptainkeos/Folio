@@ -16,6 +16,7 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
 from study import Study, SUPPORTED
+from spotify import spotify
 
 HERE = Path(__file__).resolve().parent
 UI = (HERE / "ui/index.html").as_uri()
@@ -241,6 +242,9 @@ class ReaderWindow(Gtk.ApplicationWindow):
                 self.call_js("reject", token, str(error))
         elif method == "closeReady":
             self.finish_close()
+        elif method == "spotify":
+            worker = self.app.pool.submit(spotify, *args)
+            worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
         elif method in {"collection", "recent", "metadata", "page", "find_text", "position", "progress", "bookmark",
                         "reading_status", "reset_progress", "rename_collection", "write_clock", "reset_clock",
                         "note", "delete_note", "setting"}:

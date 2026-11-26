@@ -59,6 +59,15 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .window-controls .icon { width:32px; }
 .window-controls .icon svg { width:15px; height:15px; }
 #windowClose:hover { color:white; background:#a43148; }
+.spotify-panel { position:fixed; z-index:16; width:min(275px,calc(100vw - 16px)); padding:8px 12px 10px; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink); box-shadow:0 10px 30px var(--shadow); }
+.spotify-heading,.spotify-actions { display:flex; align-items:center; }
+.spotify-heading { justify-content:space-between; }
+.spotify-heading .icon { width:28px; min-height:28px; }
+.spotify-heading .icon svg { width:14px; height:14px; }
+#spotifyTrack { margin:4px 0 0; overflow-wrap:anywhere; font-size:13px; }
+#spotifyArtist { margin:3px 0 0; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.spotify-actions { justify-content:center; gap:7px; margin-top:6px; }
+.spotify-actions #spotifyToggle { background:var(--raised); border-color:var(--line); }
 .theme-toggle { font-size:12px; }
 .theme-toggle svg { width:15px; height:15px; }
 .theme-toggle[aria-pressed="true"] { color:var(--aux); }

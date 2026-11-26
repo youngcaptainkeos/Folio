@@ -16,6 +16,11 @@ const icons = {
   contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
   note: '<path d="M5 4h14a1 1 0 0 1 1 1v11l-4 4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm11 16v-4h4M8 9h8m-8 4h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
+  music: '<path d="M10 18V5l10-2v12M10 7l10-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/>',
+  play: '<path d="m9 5 11 7-11 7Z"/>',
+  pause: '<path d="M9 5v14m6-14v14"/>',
+  previousTrack: '<path d="M5 5v14m13-14L8 12l10 7Z"/>',
+  nextTrack: '<path d="M19 5v14M6 5l10 7-10 7Z"/>',
   swap: '<path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/>',
   trash: '<path d="M5 7h14m-9-3h4l1 3m-8 0 1 13h8l1-13m-7 4v5m4-5v5"/>',
   export: '<path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/>',
@@ -1140,17 +1145,22 @@ let controlsHintTimer;
 let headerCollapsed = false;
 
 function setHeaderCollapsed(collapsed) {
+  closeSpotify();
   headerCollapsed = collapsed;
   anchorLayout(() => {
     document.body.classList.toggle("collapsed-header", collapsed);
     $("expandHeader").hidden = !collapsed;
+    $("compactSpotifyButton").hidden = !collapsed;
     $("compactSidebarButton").hidden = !collapsed;
   });
   if (!$("reader").hidden) $(collapsed ? "expandHeader" : "collapseHeader").focus({preventScroll:true});
 }
 
 function setControlsHidden(hidden) {
-  if (hidden) closeFind(false);
+  if (hidden) {
+    closeFind(false);
+    closeSpotify();
+  }
   controlsHidden = hidden;
   clearSelection();
   anchorLayout(() => {
@@ -1651,7 +1661,88 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
   settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
   collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
-  windowMaximize:"maximize", windowClose:"close"}).forEach(([id,name]) => buttonIcon(id,name));
+  windowMaximize:"maximize", windowClose:"close", spotifyButton:"music", compactSpotifyButton:"music",
+  spotifyClose:"close", spotifyPrevious:"previousTrack", spotifyNext:"nextTrack",
+  spotifyToggle:"play"}).forEach(([id,name]) => buttonIcon(id,name));
+
+let spotifyAnchor, spotifyTimer, spotifyRequest;
+
+function positionSpotifyPanel() {
+  if (!spotifyAnchor) return;
+  const panel = $("spotifyPanel");
+  const anchor = spotifyAnchor.getBoundingClientRect();
+  panel.style.left = between(anchor.right - panel.offsetWidth, 8, Math.max(8, innerWidth - panel.offsetWidth - 8)) + "px";
+  panel.style.top = (anchor.bottom + 7) + "px";
+}
+
+function closeSpotify(returnFocus = false) {
+  if (!spotifyAnchor) return;
+  const button = spotifyAnchor;
+  spotifyAnchor = null;
+  spotifyRequest = null;
+  clearTimeout(spotifyTimer);
+  $("spotifyPanel").hidden = true;
+  button.setAttribute("aria-expanded", false);
+  if (returnFocus) button.focus({preventScroll:true});
+}
+
+function showSpotifyPlayback(state) {
+  setStudyText("spotifyTrack", state.message || (state.connected ? state.title || "Spotify is connected" :
+    "Open the Spotify desktop app to connect."));
+  setStudyText("spotifyArtist", state.artist || "");
+  const toggle = $("spotifyToggle");
+  const label = state.playing ? "Pause" : "Play";
+  if (toggle.title !== label) {
+    buttonIcon("spotifyToggle", state.playing ? "pause" : "play");
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  }
+  toggle.disabled = !state.canToggle;
+  $("spotifyPrevious").disabled = !state.canPrevious;
+  $("spotifyNext").disabled = !state.canNext;
+}
+
+async function refreshSpotify(action = "status") {
+  if (!spotifyAnchor) return;
+  clearTimeout(spotifyTimer);
+  const request = spotifyRequest = {};
+  try {
+    const state = await call("spotify", action);
+    if (spotifyRequest !== request) return;
+    showSpotifyPlayback(state);
+  } catch {
+    if (spotifyRequest !== request) return;
+    showSpotifyPlayback({message:"Couldn’t connect to Spotify."});
+  }
+  spotifyTimer = setTimeout(() => { void refreshSpotify(); }, 3000);
+}
+
+for (const id of ["spotifyButton", "compactSpotifyButton"]) {
+  $(id).onclick = () => {
+    if (spotifyAnchor === $(id)) {
+      closeSpotify(true);
+      return;
+    }
+    closeSpotify();
+    spotifyAnchor = $(id);
+    spotifyAnchor.setAttribute("aria-expanded", true);
+    showSpotifyPlayback({message:"Connecting to Spotify…"});
+    $("spotifyPanel").hidden = false;
+    positionSpotifyPanel();
+    $("spotifyClose").focus();
+    void refreshSpotify();
+  };
+}
+for (const [id, action] of [["spotifyToggle", "toggle"], ["spotifyPrevious", "previous"], ["spotifyNext", "next"]]) {
+  $(id).onclick = () => { void refreshSpotify(action); };
+}
+$("spotifyClose").onclick = () => closeSpotify(true);
+window.addEventListener?.("resize", positionSpotifyPanel);
+document.addEventListener("click", event => {
+  if (spotifyAnchor && !spotifyAnchor.contains(event.target) && !$("spotifyPanel").contains(event.target)) {
+    closeSpotify();
+  }
+});
 
 async function setupWindowControls() {
   if (!localWindow) return;
@@ -1981,6 +2072,11 @@ $("hotkeysList").onkeydown = event => {
 
 document.addEventListener("keydown", event => {
   if (document.querySelector?.("dialog[open]")) return;
+  if (spotifyAnchor && event.key === "Escape") {
+    event.preventDefault();
+    closeSpotify(true);
+    return;
+  }
   const editing = event.target.matches?.("input,textarea,select,[contenteditable]");
   const key = keyCombination(event);
   if (!$("reader").hidden && (!editing || event.ctrlKey || event.metaKey) && effectiveKeys("find").includes(key)) {

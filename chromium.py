@@ -13,6 +13,7 @@ import threading
 from urllib.parse import urlsplit
 
 from study import Study
+from spotify import spotify
 from x11_window import find_window, handle_window
 
 UI = Path(__file__).resolve().parent / "ui"
@@ -73,6 +74,8 @@ class LocalReader(ThreadingHTTPServer):
         ])
 
     def dispatch(self, window, method, args):
+        if method == "spotify":
+            return spotify(*args)
         if method in STUDY_METHODS:
             return getattr(self.study, method)(*args)
         if method == "boot":
