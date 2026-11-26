@@ -171,6 +171,60 @@ function appearance() {
   $("paper").setAttribute("aria-pressed", darkPaper);
 }
 
+let themeTransition, themeRequest = 0, requestedMode;
+
+function waveClip(position, phase, toDark) {
+  const edge = toDark ? "0%" : "100%";
+  const points = Array.from({length:33}, (_, index) => {
+    const y = index / 32;
+    const ripple = 4 * Math.sin(y * Math.PI * 3 - phase) +
+      1.2 * Math.sin(y * Math.PI * 7 - phase * 1.5);
+    const x = position + ripple;
+    return (toDark ? x : 100 - x).toFixed(2) + "% " + (y * 100) + "%";
+  });
+  return "polygon(" + [edge + " 0%", ...points, edge + " 100%"].join(",") + ")";
+}
+
+function switchThemeMode(mode) {
+  if (mode !== "dark" && mode !== "light") return;
+  if (mode === (requestedMode ?? settings.theme)) return;
+  const request = ++themeRequest;
+  requestedMode = mode;
+  themeTransition?.skipTransition();
+  const root = document.documentElement;
+  const apply = () => {
+    if (request !== themeRequest || mode === settings.theme) return;
+    preference("theme", mode);
+    appearance();
+  };
+  const finish = () => {
+    if (request !== themeRequest) return;
+    requestedMode = themeTransition = undefined;
+    delete root.dataset.themeWave;
+  };
+  if (!document.startViewTransition || document.hidden ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ||
+      mode === settings.theme) {
+    apply();
+    finish();
+    return;
+  }
+
+  const toDark = mode === "dark";
+  root.dataset.themeWave = "";
+  root.style.setProperty("--theme-wave-start", waveClip(-7, 0, toDark));
+  root.style.setProperty("--theme-wave-middle", waveClip(53, 1.1, toDark));
+  root.style.setProperty("--theme-wave-end", waveClip(107, 2.2, toDark));
+  try {
+    themeTransition = document.startViewTransition(apply);
+    themeTransition.ready.catch(() => {});
+    themeTransition.finished.then(finish, finish);
+  } catch {
+    apply();
+    finish();
+  }
+}
+
 function showRecent() {
   $("recentSection").hidden = recent.length === 0;
   $("recentList").innerHTML = recent.map((entry, index) =>
@@ -1972,8 +2026,7 @@ $("recentList").onclick = event => {
   }
 };
 $("theme").onclick = () => {
-  preference("theme", settings.theme === "dark" ? "light" : "dark");
-  appearance();
+  switchThemeMode((requestedMode ?? settings.theme) === "dark" ? "light" : "dark");
 };
 $("settingsButton").onclick = () => {
   $("pageLayout").value = settings.pageLayout;
@@ -1996,8 +2049,7 @@ $("themeSelect").onchange = event => {
   appearance();
 };
 $("themeModeSelect").onchange = event => {
-  preference("theme", event.target.value);
-  appearance();
+  switchThemeMode(event.target.value);
 };
 $("settingsDone").onclick = () => $("settingsDialog").close();
 $("openHotkeys").onclick = () => {

@@ -320,4 +320,16 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 @keyframes panel-in-left { from {opacity:0;transform:translateX(-10px);} to {opacity:1;transform:none;} }
 @keyframes panel-in-right { from {opacity:0;transform:translateX(10px);} to {opacity:1;transform:none;} }
 @keyframes fade-in { from {opacity:0;} to {opacity:1;} }
+html[data-theme-wave]::view-transition { pointer-events:none; }
+html[data-theme-wave]::view-transition-group(root),
+html[data-theme-wave]::view-transition-old(root) { animation:none; }
+html[data-theme-wave]::view-transition-image-pair(root) { isolation:isolate; }
+html[data-theme-wave]::view-transition-old(root),
+html[data-theme-wave]::view-transition-new(root) { mix-blend-mode:normal; }
+html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cubic-bezier(.34,.03,.35,1) both; }
+@keyframes theme-wave {
+  from { clip-path:var(--theme-wave-start); }
+  50% { clip-path:var(--theme-wave-middle); }
+  to { clip-path:var(--theme-wave-end); }
+}
 @media(prefers-reduced-motion:reduce) { * { transition:none !important; scroll-behavior:auto !important; } }
