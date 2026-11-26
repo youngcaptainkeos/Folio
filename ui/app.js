@@ -271,7 +271,7 @@ function showHome() {
   $("home").hidden = false;
   $("homeButton").hidden = !collection;
   $("homeButton").textContent = "Back to reader";
-  for (const id of ["sidebarButton", "newWindow", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
+  for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
   drawCollectionTabs();
   const activeCollection = collection;
   call("recent").then(items => { recent = items; if (activeCollection === collection) showRecent(); }).catch(() => {});
@@ -286,7 +286,7 @@ function showReader() {
   $("reader").hidden = false;
   $("homeButton").hidden = false;
   $("homeButton").textContent = "Home";
-  for (const id of ["sidebarButton", "newWindow", "hideUiButton", "collapseHeader"]) $(id).hidden = false;
+  for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = false;
   updateDeckIndex();
   lastTick = performance.now();
   drawCollectionTabs();
