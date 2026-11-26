@@ -29,7 +29,7 @@ button:disabled { cursor:default; opacity:.43; }
 button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 button { -webkit-tap-highlight-color:transparent; }
 svg { width:18px; height:18px; flex:none; vertical-align:middle; }
-.icon,.button { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; background:transparent; border-radius:10px; min-height:35px; white-space:nowrap; }
+.icon,.button { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; background:transparent; border-radius:10px; min-height:var(--control-height,35px); white-space:nowrap; }
 .icon { padding:0; width:36px; color:var(--muted); }
 .icon:hover:not(:disabled),.icon[aria-pressed="true"],.icon[aria-expanded="true"]:not(#sidebarButton) { color:var(--ink); background:var(--raised); }
 .button { padding:0 14px; font-weight:650; }
@@ -61,7 +61,7 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 #windowClose:hover { color:white; background:#a43148; }
 .spotify-slot { flex:none; }
 .spotify-widget { position:relative; }
-.spotify-player { display:flex; width:clamp(178px,22vw,287px); align-items:center; gap:7px; min-width:0; padding:4px 5px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+.spotify-player { display:flex; height:var(--control-height,35px); width:clamp(178px,22vw,287px); align-items:center; gap:7px; min-width:0; padding:2px 5px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
 .spotify-details { display:flex; flex:1; align-items:center; gap:7px; min-width:0; padding:0; border:0; border-radius:6px; text-align:left; background:transparent; }
 .spotify-details:hover,.spotify-details[aria-expanded="true"] { background:var(--raised); }
 .spotify-idle-panel { position:absolute; inset-inline-end:0; top:calc(100% + 6px); z-index:12; width:218px; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:0 8px 24px var(--shadow); }
@@ -78,7 +78,7 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 #spotifyMute { min-height:27px; padding:0 7px; font-size:11px; }
 #spotifyVolumeMessage { margin-top:5px; font-size:11px; color:var(--muted); }
 #spotifyVolumeMessage:empty { display:none; }
-.spotify-art { position:relative; display:grid; place-items:center; flex:none; width:30px; height:30px; border-radius:5px; overflow:hidden; color:var(--muted); background:var(--raised); }
+.spotify-art { position:relative; display:grid; place-items:center; flex:none; width:26px; height:26px; border-radius:5px; overflow:hidden; color:var(--muted); background:var(--raised); }
 .spotify-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .spotify-art svg { width:15px; height:15px; }
 .spotify-track { flex:1; min-width:0; line-height:1.25; }
@@ -150,7 +150,7 @@ h1,h2,p { margin:0; }
 .deck-rail i,.segment i { display:block; height:100%; background:var(--bar); border-radius:inherit; }
 .export { color:var(--muted); margin:6px 3px 0; justify-content:flex-start; font-size:12px; }
 .stage { min-width:0; flex:1; display:flex; flex-direction:column; position:relative; overflow:hidden; background:var(--bg); }
-.toolbar { display:flex; justify-content:space-between; gap:6px; flex:none; align-items:center; padding:4px 11px; min-height:44px; background:var(--surface); border-bottom:1px solid var(--line); }
+.toolbar { --control-height:32px; display:flex; justify-content:space-between; gap:6px; flex:none; align-items:center; padding:4px 11px; min-height:44px; background:var(--surface); border-bottom:1px solid var(--line); }
 .tool-group { display:flex; gap:1px; align-items:center; }
 .tool-group.tools-right { gap:5px; }
 .tools-right .icon:focus-visible { outline-offset:1px; }
@@ -180,6 +180,15 @@ h1,h2,p { margin:0; }
 .deck-divider strong { color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .deck-divider::after { content:""; height:1px; background:var(--line); min-width:12px; flex:1; }
 .sheet { width:100%; margin:0 auto 18px; position:relative; }
+.page-spread { display:contents; }
+.dual-pages .page-spread { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(8px,1.2vw,16px); align-items:start; }
+.dual-pages .page-spread > .sheet { min-width:0; }
+.dual-pages .page-spread > .sheet:only-child { grid-column:1 / -1; width:calc((100% - clamp(8px,1.2vw,16px))/2); }
+.dual-pages .sheet.active-page .sheet-face { outline:2px solid var(--focus); outline-offset:1px; }
+.dual-pages .sheet.active-page .sheet-caption { color:var(--ink); }
+.hide-controls .dual-pages .sheet.active-page .sheet-face { outline:none; }
+.settings-hint { margin:4px 0 0; color:var(--muted); font-size:11px; }
+#bookmarkPairOption { margin-top:8px; }
 .sheet-face { position:relative; overflow:hidden; aspect-ratio:var(--ratio); border-radius:5px; background:var(--paper-bg); color:#252234; box-shadow:0 7px 25px var(--shadow); }
 .sheet-face[data-ready="false"] { background:var(--raised); color:var(--muted); border:1px solid var(--line); }
 .sheet-face img { display:block; width:100%; height:100%; pointer-events:none; user-select:none; }
@@ -239,19 +248,32 @@ h1,h2,p { margin:0; }
 #controlsHint kbd { display:inline-block; padding:1px 5px; border:1px solid var(--line); border-radius:5px; font:inherit; font-weight:650; }
 #focusExit { position:fixed; z-index:21; top:12px; right:14px; min-height:32px; width:32px; color:var(--ink); background:var(--raised); border-color:var(--line); opacity:.68; }
 #focusExit:hover,#focusExit:focus-visible { opacity:1; }
+#focusMusic { position:fixed; z-index:21; right:15px; bottom:16px; display:flex; align-items:center; gap:3px; padding:4px; border:1px solid var(--line); border-radius:999px; background:var(--glass); box-shadow:0 6px 18px var(--shadow); opacity:.78; transition:opacity .18s ease; }
+#focusMusic:hover,#focusMusic:focus-within { opacity:1; }
+#focusMusic .icon { width:28px; min-height:28px; height:28px; border-radius:50%; }
+#focusMusic .icon svg { width:15px; height:15px; }
+#focusMusic #focusMusicToggle { width:33px; min-height:33px; height:33px; color:var(--ink); background:var(--raised); border-color:var(--line); }
 .collapsed-header .top { display:none; }
 dialog { width:min(450px,calc(100% - 32px)); padding:20px; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:15px; box-shadow:0 12px 36px var(--shadow); }
 dialog::backdrop { background:rgba(12,10,20,.62); }
 dialog h2 { font-size:18px; margin-bottom:14px; }
 dialog p { color:var(--muted); line-height:1.55; }
-.settings-options { display:grid; gap:6px; border:0; padding:0; margin:0 0 16px; }
-.settings-options legend { font-size:12px; font-weight:650; color:var(--muted); margin-bottom:8px; }
+.settings-options { display:grid; gap:7px; }
+#settingsDialog { width:min(654px,calc(100% - 28px)); max-height:calc(100dvh - 28px); overflow:auto; }
+.settings-grid { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:10px; align-items:start; }
+.settings-stack { display:grid; gap:10px; min-width:0; }
+.settings-card { min-width:0; padding:11px 12px; border:1px solid var(--line); border-radius:11px; background:var(--soft); }
+.settings-card h3 { margin:0 0 6px; font-size:12px; font-weight:670; }
+.settings-card .settings-row { display:grid; grid-template-columns:minmax(65px,1fr) minmax(0,1.6fr); min-height:36px; }
+.settings-card .settings-row select { width:100%; height:31px; padding:4px 7px; }
+.settings-card .settings-option { background:var(--bg); }
+.settings-card .settings-option:has(input:checked) { border-color:var(--focus); }
+#settingsDialog .settings-footer { justify-content:space-between; padding-top:11px; margin-top:12px; border-top:1px solid var(--line); }
 .settings-option { display:flex; align-items:flex-start; gap:10px; padding:9px; border:1px solid var(--line); border-radius:9px; cursor:pointer; }
 .settings-option input { accent-color:var(--aux); margin:3px 0 0; }
 .settings-option small { display:block; color:var(--muted); margin-top:3px; line-height:1.45; }
 .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:38px; font-size:13px; }
 .settings-row select { min-width:0; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
-#openHotkeys { justify-self:start; }
 #hotkeysDialog { width:min(510px,calc(100% - 32px)); }
 .hotkeys-list { display:grid; gap:4px; margin-top:12px; }
 .hotkeys-list .settings-row + .settings-row { border-top:1px solid var(--line); padding-top:4px; }
@@ -280,4 +302,22 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
   .top-actions > .button { padding-inline:8px; }
 }
 @media(max-width:800px) { .sidebar { flex-basis:174px; }.toolbar .icon { width:28px; }.tool-group { gap:0; } }
+@media(max-width:580px) { .settings-grid { grid-template-columns:minmax(0,1fr); } }
+@media(prefers-reduced-motion:no-preference) {
+  .spotify-idle-panel:not([hidden]),.bookmark:not([hidden]),.find-bar:not([hidden]),dialog[open] {
+    animation:menu-in 180ms cubic-bezier(.2,.7,.3,1) both;
+  }
+  .spotify-idle-panel,.bookmark { transform-origin:top; }
+  dialog[open]::backdrop { animation:fade-in 180ms ease-out both; }
+  .progress-details:not([hidden]) { animation:rise-in 180ms ease-out both; }
+  #focusMusic:not([hidden]) { animation:rise-in 180ms ease-out; }
+  .sidebar:not([hidden]),.notes.left:not([hidden]) { animation:panel-in-left 205ms ease-out both; }
+  .notes:not(.left):not([hidden]) { animation:panel-in-right 205ms ease-out both; }
+  .deck-list:not([hidden]) { animation:fade-in 160ms ease-out both; }
+}
+@keyframes menu-in { from {opacity:0;transform:translateY(-6px) scale(.985);} to {opacity:1;transform:none;} }
+@keyframes rise-in { from {opacity:0;transform:translateY(6px);} to {opacity:1;transform:none;} }
+@keyframes panel-in-left { from {opacity:0;transform:translateX(-10px);} to {opacity:1;transform:none;} }
+@keyframes panel-in-right { from {opacity:0;transform:translateX(10px);} to {opacity:1;transform:none;} }
+@keyframes fade-in { from {opacity:0;} to {opacity:1;} }
 @media(prefers-reduced-motion:reduce) { * { transition:none !important; scroll-behavior:auto !important; } }

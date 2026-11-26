@@ -74,6 +74,20 @@ class TestStudy(unittest.TestCase):
         self.assertEqual(reopened.collection(self.folder, "folder")["title"], "Study folder")
         self.assertTrue(self.pdf.is_file())
 
+    def test_bookmark_spread_creates_independent_bookmarks_and_keeps_existing_partner(self):
+        service = study.Study()
+        doc = service.collection(self.pdf, "file")["docs"][0]["id"]
+        saved = service.bookmark(doc, 2, "", "Compare both", 1)
+        self.assertEqual(saved, {"addedPartner": True, "partner": (1, "Page 1", "Compare both")})
+        updated = service.bookmark(doc, 2, "Second page", "", 1)
+        self.assertEqual(updated, {"addedPartner": False, "partner": (1, "Page 1", "Compare both")})
+        service.bookmark(doc, 2, None)
+        entry = service.collection(self.pdf, "file")["docs"][0]
+        self.assertEqual(entry["bookmarks"], {1: "Page 1"})
+        self.assertEqual(entry["bookmarkDescriptions"], {1: "Compare both"})
+        with self.assertRaisesRegex(ValueError, "other page"):
+            service.bookmark(doc, 2, "Invalid spread", "", 3)
+
     def check_render(self, portable):
         service = study.Study(portable=portable)
         opened = service.collection(self.pdf, "file")

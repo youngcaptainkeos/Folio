@@ -88,30 +88,46 @@
 
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">Settings</h2>
-  <fieldset class="settings-options">
-    <legend>Appearance</legend>
-    <label class="settings-row" for="themeSelect">
-      <span>Theme</span>
-      <select id="themeSelect"></select>
-    </label>
-    <label class="settings-row" for="themeModeSelect">
-      <span>Mode</span>
-      <select id="themeModeSelect"><option value="light">Light</option><option value="dark">Dark</option></select>
-    </label>
+  <div class="settings-grid">
+    <div class="settings-stack">
+      <section class="settings-card" aria-labelledby="appearanceTitle">
+        <h3 id="appearanceTitle">Appearance</h3>
+        <label class="settings-row" for="themeSelect">
+          <span>Theme</span>
+          <select id="themeSelect"></select>
+        </label>
+        <label class="settings-row" for="themeModeSelect">
+          <span>Mode</span>
+          <select id="themeModeSelect"><option value="light">Light</option><option value="dark">Dark</option></select>
+        </label>
+      </section>
+      <section class="settings-card" aria-labelledby="readingSettingsTitle">
+        <h3 id="readingSettingsTitle">Reading</h3>
+        <label class="settings-row" for="pageLayout">
+          <span>Page layout</span>
+          <select id="pageLayout"><option value="single">Single page</option><option value="dual">Two pages side by side</option></select>
+        </label>
+        <p class="settings-hint">Click either page to select it for bookmarks, notes, and progress.</p>
+      </section>
+    </div>
+    <section class="settings-card" aria-labelledby="progressSettingsTitle">
+      <h3 id="progressSettingsTitle">Reading progress</h3>
+      <div class="settings-options" role="radiogroup" aria-labelledby="progressSettingsTitle">
+        <label class="settings-option">
+          <input id="cumulativeProgress" type="radio" name="progressMode" value="cumulative">
+          <span><strong>Cumulative</strong><small>Count through the furthest page you’ve reached, including earlier decks.</small></span>
+        </label>
+        <label class="settings-option">
+          <input id="readProgress" type="radio" name="progressMode" value="read">
+          <span><strong>Pages read only</strong><small>Count pages you advance from, mark read, or keep in focus for eight seconds.</small></span>
+        </label>
+      </div>
+    </section>
+  </div>
+  <div class="dialog-actions settings-footer">
     <button id="openHotkeys" class="button small" type="button">Hotkeys</button>
-  </fieldset>
-  <fieldset class="settings-options">
-    <legend>How to count progress</legend>
-    <label class="settings-option">
-      <input id="cumulativeProgress" type="radio" name="progressMode" value="cumulative">
-      <span><strong>Cumulative</strong><small>Count every page through the furthest page you’ve reached, including earlier decks in this folder.</small></span>
-    </label>
-    <label class="settings-option">
-      <input id="readProgress" type="radio" name="progressMode" value="read">
-      <span><strong>Pages read only</strong><small>Count pages you advance from, mark read, or keep in focus for eight seconds.</small></span>
-    </label>
-  </fieldset>
-  <button id="settingsDone" class="button primary" type="button">Done</button>
+    <button id="settingsDone" class="button primary" type="button">Done</button>
+  </div>
 </dialog>
 
 <dialog id="hotkeysDialog" aria-labelledby="hotkeysTitle">
@@ -141,6 +157,10 @@
     <input id="bookmarkName" type="text" maxlength="120">
     <label class="bookmark-field" for="bookmarkDescription">Description (optional)</label>
     <textarea id="bookmarkDescription" rows="3" maxlength="1000"></textarea>
+    <label id="bookmarkPairOption" class="settings-option" hidden>
+      <input id="bookmarkPair" type="checkbox">
+      <span><strong id="bookmarkPairLabel"></strong><small>Each page gets its own bookmark.</small></span>
+    </label>
     <div class="dialog-actions">
       <button id="bookmarkRemove" class="button small" type="button" hidden>Remove</button>
       <button id="bookmarkCancel" class="button small" type="button">Cancel</button>
@@ -249,5 +269,10 @@
 <div id="toast" role="status" hidden></div>
 <div id="controlsHint" role="status" hidden>Press <kbd>Esc</kbd> to show controls</div>
 <button id="focusExit" class="icon" type="button" aria-label="Exit slide-only view" title="Exit slide-only view (Esc)" hidden></button>
+<div id="focusMusic" role="group" aria-label="Spotify playback" hidden>
+  <button id="focusMusicPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
+  <button id="focusMusicToggle" class="icon" type="button" aria-label="Play" title="Play" disabled></button>
+  <button id="focusMusicNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
+</div>
 </body>
 </html>

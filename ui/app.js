@@ -86,7 +86,7 @@ function call(method, ...args) {
   });
 }
 
-let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative"};
+let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single"};
 let collection, recent = [], current = null;
 const collectionTabs = [];
 let activeTab = null;
@@ -285,6 +285,7 @@ function rememberTab() {
   const sheet = current?.doc.sheets?.[current.number - 1];
   activeTab.view = {
     current, zoom, selectedNote, noteSide, elapsed:Date.now() - sessionStart, sessionFocus, visitMillis, suppressAutoRead,
+    pageLayout:settings.pageLayout,
     bookmarks:!$("bookmarkList").hidden, notes:!$("notes").hidden, progress:!$("progressDetails").hidden,
     offset:sheet ? scroll.getBoundingClientRect().top - sheet.getBoundingClientRect().top : null,
     scrollLeft:scroll.scrollLeft, indexTop:$("deckList").scrollTop, bookmarksTop:$("bookmarkList").scrollTop
@@ -352,11 +353,11 @@ async function switchCollectionTab(tab) {
   await done;
   if (batch !== generation || current !== start) return;
   if (!first.total) revealSection(first);
-  else if (view?.offset != null) {
+  else if (view?.offset != null && view.pageLayout === settings.pageLayout) {
     placePage(first, current.number, view.offset);
     $("scroll").scrollLeft = view.scrollLeft;
   } else {
-    jumpTo(first, tab.requestedPage || first.position || 1);
+    jumpTo(first, tab.requestedPage || view?.current?.number || first.position || 1);
   }
   tab.requestedPage = null;
 }
@@ -485,14 +486,21 @@ function ensureMetadata(doc) {
 
 function buildDeckSheets(doc) {
   const fragment = document.createDocumentFragment();
+  let spread;
   doc.sheets = doc.sizes.map(([w, h], index) => {
+    if (index % 2 === 0) {
+      spread = document.createElement("div");
+      spread.className = "page-spread";
+      spread.dataset.spread = index + 1;
+      fragment.append(spread);
+    }
     const sheet = document.createElement("div");
     sheet.className = "sheet";
     sheet.dataset.page = index + 1;
     sheet.innerHTML = '<div class="sheet-face" data-ready="false"><div class="placeholder">Loading page…</div></div>' +
       '<div class="sheet-caption"><span>Page ' + (index + 1) + " / " + doc.total + '</span><span class="caption-status"></span></div>';
     sheet.firstElementChild.style.setProperty("--ratio", w + " / " + h);
-    fragment.append(sheet);
+    spread.append(sheet);
     return sheet;
   });
   doc.section.lastElementChild.replaceChildren(fragment);
@@ -554,8 +562,13 @@ function jumpTo(doc, number) {
 function placePage(doc, number, offset = -14) {
   const sheet = doc.sheets[number - 1];
   const scroll = $("scroll");
+  const bounds = scroll.getBoundingClientRect();
+  const page = sheet.getBoundingClientRect();
   ignoreScrollUntil = performance.now() + 150;
-  scroll.scrollTop += sheet.getBoundingClientRect().top - scroll.getBoundingClientRect().top + offset;
+  scroll.scrollTop += page.top - bounds.top + offset;
+  if (settings.pageLayout === "dual" && (page.left >= bounds.right || page.right <= bounds.left)) {
+    scroll.scrollLeft += page.left - bounds.left - 12;
+  }
   void loadPage(doc, sheet);
 }
 
@@ -566,17 +579,52 @@ function assessScroll() {
   const scroll = $("scroll");
   const last = collection.docs[collection.docs.length - 1];
   if (scroll.scrollHeight > scroll.clientHeight && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 3 && last.total) {
-    followScroll(last, last.total);
+    if (settings.pageLayout === "dual") followSpread(last, firstPageOfSpread(last.total));
+    else followScroll(last, last.total);
     return;
   }
   const target = bounds.top + Math.min(104, bounds.height * .26);
-  const hit = document.elementFromPoint(bounds.left + bounds.width / 2, target);
-  const section = hit?.closest(".deck-section");
+  let hit = document.elementFromPoint(bounds.left + bounds.width / 2, target);
+  let section = hit?.closest(".deck-section");
+  if (!section && settings.pageLayout === "dual") {
+    for (const fraction of [.23, .77]) {
+      hit = document.elementFromPoint(bounds.left + bounds.width * fraction, target);
+      section = hit?.closest(".deck-section");
+      if (section) break;
+    }
+  }
   if (!section) return;
   const doc = chunks.get(section);
+  if (settings.pageLayout === "dual") {
+    const spread = hit.closest("[data-spread]");
+    if (spread) followSpread(doc, Number(spread.dataset.spread));
+    else if (current?.doc !== doc) followSpread(doc, 1);
+    return;
+  }
   const candidate = hit.closest("[data-page]");
   if (candidate) followScroll(doc, Number(candidate.dataset.page));
   else if (current?.doc !== doc) followScroll(doc, 1);
+}
+
+function firstPageOfSpread(page) {
+  return page % 2 ? page : page - 1;
+}
+
+function pairedPage(doc, page) {
+  if (settings.pageLayout !== "dual") return null;
+  const partner = page % 2 ? page + 1 : page - 1;
+  return partner <= doc.total ? partner : null;
+}
+
+function followSpread(doc, first) {
+  const before = current && firstPageOfSpread(current.number);
+  if (current?.doc === doc && before === first) return;
+  const prior = current?.doc;
+  const next = prior === doc ? first === before + 2 :
+    prior && first === 1 && before + 1 >= prior.total &&
+      doc === collection.docs[collection.docs.indexOf(prior) + 1];
+  if (next && ready && !suppressAutoRead) setDone(true);
+  activate(doc, first);
 }
 
 function followScroll(doc, page) {
@@ -735,8 +783,15 @@ async function jumpToOverallPage(number) {
   if (last) jumpTo(last, last.total);
 }
 
+let activePageSheet;
 function updateHeader() {
   const doc = current?.doc;
+  const sheet = doc?.sheets?.[current.number - 1];
+  if (sheet !== activePageSheet) {
+    activePageSheet?.classList.toggle("active-page", false);
+    sheet?.classList.toggle("active-page", true);
+    activePageSheet = sheet;
+  }
   const {page, total, pending, unavailable} = overallPageNumbers();
   $("pageInput").disabled = page === null;
   if (document.activeElement !== $("pageInput")) $("pageInput").value = page ?? "";
@@ -753,7 +808,9 @@ function updateHeader() {
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
   $("bookmarkPage").setAttribute("aria-pressed", bookmarked);
-  $("bookmarkPage").title = bookmarked ? "Edit page bookmark" : "Bookmark this page";
+  $("bookmarkPage").title = settings.pageLayout === "dual" && doc?.total
+    ? (bookmarked ? "Edit bookmark for page " : "Bookmark page ") + current.number
+    : bookmarked ? "Edit page bookmark" : "Bookmark this page";
   $("bookmarkPage").setAttribute("aria-label", $("bookmarkPage").title);
   $("newWindow").disabled = !doc;
   $("fit").textContent = zoom === 1 ? "Fit" : Math.round(zoom * 100) + "%";
@@ -828,8 +885,13 @@ let bookmarkTarget;
 function openBookmark() {
   const {doc, number} = current;
   const title = doc.bookmarks?.[number];
-  bookmarkTarget = {doc, number};
-  $("bookmarkTitle").textContent = title ? "Edit bookmark" : "Bookmark this page";
+  const partner = pairedPage(doc, number);
+  const alsoPage = !title && partner && !doc.bookmarks?.[partner] ? partner : null;
+  bookmarkTarget = {doc, number, alsoPage};
+  $("bookmarkTitle").textContent = title ? "Edit bookmark for page " + number : "Bookmark page " + number;
+  $("bookmarkPairOption").hidden = !alsoPage;
+  $("bookmarkPair").checked = false;
+  if (alsoPage) $("bookmarkPairLabel").textContent = "Also bookmark page " + alsoPage;
   $("bookmarkName").value = title || "";
   $("bookmarkName").placeholder = "Page " + number;
   $("bookmarkDescription").value = doc.bookmarkDescriptions?.[number] || "";
@@ -838,8 +900,8 @@ function openBookmark() {
   $("bookmarkName").focus();
 }
 
-async function persistBookmark(doc, number, title, description = "") {
-  await save("bookmark", doc.id, number, title, description);
+async function persistBookmark(doc, number, title, description = "", alsoPage = null) {
+  const result = await save("bookmark", doc.id, number, title, description, ...(alsoPage ? [alsoPage] : []));
   doc.bookmarks ||= {};
   doc.bookmarkDescriptions ||= {};
   if (title === null) {
@@ -848,20 +910,25 @@ async function persistBookmark(doc, number, title, description = "") {
   } else {
     doc.bookmarks[number] = title || "Page " + number;
     doc.bookmarkDescriptions[number] = description;
+    if (result?.partner) {
+      const [page, existingTitle, existingDescription] = result.partner;
+      doc.bookmarks[page] = existingTitle;
+      doc.bookmarkDescriptions[page] = existingDescription;
+    }
   }
   if (collection?.docs.includes(doc)) {
     drawBookmarks();
     updateHeader();
   }
-  tell(title === null ? "Bookmark removed" : "Bookmark saved");
+  tell(title === null ? "Bookmark removed" : result?.addedPartner ? "Both pages bookmarked" : "Bookmark saved");
 }
 
 async function saveBookmark(title, description = "") {
-  const {doc, number} = bookmarkTarget;
+  const {doc, number, alsoPage} = bookmarkTarget;
   const dialog = $("bookmarkDialog");
   $("bookmarkSave").disabled = $("bookmarkRemove").disabled = true;
   try {
-    await persistBookmark(doc, number, title, description);
+    await persistBookmark(doc, number, title, description, title !== null && $("bookmarkPair").checked ? alsoPage : null);
     dialog.close();
   } catch {
     // The shared save handler already reports the error.
@@ -1165,6 +1232,7 @@ function setControlsHidden(hidden) {
     closeSpotifyPlayback();
   }
   controlsHidden = hidden;
+  updateFocusMusic();
   syncSpotifyVisibility();
   clearSelection();
   anchorLayout(() => {
@@ -1634,6 +1702,8 @@ $("pages").addEventListener("click", event => {
   } else if (event.target.closest(".retry-page")) {
     sheet.failed = false;
     void loadPage(doc, sheet);
+  } else if (settings.pageLayout === "dual" && sheet?.dataset.page && event.button === 0) {
+    activate(doc, Number(sheet.dataset.page));
   }
 });
 
@@ -1667,15 +1737,29 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
   collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
   windowMaximize:"maximize", windowClose:"close", spotifyArtworkIcon:"music", spotifyIdle:"music",
   spotifyPrevious:"previousTrack", spotifyNext:"nextTrack",
-  spotifyToggle:"pause"}).forEach(([id,name]) => buttonIcon(id,name));
+  spotifyToggle:"pause", focusMusicPrevious:"previousTrack", focusMusicNext:"nextTrack",
+  focusMusicToggle:"play"}).forEach(([id,name]) => buttonIcon(id,name));
 
 let spotifyTimer, spotifyRequest, spotifyArtworkSource;
 let spotifyReady = false;
+let spotifyConnected = false;
 let spotifyLastVolume = 50;
 let spotifyVolumeWrites = Promise.resolve();
 
 function showSpotifyPlayback(state) {
   const playing = Boolean(state.playing);
+  spotifyConnected = Boolean(state.connected);
+  updateFocusMusic();
+  const focusToggle = $("focusMusicToggle");
+  const toggleLabel = playing ? "Pause" : "Play";
+  if (focusToggle.title !== toggleLabel) {
+    buttonIcon("focusMusicToggle", playing ? "pause" : "play");
+    focusToggle.title = toggleLabel;
+    focusToggle.setAttribute("aria-label", toggleLabel);
+  }
+  focusToggle.disabled = !state.canToggle;
+  $("focusMusicPrevious").disabled = !state.canPrevious;
+  $("focusMusicNext").disabled = !state.canNext;
   const player = $("spotifyPlayer");
   const idle = $("spotifyIdle");
   const moveFocus = playing ? $("spotifyWidget").contains(document.activeElement) && player.hidden :
@@ -1720,7 +1804,7 @@ function showSpotifyPlayback(state) {
 }
 
 async function refreshSpotify(action = "status", level) {
-  if (!spotifyReady || controlsHidden || document.hidden) return;
+  if (!spotifyReady || document.hidden) return;
   clearTimeout(spotifyTimer);
   const request = spotifyRequest = {};
   let state;
@@ -1737,7 +1821,11 @@ async function refreshSpotify(action = "status", level) {
 function syncSpotifyVisibility() {
   spotifyRequest = null;
   clearTimeout(spotifyTimer);
-  if (spotifyReady && !controlsHidden && !document.hidden) void refreshSpotify();
+  if (spotifyReady && !document.hidden) void refreshSpotify();
+}
+
+function updateFocusMusic() {
+  $("focusMusic").hidden = !controlsHidden || !spotifyConnected;
 }
 
 function closeSpotifyStatus(restoreFocus = false) {
@@ -1796,7 +1884,8 @@ document.addEventListener("click", event => {
 });
 $("spotifyArtwork").onload = () => { $("spotifyArtwork").hidden = !spotifyArtworkSource; };
 $("spotifyArtwork").onerror = () => { $("spotifyArtwork").hidden = true; };
-for (const [id, action] of [["spotifyToggle", "toggle"], ["spotifyResume", "toggle"], ["spotifyPrevious", "previous"], ["spotifyNext", "next"]]) {
+for (const [id, action] of [["spotifyToggle", "toggle"], ["spotifyResume", "toggle"], ["spotifyPrevious", "previous"],
+  ["spotifyNext", "next"], ["focusMusicToggle", "toggle"], ["focusMusicPrevious", "previous"], ["focusMusicNext", "next"]]) {
   $(id).onclick = () => { void refreshSpotify(action); };
 }
 
@@ -1884,10 +1973,19 @@ $("theme").onclick = () => {
   appearance();
 };
 $("settingsButton").onclick = () => {
+  $("pageLayout").value = settings.pageLayout;
   $("cumulativeProgress").checked = settings.progressMode === "cumulative";
   $("readProgress").checked = settings.progressMode === "read";
   $("settingsDialog").showModal();
 };
+$("pageLayout").onchange = event => {
+  preference("pageLayout", event.target.value === "dual" ? "dual" : "single");
+  applyPageLayout();
+  updateHeader();
+};
+function applyPageLayout() {
+  anchorLayout(() => $("pages").classList.toggle("dual-pages", settings.pageLayout === "dual"));
+}
 $("themeSelect").innerHTML = Object.entries(themes).map(([id, theme]) =>
   '<option value="' + html(id) + '">' + html(theme.label) + "</option>").join("");
 $("themeSelect").onchange = event => {
@@ -2203,6 +2301,7 @@ async function boot() {
     focused = data.focused;
     recent = data.recent;
     appearance();
+    applyPageLayout();
     showRecent();
     const active = await call("booted");
     focused = localWindow ? document.hasFocus() : active;

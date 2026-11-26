@@ -413,17 +413,26 @@ class Study:
                 DO UPDATE SET data = excluded.data WHERE notes.doc = excluded.doc""",
                        (doc, value["id"], value["page"], json.dumps(value, ensure_ascii=False)))
 
-    def bookmark(self, doc, page, title, description=""):
+    def bookmark(self, doc, page, title, description="", also_page=None):
+        if also_page is not None and (title is None or type(also_page) is not int or also_page < 1
+                                     or also_page != (page + 1 if page % 2 else page - 1)):
+            raise ValueError("Choose the other page in this spread.")
         with closing(self.connect()) as db, db:
             if title is None:
                 db.execute("DELETE FROM bookmarks WHERE doc = ? AND page = ?", (doc, page))
             else:
-                title = title.strip() or f"Page {page}"
+                title = title.strip()
                 description = description.strip()
                 if len(title) > 120 or len(description) > 1000:
                     raise ValueError("Use up to 120 characters for the title and 1,000 for the description.")
                 db.execute("INSERT OR REPLACE INTO bookmarks (doc, page, title, description) VALUES (?, ?, ?, ?)",
-                           (doc, page, title, description))
+                           (doc, page, title or f"Page {page}", description))
+                if also_page is not None:
+                    inserted = db.execute("""INSERT OR IGNORE INTO bookmarks (doc, page, title, description)
+                        VALUES (?, ?, ?, ?)""", (doc, also_page, title or f"Page {also_page}", description))
+                    partner = db.execute("SELECT page, title, description FROM bookmarks WHERE doc = ? AND page = ?",
+                                         (doc, also_page)).fetchone()
+                    return {"addedPartner": bool(inserted.rowcount), "partner": partner}
 
     def delete_note(self, doc, note_id):
         with closing(self.connect()) as db, db:

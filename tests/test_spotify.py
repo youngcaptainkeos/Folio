@@ -117,8 +117,10 @@ class TestWindowsSpotify(unittest.IsolatedAsyncioTestCase):
             GlobalSystemMediaTransportControlsSessionManager=Mock(request_async=AsyncMock(return_value=manager)),
             GlobalSystemMediaTransportControlsSessionPlaybackStatus=SimpleNamespace(PLAYING="playing"),
         )
-        with patch.dict(sys.modules, {"winrt.windows.media.control": module}), patch("spotify.windows_volume", return_value=23):
+        with patch.dict(sys.modules, {"winrt.windows.media.control": module}), \
+                patch("spotify.asyncio.to_thread", new_callable=AsyncMock, return_value=23) as volume:
             state = await spotify.windows_spotify("next")
+        volume.assert_awaited_once_with(spotify.windows_volume, None)
         selected.try_skip_next_async.assert_awaited_once()
         other.try_skip_next_async.assert_not_called()
         self.assertEqual(state, {**spotify.controls("Study", "A", True, True, False, True), "volume": 23})
