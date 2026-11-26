@@ -37,6 +37,19 @@ const displayTitle = item => item.originalTitle && item.originalTitle !== item.t
 const parentParts = path => path.split(/[/\\]/).slice(0, -1);
 const between = (number, low, high) => Math.max(low, Math.min(number, high));
 const colors = ["lime", "violet", "aqua", "amber"];
+const themes = window.folioThemes;
+const hotkeys = {
+  openFile: {label:"Open a document", keys:["Ctrl+o","Meta+o"], run:() => void pick("file")},
+  openFolder: {label:"Open a folder", keys:["Ctrl+Shift+o","Meta+Shift+o"], run:() => void pick("folder")},
+  fullscreen: {label:"Toggle full screen", keys:["f"], run:() => void toggleFullscreen()},
+  previous: {label:"Previous page", keys:["ArrowUp","ArrowLeft","Alt+ArrowUp"], reader:true, run:() => void navigate(-1)},
+  next: {label:"Next page", keys:["ArrowDown","ArrowRight","Alt+ArrowDown"], reader:true, run:() => void navigate(1)},
+  zoomIn: {label:"Zoom in", keys:["+","="], reader:true, run:() => changeZoom(zoom + .15)},
+  zoomOut: {label:"Zoom out", keys:["-"], reader:true, run:() => changeZoom(zoom - .15)},
+  fit: {label:"Fit to width", keys:["Alt+0"], reader:true, run:() => changeZoom(1)},
+  deckIndex: {label:"Toggle deck index", keys:["Alt+i"], reader:true, run:toggleDeckIndex},
+  hideUi: {label:"Toggle slide-only view", keys:["h"], reader:true, run:() => setControlsHidden(!controlsHidden)}
+};
 
 let token = 0;
 const waiting = new Map();
@@ -46,7 +59,7 @@ function call(method, ...args) {
   if (localWindow) {
     const body = JSON.stringify({method, args});
     return fetch("rpc", {method:"POST", headers:{"Content-Type":"application/json"},
-      body, keepalive:method === "progress" || (method === "note" && body.length < 10000)})
+      body, keepalive:method === "progress" || method === "write_clock" || (method === "note" && body.length < 10000)})
       .then(async response => {
         if (!response.ok) throw new Error("Folio’s local reader returned " + response.status + ".");
         const result = await response.json();
@@ -73,6 +86,7 @@ let activeTab = null;
 let focused = false, ready = false, zoom = 1, request = 0, generation = 0;
 let selectedNote = null, selection = null, drag = null, noteSide = "right";
 let sessionStart = null, sessionFocus = 0, lastTick = performance.now();
+let resettingClock = false;
 let ignoreScrollUntil = 0, scrollFrame = 0, toastTimer;
 let writes = Promise.resolve();
 let syncTimer;
@@ -83,6 +97,7 @@ const readingUpdates = localWindow && typeof BroadcastChannel === "function"
   ? new BroadcastChannel("folio-reading") : null;
 const readingThreshold = 8000;
 const estimateRefreshMs = 60_000;
+const liveEstimateRefreshMs = 1_000;
 let visitMillis = 0, suppressAutoRead = false;
 
 window.folioBridge = {
@@ -97,16 +112,17 @@ window.folioBridge = {
   focus(value) {
     clock();
     focused = value;
-    if (!value) flushTime();
+    if (!value) flushTime(true);
     lastTick = performance.now();
     if (value) scheduleReadingSync();
   },
   async flush() {
     clock();
-    flushTime();
+    flushTime(true);
     await writes;
     await call("closeReady");
-  }
+  },
+  pinchZoom: queuePinch
 };
 
 function tell(message) {
@@ -129,8 +145,15 @@ function preference(key, value) {
 
 function appearance() {
   const dark = settings.theme === "dark";
-  document.documentElement.dataset.theme = settings.theme;
-  $("theme").innerHTML = icon(dark ? "moon" : "sun") + "<span>Dark mode</span>";
+  const mode = dark ? "dark" : "light";
+  const theme = settings.colorTheme ?? "vscode-2026";
+  const root = document.documentElement;
+  root.dataset.theme = mode;
+  root.dataset.palette = theme;
+  for (const [token, color] of Object.entries(themes[theme][mode])) root.style.setProperty("--" + token, color);
+  $("themeSelect").value = theme;
+  $("themeModeSelect").value = mode;
+  $("theme").innerHTML = icon(dark ? "moon" : "sun") + "<span>" + (dark ? "Dark mode" : "Light mode") + "</span>";
   $("theme").title = dark ? "Switch to light mode" : "Switch to dark mode";
   $("theme").setAttribute("aria-pressed", dark);
   const darkPaper = settings.paper ?? dark;
@@ -172,6 +195,10 @@ function showHome() {
 }
 
 function showReader() {
+  if ($("reader").hidden && activeTab?.view) {
+    sessionStart = Date.now() - activeTab.view.elapsed;
+    collection.clockCheckpoint = Date.now();
+  }
   $("home").hidden = true;
   $("reader").hidden = false;
   $("homeButton").hidden = false;
@@ -245,11 +272,11 @@ async function renameTab(name) {
 function rememberTab() {
   if (!activeTab || $("reader").hidden) return;
   clock();
-  flushTime();
+  flushTime(true);
   const scroll = $("scroll");
   const sheet = current?.doc.sheets?.[current.number - 1];
   activeTab.view = {
-    current, zoom, selectedNote, noteSide, sessionStart, sessionFocus, visitMillis, suppressAutoRead,
+    current, zoom, selectedNote, noteSide, elapsed:Date.now() - sessionStart, sessionFocus, visitMillis, suppressAutoRead,
     bookmarks:!$("bookmarkList").hidden, notes:!$("notes").hidden, progress:!$("progressDetails").hidden,
     offset:sheet ? scroll.getBoundingClientRect().top - sheet.getBoundingClientRect().top : null,
     scrollLeft:scroll.scrollLeft, indexTop:$("deckList").scrollTop, bookmarksTop:$("bookmarkList").scrollTop
@@ -286,8 +313,9 @@ async function switchCollectionTab(tab) {
   zoom = view?.zoom ?? 1;
   selectedNote = view?.selectedNote ?? null;
   noteSide = view?.noteSide ?? "right";
-  sessionStart = view?.sessionStart ?? Date.now();
-  sessionFocus = view?.sessionFocus ?? 0;
+  collection.clockCheckpoint = Date.now();
+  sessionStart = collection.clockCheckpoint - (view?.elapsed ?? collection.clock?.elapsed ?? 0);
+  sessionFocus = view?.sessionFocus ?? collection.clock?.focused ?? 0;
   visitMillis = view?.visitMillis ?? 0;
   suppressAutoRead = view?.suppressAutoRead ?? false;
   $("notes").hidden = !view?.notes;
@@ -367,7 +395,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       clock();
       flushTime();
       await writes;
-      await call("reset_progress", result.scope);
+      result.clock = await call("reset_progress", result.scope);
       result.resume = null;
       result.docs.forEach(doc => { doc.reached = 0; });
     }
@@ -770,10 +798,17 @@ function showSidebarView(view) {
 
 function drawBookmarks() {
   const rows = collection.docs.flatMap((doc, index) => Object.entries(doc.bookmarks || {})
-    .map(([page, title]) => '<button type="button" class="deck bookmark-row" data-deck="' + index +
-      '" data-bookmark-page="' + page + '" title="' + html(title) + '">' + icon("bookmark") +
-      '<span><strong class="deck-name">' + html(title) + '</strong><span class="bookmark-location">' +
-      html(nice(doc.title)) + ' · Page ' + page + '</span></span></button>'));
+    .map(([page, title]) => {
+      const description = doc.bookmarkDescriptions?.[page];
+      return '<div class="bookmark-entry"><button type="button" class="deck bookmark-row" data-deck="' + index +
+        '" data-bookmark-page="' + page + '" title="' + html(description ? title + " — " + description : title) + '">' +
+        icon("bookmark") + '<span><strong class="deck-name">' + html(title) + '</strong><span class="bookmark-location">' +
+        html(nice(doc.title)) + ' · Page ' + page + '</span>' +
+        (description ? '<span class="bookmark-description">' + html(description) + '</span>' : '') +
+        '</span></button><button type="button" class="icon delete-bookmark" aria-label="' +
+        html("Delete bookmark " + title) + '" title="Delete bookmark" data-remove-deck="' + index +
+        '" data-remove-page="' + page + '">' + icon("trash") + '</button></div>';
+    }));
   $("bookmarkList").innerHTML = rows.join("") ||
     '<p class="bookmark-empty">Use the bookmark button above a page to save it here.</p>';
 }
@@ -785,26 +820,38 @@ function openBookmark() {
   bookmarkTarget = {doc, number};
   $("bookmarkTitle").textContent = title ? "Edit bookmark" : "Bookmark this page";
   $("bookmarkName").value = title || "";
+  $("bookmarkName").placeholder = "Page " + number;
+  $("bookmarkDescription").value = doc.bookmarkDescriptions?.[number] || "";
   $("bookmarkRemove").hidden = !title;
   $("bookmarkDialog").showModal();
   $("bookmarkName").focus();
 }
 
-async function saveBookmark(title) {
+async function persistBookmark(doc, number, title, description = "") {
+  await save("bookmark", doc.id, number, title, description);
+  doc.bookmarks ||= {};
+  doc.bookmarkDescriptions ||= {};
+  if (title === null) {
+    delete doc.bookmarks[number];
+    delete doc.bookmarkDescriptions[number];
+  } else {
+    doc.bookmarks[number] = title || "Page " + number;
+    doc.bookmarkDescriptions[number] = description;
+  }
+  if (collection?.docs.includes(doc)) {
+    drawBookmarks();
+    updateHeader();
+  }
+  tell(title === null ? "Bookmark removed" : "Bookmark saved");
+}
+
+async function saveBookmark(title, description = "") {
   const {doc, number} = bookmarkTarget;
   const dialog = $("bookmarkDialog");
   $("bookmarkSave").disabled = $("bookmarkRemove").disabled = true;
   try {
-    await save("bookmark", doc.id, number, title);
-    doc.bookmarks ||= {};
-    if (title === null) delete doc.bookmarks[number];
-    else doc.bookmarks[number] = title;
-    if (collection?.docs.includes(doc)) {
-      drawBookmarks();
-      updateHeader();
-    }
+    await persistBookmark(doc, number, title, description);
     dialog.close();
-    tell(title === null ? "Bookmark removed" : "Bookmark saved");
   } catch {
     // The shared save handler already reports the error.
   } finally {
@@ -850,7 +897,7 @@ async function syncReading() {
   if (!open || $("reader").hidden) return;
   const docs = open.docs.filter(doc => doc.total);
   if (!docs.length) return;
-  flushTime();
+  flushTime(true);
   const settled = writes;
   try {
     await settled;
@@ -866,10 +913,27 @@ async function syncReading() {
       doc.pages = change.pages;
       if (current?.doc !== doc) doc.position = change.position;
     }
-    for (const record of progressWrites.values()) {
+    const snapshot = updates.clock;
+    const wasReset = snapshot && open.clock?.epoch !== snapshot.epoch;
+    let unsavedFocus = 0;
+    for (const [key, record] of progressWrites) {
       if (record.scope === open.scope && docs.includes(record.doc)) {
-        pageState(record.doc, record.page)[0] += record.ms;
+        if (wasReset) progressWrites.delete(key);
+        else {
+          pageState(record.doc, record.page)[0] += record.ms;
+          unsavedFocus += record.ms;
+        }
       }
+    }
+    if (snapshot) {
+      open.clock = snapshot;
+      if (wasReset) {
+        open.clockCheckpoint = Date.now();
+        open.estimate = null;
+        visitMillis = 0;
+      }
+      sessionStart = open.clockCheckpoint - snapshot.elapsed;
+      sessionFocus = snapshot.focused + unsavedFocus;
     }
     for (const doc of docs) doc.sheets.forEach(sheet => drawCaption(doc, sheet));
     drawIndex();
@@ -916,13 +980,16 @@ function setStudyText(id, value) {
   if (element.textContent !== value) element.textContent = value;
 }
 
-function updateClocks() {
-  if (!collection || document.hidden || $("reader").hidden || $("progressDetails").hidden || controlsHidden) return;
+function updateClocks(forceEstimate = false) {
+  if (!collection || document.hidden || $("reader").hidden) return;
+  const detailsOpen = !$("progressDetails").hidden && !controlsHidden;
   const elapsed = sessionStart ? Date.now() - sessionStart : 0;
-  setStudyText("pageClock", formatTime(current?.doc.pages?.[current.number]?.[0] || 0) +
-    (focused && ready ? "" : " · paused"));
-  setStudyText("focusClock", formatTime(sessionFocus));
-  setStudyText("elapsedClock", formatTime(elapsed));
+  if (detailsOpen) {
+    setStudyText("pageClock", formatTime(current?.doc.pages?.[current.number]?.[0] || 0) +
+      (focused && ready ? "" : " · paused"));
+    setStudyText("focusClock", formatTime(sessionFocus));
+    setStudyText("elapsedClock", formatTime(elapsed));
+  }
   const {left, pending, unavailable} = collection.progressSnapshot || completion();
   let estimate, hint;
   if (pending) {
@@ -935,16 +1002,19 @@ function updateClocks() {
     estimate = "Complete";
     hint = "You’ve reached the end of your study plan.";
   } else {
-    ({estimate, hint} = getCompletionEstimate(left, elapsed));
+    const interval = detailsOpen ? liveEstimateRefreshMs : estimateRefreshMs;
+    ({estimate, hint} = getCompletionEstimate(left, elapsed, interval, forceEstimate));
   }
-  setStudyText("estimate", estimate);
-  setStudyText("estimateHint", hint);
+  if (detailsOpen) {
+    setStudyText("estimate", estimate);
+    setStudyText("estimateHint", hint);
+  }
 }
 
-function getCompletionEstimate(left, elapsed) {
+function getCompletionEstimate(left, elapsed, interval, force) {
   const now = performance.now();
   const cached = collection.estimate;
-  if (cached && now - cached.updatedAt < estimateRefreshMs) return cached;
+  if (!force && cached && now - cached.updatedAt < interval) return cached;
   const {sample, timed} = readingPace();
   const ratio = elapsed ? Math.min(1, sessionFocus / elapsed) : 0;
   let estimate = "Reading pace needed";
@@ -957,20 +1027,21 @@ function getCompletionEstimate(left, elapsed) {
   return (collection.estimate = {estimate, hint, updatedAt:now});
 }
 
-function makeTimeKey(scope, doc, page) {
-  return JSON.stringify([scope, doc.id, page]);
+function makeTimeKey(scope, doc, page, epoch) {
+  return JSON.stringify([scope, doc.id, page, epoch]);
 }
 
 function clock() {
   const now = performance.now();
   const delta = Math.min(1500, Math.max(0, Math.round(now - lastTick)));
   lastTick = now;
-  if (!focused || document.hidden || $("reader").hidden || !ready || !current?.doc.total ||
+  if (resettingClock || !focused || document.hidden || $("reader").hidden || !ready || !current?.doc.total ||
       document.querySelector?.("dialog[open]")) return;
   const {doc, number} = current;
   const {scope} = collection;
-  const key = makeTimeKey(scope, doc, number);
-  const record = progressWrites.get(key) || {scope, doc, page:number, ms:0};
+  const epoch = collection.clock?.epoch;
+  const key = makeTimeKey(scope, doc, number, epoch);
+  const record = progressWrites.get(key) || {scope, doc, page:number, epoch, ms:0};
   record.ms += delta;
   progressWrites.set(key, record);
   pageState(doc, number)[0] += delta;
@@ -981,15 +1052,53 @@ function clock() {
   }
 }
 
-function flushTime() {
+function flushStudyClock(force, send = save) {
+  if (resettingClock || !collection?.clock || $("reader").hidden) return;
+  const now = Date.now();
+  const start = collection.clockCheckpoint;
+  if (now <= start || (!force && now - start < 15000)) return;
+  collection.clockCheckpoint = now;
+  send("write_clock", collection.scope, start, now, collection.clock.epoch).catch(() => {});
+}
+
+function flushTime(forceClock = false) {
+  flushStudyClock(forceClock);
   for (const [key, record] of progressWrites) {
     if (!record.ms) continue;
     progressWrites.delete(key);
-    save("progress", record.doc.id, record.page, record.ms, null, record.scope).catch(() => {
+    save("progress", record.doc.id, record.page, record.ms, null, record.scope, record.epoch).catch(() => {
       const pending = progressWrites.get(key);
       if (pending) pending.ms += record.ms;
       else progressWrites.set(key, record);
     });
+  }
+}
+
+async function resetStudyClock() {
+  const open = collection;
+  if (!open || resettingClock) return;
+  const confirm = $("confirmResetClock");
+  flushTime(true);
+  confirm.disabled = resettingClock = true;
+  try {
+    const snapshot = await save("reset_clock", open.scope);
+    open.clock = snapshot;
+    open.estimate = null;
+    for (const doc of open.docs) {
+      for (const page of Object.values(doc.pages || {})) page[0] = 0;
+    }
+    if (collection === open) {
+      sessionStart = open.clockCheckpoint = Date.now();
+      sessionFocus = visitMillis = 0;
+      lastTick = performance.now();
+    }
+    readingUpdates?.postMessage(open.scope);
+    $("resetClockDialog").close();
+    updateClocks(true);
+  } catch {
+    // The shared save handler already reports the error.
+  } finally {
+    confirm.disabled = resettingClock = false;
   }
 }
 
@@ -1017,7 +1126,7 @@ function setProgressOpen(open) {
   $("progressDetails").hidden = !open;
   $("progressPill").setAttribute("aria-expanded", open);
   $("progressDock").classList.toggle("expanded", open);
-  if (open) updateClocks();
+  if (open) updateClocks(true);
 }
 
 let controlsHidden = false;
@@ -1389,7 +1498,7 @@ async function windowAction(action) {
   try {
     if (action === "close") {
       clock();
-      flushTime();
+      flushTime(true);
       await writes;
     }
     await call("windowAction", action);
@@ -1462,7 +1571,30 @@ $("settingsButton").onclick = () => {
   $("readProgress").checked = settings.progressMode === "read";
   $("settingsDialog").showModal();
 };
+$("themeSelect").innerHTML = Object.entries(themes).map(([id, theme]) =>
+  '<option value="' + html(id) + '">' + html(theme.label) + "</option>").join("");
+$("themeSelect").onchange = event => {
+  preference("colorTheme", event.target.value);
+  appearance();
+};
+$("themeModeSelect").onchange = event => {
+  preference("theme", event.target.value);
+  appearance();
+};
 $("settingsDone").onclick = () => $("settingsDialog").close();
+$("openHotkeys").onclick = () => {
+  editingHotkey = null;
+  drawHotkeys();
+  $("hotkeysStatus").textContent = "";
+  $("hotkeysDialog").showModal();
+};
+$("closeHotkeys").onclick = () => $("hotkeysDialog").close();
+$("resetHotkeys").onclick = () => {
+  editingHotkey = null;
+  preference("hotkeys", {});
+  drawHotkeys();
+  $("hotkeysStatus").textContent = "Default shortcuts restored.";
+};
 $("hideUiButton").onclick = () => setControlsHidden(true);
 $("fullscreenButton").onclick = () => { void toggleFullscreen(); };
 document.addEventListener("fullscreenchange", updateFullscreenButton);
@@ -1493,6 +1625,13 @@ $("showDecks").onclick = () => showSidebarView("decks");
 $("showBookmarks").onclick = () => showSidebarView("bookmarks");
 for (const id of ["deckList", "bookmarkList"]) {
   $(id).onclick = event => {
+    const remove = event.target.closest("[data-remove-page]");
+    if (remove) {
+      const doc = collection.docs[Number(remove.dataset.removeDeck)];
+      remove.disabled = true;
+      void persistBookmark(doc, Number(remove.dataset.removePage), null).catch(() => { remove.disabled = false; });
+      return;
+    }
     const button = event.target.closest("[data-deck]");
     if (button) void openDeck(collection.docs[button.dataset.deck],
       Number(button.dataset.bookmarkPage) || undefined);
@@ -1509,8 +1648,7 @@ $("bookmarkCancel").onclick = () => $("bookmarkDialog").close();
 $("bookmarkRemove").onclick = () => { void saveBookmark(null); };
 $("bookmarkForm").onsubmit = event => {
   event.preventDefault();
-  const title = $("bookmarkName").value.trim();
-  if (title) void saveBookmark(title);
+  void saveBookmark($("bookmarkName").value.trim(), $("bookmarkDescription").value.trim());
 };
 $("previous").onclick = () => navigate(-1);
 $("next").onclick = () => navigate(1);
@@ -1524,11 +1662,61 @@ $("pageInput").addEventListener("change", async event => {
 $("pageInput").addEventListener("keydown", event => {
   if (event.key === "Enter") event.target.blur();
 });
-function changeZoom(value) {
-  zoom = between(value, .55, 2);
+function changeZoom(value, point) {
+  const next = Math.abs(value - 1) < 1e-9 ? 1 : between(value, .55, 2);
+  if (next === zoom) return;
+  const sheet = point && document.elementFromPoint(point.x, point.y)?.closest(".sheet-face");
+  const before = sheet?.getBoundingClientRect();
+  zoom = next;
   resizePages();
+  if (before?.width && before.height) {
+    const after = sheet.getBoundingClientRect();
+    const scroll = $("scroll");
+    scroll.scrollLeft += after.left + (point.x - before.left) * after.width / before.width - point.x;
+    scroll.scrollTop += after.top + (point.y - before.top) * after.height / before.height - point.y;
+    ignoreScrollUntil = performance.now() + 100;
+  }
   updateHeader();
 }
+
+let pinchFrame = 0, pinchScale = 1, pinchPoint, pinchGeneration;
+function queuePinch(factor, x, y) {
+  if ($("reader").hidden || !current || document.querySelector?.("dialog[open]") || !Number.isFinite(factor) || factor <= 0) return;
+  const bounds = $("scroll").getBoundingClientRect();
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
+    pinchPoint = {x,y};
+  } else {
+    pinchPoint = null;
+  }
+  if (!pinchFrame || pinchGeneration !== generation) pinchScale = 1;
+  pinchGeneration = generation;
+  pinchScale *= factor;
+  if (pinchFrame) return;
+  pinchFrame = requestAnimationFrame(() => {
+    pinchFrame = 0;
+    if (pinchGeneration === generation && !$("reader").hidden) changeZoom(zoom * pinchScale, pinchPoint);
+  });
+}
+
+$("scroll").addEventListener("wheel", event => {
+  if (!event.ctrlKey || !event.deltaY) return;
+  event.preventDefault();
+  const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 160 : 1);
+  queuePinch(Math.exp(between(-delta * .008, -.35, .35)), event.clientX, event.clientY);
+}, {passive:false});
+
+let gestureScale = 1;
+$("scroll").addEventListener("gesturestart", event => {
+  event.preventDefault();
+  gestureScale = 1;
+}, {passive:false});
+$("scroll").addEventListener("gesturechange", event => {
+  if (!Number.isFinite(event.scale) || event.scale <= 0) return;
+  event.preventDefault();
+  queuePinch(event.scale / gestureScale, event.clientX, event.clientY);
+  gestureScale = event.scale;
+}, {passive:false});
 $("zoomIn").onclick = () => changeZoom(zoom + .15);
 $("zoomOut").onclick = () => changeZoom(zoom - .15);
 $("fit").onclick = () => changeZoom(1);
@@ -1544,30 +1732,97 @@ $("annotate").onclick = () => addNote(true);
 $("cancelSelection").onclick = clearSelection;
 $("exportNotes").onclick = exportNotes;
 $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
+$("resetClock").onclick = () => $("resetClockDialog").showModal();
+$("cancelResetClock").onclick = () => $("resetClockDialog").close();
+$("confirmResetClock").onclick = () => { void resetStudyClock(); };
+
+let editingHotkey;
+function effectiveKeys(action) {
+  const custom = settings.hotkeys?.[action];
+  return custom ? [custom] : hotkeys[action].keys;
+}
+
+function keyCombination(event) {
+  let key = event.key;
+  if (!key || ["Alt","AltGraph","Control","Meta","Shift","Dead","Unidentified"].includes(key)) return null;
+  if (key === " ") key = "Space";
+  if (event.altKey && /^Key[A-Z]$/.test(event.code)) key = event.code.slice(3);
+  if (event.altKey && /^Digit[0-9]$/.test(event.code)) key = event.code.slice(5);
+  if (key.length === 1) key = key.toLowerCase();
+  const modifiers = [];
+  if (event.ctrlKey) modifiers.push("Ctrl");
+  if (event.metaKey) modifiers.push("Meta");
+  if (event.altKey) modifiers.push("Alt");
+  if (event.shiftKey && key !== "+") modifiers.push("Shift");
+  return [...modifiers, key].join("+");
+}
+
+function hotkeyLabel(key) {
+  return key.replace("Meta+", "⌘ ").replace("ArrowUp", "↑").replace("ArrowDown", "↓")
+    .replace("ArrowLeft", "←").replace("ArrowRight", "→").replace(/\b[a-z]$/, letter => letter.toUpperCase());
+}
+
+function drawHotkeys() {
+  $("hotkeysList").innerHTML = Object.entries(hotkeys).map(([action, binding]) =>
+    '<div class="settings-row"><span>' + binding.label + '</span><button class="button small hotkey" type="button" ' +
+    'data-hotkey="' + action + '" aria-pressed="' + (editingHotkey === action) + '">' +
+    (editingHotkey === action ? "Press keys…" : effectiveKeys(action).map(hotkeyLabel).map(html).join(" / ")) +
+    "</button></div>").join("");
+}
+
+function focusHotkey(action) {
+  $("hotkeysList").querySelector('[data-hotkey="' + action + '"]')?.focus();
+}
+
+$("hotkeysList").onclick = event => {
+  const button = event.target.closest("[data-hotkey]");
+  if (!button) return;
+  editingHotkey = button.dataset.hotkey;
+  drawHotkeys();
+  focusHotkey(editingHotkey);
+  $("hotkeysStatus").textContent = "Press a shortcut or Esc to cancel.";
+};
+$("hotkeysList").onkeydown = event => {
+  if (!editingHotkey || event.target.dataset.hotkey !== editingHotkey) return;
+  if (event.key === "Tab") {
+    editingHotkey = null;
+    event.target.textContent = effectiveKeys(event.target.dataset.hotkey).map(hotkeyLabel).join(" / ");
+    event.target.setAttribute("aria-pressed", false);
+    $("hotkeysStatus").textContent = "Shortcut editing cancelled.";
+    return;
+  }
+  event.preventDefault();
+  const action = editingHotkey;
+  if (event.key !== "Escape") {
+    const key = keyCombination(event);
+    if (!key || event.repeat) return;
+    const conflict = Object.keys(hotkeys).find(other => other !== action && effectiveKeys(other).includes(key));
+    if (conflict) {
+      $("hotkeysStatus").textContent = hotkeyLabel(key) + " is already assigned to " + hotkeys[conflict].label + ".";
+      return;
+    }
+    preference("hotkeys", {...settings.hotkeys, [action]:key});
+  }
+  editingHotkey = null;
+  drawHotkeys();
+  focusHotkey(action);
+  $("hotkeysStatus").textContent = event.key === "Escape" ? "Shortcut editing cancelled." : "Shortcut saved.";
+};
 
 document.addEventListener("keydown", event => {
   if (document.querySelector?.("dialog[open]")) return;
-  if (event.target.matches?.("input,textarea") || event.altKey) return;
-  const shortcut = event.ctrlKey || event.metaKey;
-  if (shortcut && ["o","O"].includes(event.key)) {
+  if (event.target.matches?.("input,textarea,select,[contenteditable]")) return;
+  if (controlsHidden && event.key === "Escape") {
     event.preventDefault();
-    void pick(event.shiftKey ? "folder" : "file");
-  }
-  if (shortcut) return;
-  if (event.key.toLowerCase() === "f") {
-    event.preventDefault();
-    void toggleFullscreen();
+    setControlsHidden(false);
     return;
   }
-  if ($("reader").hidden) return;
-  if (event.key.toLowerCase() === "h" || (controlsHidden && event.key === "Escape")) {
+  const key = keyCombination(event);
+  const action = Object.keys(hotkeys).find(name => (!hotkeys[name].reader || !$("reader").hidden) &&
+    effectiveKeys(name).includes(key));
+  if (action) {
     event.preventDefault();
-    setControlsHidden(!controlsHidden);
-    return;
-  }
-  if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(event.key)) {
-    event.preventDefault();
-    void navigate(event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1);
+    hotkeys[action].run();
   } else if (event.key === "Escape") {
     if (selection) clearSelection();
     else if (!$("progressDetails").hidden) setProgressOpen(false);
@@ -1576,16 +1831,17 @@ document.addEventListener("keydown", event => {
 });
 document.addEventListener("visibilitychange", () => {
   lastTick = performance.now();
-  if (document.hidden) flushTime();
+  if (document.hidden) flushTime(true);
 });
 if (localWindow) {
   window.addEventListener("focus", () => window.folioBridge.focus(true));
   window.addEventListener("blur", () => window.folioBridge.focus(false));
   window.addEventListener("pagehide", () => {
     clock();
+    flushStudyClock(true, call);
     for (const [key, record] of progressWrites) {
       progressWrites.delete(key);
-      call("progress", record.doc.id, record.page, record.ms, null, record.scope).catch(() => {});
+      call("progress", record.doc.id, record.page, record.ms, null, record.scope, record.epoch).catch(() => {});
     }
     if (collection) readingUpdates?.postMessage(collection.scope);
   });
@@ -1602,6 +1858,9 @@ async function boot() {
   try {
     const data = await call("boot");
     settings = {...settings,...data.settings};
+    if (!Object.hasOwn(themes, settings.colorTheme)) {
+      preference("colorTheme", settings.theme === "light" ? "paper-ink" : "vscode-2026");
+    }
     focused = data.focused;
     recent = data.recent;
     appearance();
