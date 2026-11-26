@@ -262,6 +262,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  hideFinishCelebration();
   closeFind(false);
   clearSelection();
   if (controlsHidden) setControlsHidden(false);
@@ -368,6 +369,7 @@ function rememberTab() {
 }
 
 function clearTabView() {
+  hideFinishCelebration();
   closeFind(false);
   clearSelection();
   generation += 1;
@@ -625,6 +627,7 @@ function activate(doc, number) {
   drawIndex();
   updateNotes();
   updateProgress();
+  celebrateFinalSlide();
 }
 
 function jumpTo(doc, number) {
@@ -783,6 +786,7 @@ async function loadPage(doc, sheet) {
       ready = true;
       lastTick = performance.now();
       updateHeader();
+      celebrateFinalSlide();
     }
     trimPages();
   } catch (error) {
@@ -793,6 +797,43 @@ async function loadPage(doc, sheet) {
   } finally {
     sheet.loading = false;
   }
+}
+
+let finishTimer;
+
+function hideFinishCelebration() {
+  clearTimeout(finishTimer);
+  $("finishCelebration").hidden = true;
+  $("finishParticles").innerHTML = "";
+  $("finishMessage").textContent = "";
+}
+
+function celebrateFinalSlide() {
+  if (!ready || !activeTab || activeTab.finalSlideCelebrated || $("reader").hidden || !current) return;
+  const {doc, number} = current;
+  if (doc !== collection.docs.at(-1) || !doc.total || number !== doc.total) return;
+
+  activeTab.finalSlideCelebrated = true;
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  if (!reducedMotion) {
+    const colors = ["#ffd37b", "#f59189", "#83d8c1", "#9cbaff", "#c7a3ed"];
+    $("finishParticles").innerHTML = Array.from({length:54}, (_, index) => {
+      const side = index % 2 ? 1 : -1;
+      const x = side === 1 ? 92 : 8;
+      const distance = 7 + Math.random() * 43;
+      const lift = 24 + Math.random() * 46;
+      return '<i class="finish-confetti" style="--x:' + x + '%;--dx:' + (-side * distance) +
+        'vw;--fly:' + (-lift) + 'vh;--spin:' + (side * (220 + Math.random() * 460)) +
+        'deg;--color:' + colors[index % colors.length] + ';--delay:' + (Math.random() * .24) + 's"></i>';
+    }).join("") + Array.from({length:8}, (_, index) => {
+      const x = index < 4 ? 5 + index * 6 : 77 + (index - 4) * 6;
+      return '<i class="finish-balloon" style="--x:' + x + '%;--delay:' + (index % 4 * .15) +
+        's;--color:' + colors[index % colors.length] + '"></i>';
+    }).join("");
+  }
+  $("finishCelebration").hidden = false;
+  $("finishMessage").textContent = "Final slide reached. Nice work!";
+  finishTimer = setTimeout(hideFinishCelebration, reducedMotion ? 2500 : 3900);
 }
 
 function resizePages() {

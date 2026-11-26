@@ -273,6 +273,10 @@ h1,h2,p { margin:0; }
 .progress-details .clock-actions { justify-content:flex-end; padding:8px 0 0; }
 .clock-actions .button { min-height:28px; padding:0 10px; }
 #toast { position:fixed; z-index:20; top:72px; right:13px; max-width:min(420px,85vw); padding:12px 15px; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:11px; box-shadow:0 5px 20px var(--shadow); }
+#finishCelebration { position:fixed; inset:0; z-index:22; pointer-events:none; overflow:hidden; }
+#finishParticles { position:absolute; inset:0; }
+#finishMessage { position:absolute; right:18px; top:112px; max-width:calc(100% - 36px); padding:9px 13px; border:1px solid var(--line); border-radius:999px; background:var(--surface); color:var(--ink); box-shadow:0 6px 24px var(--shadow); font-size:12px; }
+.finish-confetti,.finish-balloon { display:none; position:absolute; left:var(--x); background:var(--color); }
 #controlsHint { position:fixed; z-index:20; top:18px; left:50%; transform:translateX(-50%); padding:6px 12px; white-space:nowrap; pointer-events:none; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:999px; box-shadow:0 4px 14px var(--shadow); font-size:12px; }
 #controlsHint kbd { display:inline-block; padding:1px 5px; border:1px solid var(--line); border-radius:5px; font:inherit; font-weight:650; }
 #focusExit { position:fixed; z-index:21; top:12px; right:14px; min-height:32px; width:32px; color:var(--ink); background:var(--raised); border-color:var(--line); opacity:.68; }
@@ -345,6 +349,11 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 @media(max-width:800px) { .sidebar { flex-basis:174px; }.toolbar .icon { width:28px; }.tool-group { gap:0; } }
 @media(max-width:580px) { .settings-grid { grid-template-columns:minmax(0,1fr); } }
 @media(prefers-reduced-motion:no-preference) {
+  #finishMessage { animation:finish-message 3.85s ease both; }
+  .finish-confetti { display:block; bottom:13%; width:7px; height:11px; border-radius:2px; animation:finish-confetti 2.2s var(--delay) cubic-bezier(.18,.68,.32,1) both; }
+  .finish-confetti:nth-child(3n) { width:6px; height:6px; border-radius:50%; }
+  .finish-balloon { display:block; bottom:-80px; width:clamp(25px,4vw,47px); aspect-ratio:.8; border-radius:51% 49% 48% 52% / 43% 44% 56% 57%; box-shadow:inset -6px -6px 13px #0003,inset 5px 5px 10px #fff5; animation:finish-balloon 3.3s var(--delay) ease-out both; }
+  .finish-balloon::after { content:""; position:absolute; top:100%; left:50%; width:5px; height:24px; border-left:1px solid var(--color); border-radius:45%; opacity:.8; }
   .spotify-cover img:not([hidden]) { animation:menu-in 240ms ease-out; }
   .spotify-playback-panel[data-entering] .spotify-cover { animation:spotify-cover-in 370ms cubic-bezier(.2,.75,.22,1) both; }
   .spotify-playback-panel[data-entering] .spotify-cover::after {
@@ -370,6 +379,19 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
   .sidebar:not([hidden]),.notes.left:not([hidden]) { animation:panel-in-left 205ms ease-out both; }
   .notes:not(.left):not([hidden]) { animation:panel-in-right 205ms ease-out both; }
   .deck-list:not([hidden]) { animation:fade-in 160ms ease-out both; }
+}
+@keyframes finish-message { 0%,100% {opacity:0;transform:translateY(-5px);} 8%,83% {opacity:1;transform:none;} }
+@keyframes finish-confetti {
+  0% { opacity:0; transform:translate(0,0) rotate(0); }
+  9% { opacity:1; }
+  48% { opacity:1; transform:translate(calc(var(--dx) * .7),var(--fly)) rotate(calc(var(--spin) * .55)); }
+  100% { opacity:0; transform:translate(var(--dx),15vh) rotate(var(--spin)); }
+}
+@keyframes finish-balloon {
+  0% { opacity:0; transform:translate(0,0) rotate(-8deg); }
+  18% { opacity:.9; }
+  58% { opacity:.9; transform:translate(14px,-63vh) rotate(7deg); }
+  100% { opacity:0; transform:translate(-11px,-113vh) rotate(-7deg); }
 }
 @keyframes spotify-cover-in { from {opacity:.35;transform:translateY(-10px) scale(.94);} to {opacity:1;transform:none;} }
 @keyframes spotify-cover-sweep { 0% {opacity:0;transform:translateX(-85%);} 35% {opacity:1;} 100% {opacity:0;transform:translateX(85%);} }
