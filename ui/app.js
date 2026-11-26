@@ -2038,9 +2038,17 @@ function animateSpotifyPanel(open) {
   const panel = $("spotifyPlaybackPanel");
   const motion = Boolean(panel.animate && window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches);
   const previous = motion && spotifyPanelMotion ? window.getComputedStyle(panel) : null;
-  const resting = {opacity:1, transform:"translateY(0) scale(1)"};
-  const tucked = {opacity:0, transform:"translateY(-9px) scale(.96)"};
-  const start = previous ? {opacity:Number(previous.opacity), transform:previous.transform} : open ? tucked : resting;
+  const resting = {opacity:1, transform:"translateY(0)", clipPath:"inset(0px 0px 0px 0px round 17px)"};
+  const anchor = $("spotifyWidget").getBoundingClientRect?.();
+  const left = Math.max(0, (anchor?.left ?? panel.offsetLeft) - panel.offsetLeft);
+  const right = Math.max(0, panel.offsetLeft + panel.offsetWidth - (anchor?.right ?? 0));
+  const height = (anchor?.bottom - anchor?.top) || 35;
+  const bottom = Math.max(0, panel.offsetHeight - height);
+  const tucked = {opacity:0, transform:"translateY(" + (-height - 7) + "px)",
+    clipPath:"inset(0px " + right + "px " + bottom + "px " + left + "px round 10px)"};
+  const start = previous
+    ? {opacity:Number(previous.opacity), transform:previous.transform, clipPath:previous.clipPath}
+    : open ? tucked : resting;
   spotifyPanelMotion?.cancel();
   spotifyPanelMotion = undefined;
   panel.inert = !open;
@@ -2051,8 +2059,10 @@ function animateSpotifyPanel(open) {
     return;
   }
   panel.dataset[open ? "entering" : "closing"] = "true";
-  const animation = spotifyPanelMotion = panel.animate([start, open ? resting : tucked],
-    {duration:open ? 320 : 165, easing:open ? "cubic-bezier(.16,1,.3,1)" : "cubic-bezier(.4,0,.65,1)"});
+  const frames = [start, open ? resting : tucked];
+  if (open && !previous) frames.splice(1, 0, {offset:.26, opacity:1});
+  const animation = spotifyPanelMotion = panel.animate(frames,
+    {duration:open ? 430 : 220, easing:open ? "cubic-bezier(.2,.75,.22,1)" : "cubic-bezier(.4,0,.7,1)"});
   animation.finished.then(() => {
     if (spotifyPanelMotion !== animation) return;
     spotifyPanelMotion = undefined;
