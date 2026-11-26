@@ -1484,7 +1484,6 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
   windowMaximize:"maximize", windowClose:"close"}).forEach(([id,name]) => buttonIcon(id,name));
 
 async function setupWindowControls() {
-  if (!localWindow) return;
   try {
     $("windowControls").hidden = !await call("enableWindowControls");
   } catch {

@@ -2,7 +2,7 @@ import os
 from unittest import TestCase
 from unittest.mock import patch
 
-from chromium import LocalReader, ozone_platform
+from chromium import LocalReader, ozone_platform, use_webkit
 
 
 class TestChromiumLauncher(TestCase):
@@ -23,3 +23,11 @@ class TestChromiumLauncher(TestCase):
             self.assertEqual(ozone_platform(), "x11")
         with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0", "FOLIO_OZONE_PLATFORM": "x11"}, clear=True):
             self.assertEqual(ozone_platform(), "x11")
+
+    def test_wayland_defaults_to_the_frameless_desktop_shell(self):
+        with patch("chromium.find_spec", return_value=object()):
+            self.assertTrue(use_webkit(None, "wayland"))
+            self.assertFalse(use_webkit("chromium", "wayland"))
+            self.assertFalse(use_webkit(None, "x11"))
+        with patch("chromium.find_spec", return_value=None):
+            self.assertFalse(use_webkit(None, "wayland"))
