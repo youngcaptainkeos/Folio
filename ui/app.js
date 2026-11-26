@@ -60,7 +60,8 @@ const hotkeys = {
   hideUi: {label:"Toggle slide-only view", keys:["h"], reader:true, run:() => setControlsHidden(!controlsHidden)},
   spotifyPrevious: {label:"Spotify: Previous track", keys:["Alt+Shift+j"], once:true, run:() => void refreshSpotify("previous")},
   spotifyToggle: {label:"Spotify: Play or pause", keys:["Alt+Shift+k"], once:true, run:() => void refreshSpotify("toggle")},
-  spotifyNext: {label:"Spotify: Next track", keys:["Alt+Shift+l"], once:true, run:() => void refreshSpotify("next")}
+  spotifyNext: {label:"Spotify: Next track", keys:["Alt+Shift+l"], once:true, run:() => void refreshSpotify("next")},
+  bookmark: {label:"Bookmark current page", keys:["b"], reader:true, once:true, run:openBookmark}
 };
 
 let token = 0;
@@ -999,6 +1000,7 @@ function drawBookmarks() {
 
 let bookmarkTarget;
 function openBookmark() {
+  if (!current?.doc.total || $("bookmarkDialog").open) return;
   const {doc, number} = current;
   const title = doc.bookmarks?.[number];
   const partner = pairedPage(doc, number);
