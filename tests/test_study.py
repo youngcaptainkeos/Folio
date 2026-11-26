@@ -2,6 +2,7 @@ import base64
 import importlib.util
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -85,6 +86,26 @@ class TestStudy(unittest.TestCase):
         self.assertLess(image["width"], image["height"])
         self.assertIn("Folio", [word[0] for word in image["words"]])
         self.assertTrue(all(0 <= value <= 1 for word in image["words"] for value in word[1:5]))
+
+    def test_bookmark_migration_optional_fields_and_removal(self):
+        study.STATE.mkdir()
+        doc = study.identifier(self.pdf.resolve())
+        with sqlite3.connect(study.STATE / "study.sqlite") as db:
+            db.execute("CREATE TABLE bookmarks (doc TEXT, page INTEGER, title TEXT, PRIMARY KEY (doc, page))")
+            db.execute("INSERT INTO bookmarks VALUES (?, 1, 'Old bookmark')", (doc,))
+        service = study.Study()
+        entry = service.collection(self.pdf, "file")["docs"][0]
+        self.assertEqual(entry["bookmarks"], {1: "Old bookmark"})
+        self.assertEqual(entry["bookmarkDescriptions"], {})
+        service.bookmark(doc, 1, "", "Formula to revisit")
+        reopened = study.Study()
+        entry = reopened.collection(self.pdf, "file")["docs"][0]
+        self.assertEqual(entry["bookmarks"], {1: "Page 1"})
+        self.assertEqual(entry["bookmarkDescriptions"], {1: "Formula to revisit"})
+        reopened.bookmark(doc, 1, None)
+        entry = service.collection(self.pdf, "file")["docs"][0]
+        self.assertEqual(entry["bookmarks"], {})
+        self.assertEqual(entry["bookmarkDescriptions"], {})
 
     @unittest.skipUnless(all(shutil.which(tool) for tool in ("pdfinfo", "pdftotext", "pdftocairo")),
                          "Poppler unavailable")

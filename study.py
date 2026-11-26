@@ -104,7 +104,7 @@ class Study:
         self.documents = {}
         self.lock = threading.Lock()
         self.conversion_locks = [threading.Lock() for _ in range(32)]
-        with closing(self.connect()) as db:
+        with closing(self.connect()) as db, db:
             db.executescript("""
                 PRAGMA journal_mode = WAL;
                 CREATE TABLE IF NOT EXISTS recent (
@@ -126,7 +126,7 @@ class Study:
                     path TEXT, doc TEXT, page INTEGER, last_page INTEGER, PRIMARY KEY (path, doc)
                 );
                 CREATE TABLE IF NOT EXISTS bookmarks (
-                    doc TEXT, page INTEGER, title TEXT, PRIMARY KEY (doc, page)
+                    doc TEXT, page INTEGER, title TEXT, description TEXT NOT NULL DEFAULT '', PRIMARY KEY (doc, page)
                 );
                 CREATE TABLE IF NOT EXISTS study_scopes (path TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS scoped_pages (
@@ -137,6 +137,9 @@ class Study:
                     SELECT resume.path, resume.doc, documents.position, documents.position
                     FROM resume JOIN documents ON resume.doc = documents.id;
             """)
+            db.execute("BEGIN IMMEDIATE")
+            if "description" not in {column[1] for column in db.execute("PRAGMA table_info(bookmarks)")}:
+                db.execute("ALTER TABLE bookmarks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
 
     def connect(self):
         return sqlite3.connect(self.database, timeout=10)
@@ -208,6 +211,8 @@ class Study:
                 entry["reached"] = reached.get(entry["id"], 0)
                 entry["bookmarks"] = dict(db.execute(
                     "SELECT page, title FROM bookmarks WHERE doc = ?", (entry["id"],)))
+                entry["bookmarkDescriptions"] = dict(db.execute(
+                    "SELECT page, description FROM bookmarks WHERE doc = ? AND description <> ''", (entry["id"],)))
         return {"path": str(path), "scope": scope, "kind": kind, "title": custom[0] if custom else title,
                 "originalTitle": title, "docs": entries,
                 "previouslyOpened": bool(previous),
@@ -318,15 +323,17 @@ class Study:
                 DO UPDATE SET data = excluded.data WHERE notes.doc = excluded.doc""",
                        (doc, value["id"], value["page"], json.dumps(value, ensure_ascii=False)))
 
-    def bookmark(self, doc, page, title):
+    def bookmark(self, doc, page, title, description=""):
         with closing(self.connect()) as db, db:
             if title is None:
                 db.execute("DELETE FROM bookmarks WHERE doc = ? AND page = ?", (doc, page))
             else:
-                title = title.strip()
-                if not title or len(title) > 120:
-                    raise ValueError("Enter a bookmark title of up to 120 characters.")
-                db.execute("INSERT OR REPLACE INTO bookmarks VALUES (?, ?, ?)", (doc, page, title))
+                title = title.strip() or f"Page {page}"
+                description = description.strip()
+                if len(title) > 120 or len(description) > 1000:
+                    raise ValueError("Use up to 120 characters for the title and 1,000 for the description.")
+                db.execute("INSERT OR REPLACE INTO bookmarks (doc, page, title, description) VALUES (?, ?, ?, ?)",
+                           (doc, page, title, description))
 
     def delete_note(self, doc, note_id):
         with closing(self.connect()) as db, db:

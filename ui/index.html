@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-palette="graphite-moss">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data:; connect-src 'self'; base-uri 'none'; form-action 'none';">
@@ -58,6 +58,14 @@
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">Settings</h2>
   <fieldset class="settings-options">
+    <legend>Appearance</legend>
+    <label class="settings-row" for="themeSelect">
+      <span>Theme</span>
+      <select id="themeSelect"></select>
+    </label>
+    <button id="openHotkeys" class="button small" type="button">Hotkeys</button>
+  </fieldset>
+  <fieldset class="settings-options">
     <legend>How to count progress</legend>
     <label class="settings-option">
       <input id="cumulativeProgress" type="radio" name="progressMode" value="cumulative">
@@ -71,11 +79,24 @@
   <button id="settingsDone" class="button primary" type="button">Done</button>
 </dialog>
 
+<dialog id="hotkeysDialog" aria-labelledby="hotkeysTitle">
+  <h2 id="hotkeysTitle">Hotkeys</h2>
+  <p>Choose a shortcut and press a new key or combination. Alt and Option both work.</p>
+  <div id="hotkeysList" class="hotkeys-list"></div>
+  <p id="hotkeysStatus" role="status"></p>
+  <div class="dialog-actions">
+    <button id="resetHotkeys" class="button small" type="button">Reset defaults</button>
+    <button id="closeHotkeys" class="button primary" type="button">Done</button>
+  </div>
+</dialog>
+
 <dialog id="bookmarkDialog" aria-labelledby="bookmarkTitle">
   <h2 id="bookmarkTitle">Bookmark this page</h2>
   <form id="bookmarkForm">
-    <label class="bookmark-field" for="bookmarkName">Title</label>
-    <input id="bookmarkName" type="text" maxlength="120" required>
+    <label class="bookmark-field" for="bookmarkName">Title (optional)</label>
+    <input id="bookmarkName" type="text" maxlength="120">
+    <label class="bookmark-field" for="bookmarkDescription">Description (optional)</label>
+    <textarea id="bookmarkDescription" rows="3" maxlength="1000"></textarea>
     <div class="dialog-actions">
       <button id="bookmarkRemove" class="button small" type="button" hidden>Remove</button>
       <button id="bookmarkCancel" class="button small" type="button">Cancel</button>
@@ -95,9 +116,8 @@
 
 <main id="home" class="home">
   <section class="hero">
-    <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="hero-content">
-      <h1>Find your<br><em>focus.</em></h1>
+      <h1>Study library</h1>
       <p>Read, annotate, and track your progress across a whole folder of slides.</p>
       <div class="hero-actions">
         <button id="openFolder" class="button primary" type="button">Open study folder</button>

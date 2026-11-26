@@ -7,7 +7,7 @@ import threading
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QWidget
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -32,7 +32,7 @@ class ReaderWindow(QMainWindow):
         self.setMinimumSize(620, 440)
         self.resize(1360, 900)
         self.setContentsMargins(4, 4, 4, 4)
-        self.setStyleSheet("QMainWindow { background-color: #24212d; }")
+        self.setStyleSheet("QMainWindow { background-color: #222522; }")
         self.closing = self.close_ready = self.started = False
         self.view = QWebEngineView(self)
         page = ReaderPage(profile, QUrl(url), self.view)
@@ -41,7 +41,20 @@ class ReaderWindow(QMainWindow):
         self.view.setPage(page)
         self.view.loadFinished.connect(self.on_load)
         self.setCentralWidget(self.view)
+        QApplication.instance().installEventFilter(self)
         self.view.setUrl(QUrl(url))
+
+    def eventFilter(self, receiver, event):
+        if (event.type() == QEvent.Type.NativeGesture and
+                event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture and
+                isinstance(receiver, QWidget) and
+                (receiver is self.view or self.view.isAncestorOf(receiver))):
+            point = self.view.mapFromGlobal(event.globalPosition().toPoint())
+            factor = 1 + event.value()
+            self.view.page().runJavaScript(
+                f"window.folioBridge?.pinchZoom({factor!r}, {point.x()}, {point.y()})")
+            return True
+        return super().eventFilter(receiver, event)
 
     def on_load(self, ok):
         if not ok and not self.closing:
