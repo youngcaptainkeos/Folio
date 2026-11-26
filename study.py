@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 
 from folio_paths import find_libreoffice, study_directories
@@ -91,13 +92,29 @@ def poppler_page_sizes(pdf):
     return sizes
 
 
+def poppler_page_texts(pdf):
+    return command(["pdftotext", "-enc", "UTF-8", "-cropbox", pdf, "-"]).decode(
+        "utf-8", errors="replace").split("\f")
+
+
+def normalize_search(text):
+    return " ".join(unicodedata.normalize("NFKC", text).lower().split())
+
+
+@lru_cache(maxsize=16)
+def search_pages(extract, pdf, signature):
+    return tuple(normalize_search(page) for page in extract(pdf))
+
+
 class Study:
     def __init__(self, portable=False):
         if portable:
-            from portable_pdf import page_sizes, render_page as portable_render
+            from portable_pdf import page_sizes, page_texts, render_page as portable_render
             self.page_sizes, self.render = page_sizes, portable_render
+            self.extract_text = page_texts
         else:
             self.page_sizes, self.render = poppler_page_sizes, render_page
+            self.extract_text = poppler_page_texts
         STATE.mkdir(parents=True, exist_ok=True)
         CACHE.mkdir(parents=True, exist_ok=True)
         self.database = STATE / "study.sqlite"
@@ -272,6 +289,24 @@ class Study:
     def page(self, doc_id, number, resolution=1700):
         pdf, signature = self.pdf(doc_id)
         return self.render(str(pdf), signature, int(number), max(1100, min(int(resolution), 3000)))
+
+    def find_text(self, doc_id, query, limit=1000):
+        needle = normalize_search(query[:500])
+        if not needle:
+            return {"pages": [], "limited": False}
+        pdf, signature = self.pdf(doc_id)
+        remaining = max(1, min(int(limit), 1000))
+        matches = []
+        for page, text in enumerate(search_pages(self.extract_text, str(pdf), signature), 1):
+            count = text.count(needle)
+            if not count:
+                continue
+            if remaining:
+                matches.append([page, min(remaining, count)])
+            if count > remaining:
+                return {"pages": matches, "limited": True}
+            remaining -= count
+        return {"pages": matches, "limited": False}
 
     def position(self, path, doc, page, scope=None):
         scope = scope or path

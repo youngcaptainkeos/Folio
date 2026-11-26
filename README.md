@@ -45,6 +45,7 @@ Extract or clone the new release and launch it using the instructions above. If 
 - Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
 - The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
 - Use the bookmark icon to save a page with an optional title and description. Jump to it or delete it from **Bookmarks** in the sidebar. Use the toolbar button to edit it.
+- Use **Ctrl+F** or **⌘F** to search selectable text across the current PDF or folder, including converted PowerPoint decks. Use **Enter** and **Shift+Enter** to move between matches, or **Esc** to close search. Image-only slides require a text layer to be searchable.
 - Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
 - Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
 - Minimize, maximize, and close are in the Folio header on macOS and Windows, and on Linux X11 or XWayland when `wmctrl` and `xprop` are installed. Drag an empty area of the header to move the window.

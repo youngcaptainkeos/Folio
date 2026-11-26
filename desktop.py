@@ -241,7 +241,7 @@ class ReaderWindow(Gtk.ApplicationWindow):
                 self.call_js("reject", token, str(error))
         elif method == "closeReady":
             self.finish_close()
-        elif method in {"collection", "recent", "metadata", "page", "position", "progress", "bookmark",
+        elif method in {"collection", "recent", "metadata", "page", "find_text", "position", "progress", "bookmark",
                         "reading_status", "reset_progress", "rename_collection", "write_clock", "reset_clock",
                         "note", "delete_note", "setting"}:
             worker = self.app.pool.submit(getattr(self.app.study, method), *args)

@@ -86,6 +86,15 @@ class TestStudy(unittest.TestCase):
         self.assertLess(image["width"], image["height"])
         self.assertIn("Folio", [word[0] for word in image["words"]])
         self.assertTrue(all(0 <= value <= 1 for word in image["words"] for value in word[1:5]))
+        self.assertEqual(service.find_text(doc, " FOLIO   reads "), {"pages": [[1, 1]], "limited": False})
+
+    def test_find_counts_occurrences_and_never_matches_across_pages(self):
+        service = study.Study()
+        doc = service.collection(self.pdf, "file")["docs"][0]["id"]
+        service.extract_text = lambda _: ["A ﬂow\nchart. Flow chart.", "A FLOW CHART.", "flow", "chart"]
+        self.assertEqual(service.find_text(doc, " FLOW chart "), {"pages": [[1, 2], [2, 1]], "limited": False})
+        self.assertEqual(service.find_text(doc, "flow chart", 2), {"pages": [[1, 2]], "limited": True})
+        self.assertEqual(service.find_text(doc, "  "), {"pages": [], "limited": False})
 
     def test_clock_reopens_merges_window_times_and_resets_only_timers(self):
         service = study.Study()

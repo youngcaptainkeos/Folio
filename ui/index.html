@@ -169,6 +169,7 @@
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
           <button class="icon optional" id="markRead" type="button" title="Mark page read or unread" aria-label="Mark page read" aria-pressed="false"></button>
           <button class="icon" id="bookmarkPage" type="button" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false"></button>
+          <button class="icon" id="findButton" type="button" title="Find in slides" aria-label="Find in slides" aria-expanded="false" aria-controls="findBar"></button>
           <button class="icon" id="zoomOut" type="button" title="Zoom out" aria-label="Zoom out"></button>
           <button class="icon" id="fit" type="button" title="Reset zoom to fit width" aria-label="Reset zoom to fit width">Fit</button>
           <button class="icon" id="zoomIn" type="button" title="Zoom in" aria-label="Zoom in"></button>
@@ -176,6 +177,13 @@
           <button class="icon" id="notesButton" type="button" title="Toggle margin notes" aria-label="Toggle margin notes" aria-expanded="false"></button>
         </div>
       </div>
+      <form id="findBar" class="find-bar" role="search" aria-label="Find in slides" hidden>
+        <input id="findInput" type="search" aria-label="Search slide text" placeholder="Find in slides" maxlength="500" autocomplete="off" spellcheck="false">
+        <span id="findStatus" role="status"></span>
+        <button id="findPrevious" class="icon" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled></button>
+        <button id="findNext" class="icon" type="button" aria-label="Next match" title="Next match (Enter)" disabled></button>
+        <button id="findClose" class="icon" type="button" aria-label="Close search" title="Close search (Esc)"></button>
+      </form>
       <div id="scroll" class="scroll" tabindex="0" aria-label="Scrollable study pages"><div id="pages"></div></div>
       <div class="bookmark" id="selectionToolbar" aria-label="Selected text actions" hidden>
         <button id="highlight" type="button">Highlight</button>

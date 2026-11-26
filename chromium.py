@@ -25,7 +25,7 @@ ASSETS = {
     "style.css": ("style.css", "text/css; charset=utf-8"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
 }
-STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "position", "bookmark", "reset_progress", "reading_status",
+STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "find_text", "position", "bookmark", "reset_progress", "reading_status",
                  "write_clock", "reset_clock",
                  "progress", "note", "delete_note", "setting"}
 

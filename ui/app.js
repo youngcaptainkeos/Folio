@@ -15,6 +15,7 @@ const icons = {
   plus: '<path d="M5 12h14m-7-7v14"/>',
   contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none"/>',
   note: '<path d="M5 4h14a1 1 0 0 1 1 1v11l-4 4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm11 16v-4h4M8 9h8m-8 4h6"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
   swap: '<path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/>',
   trash: '<path d="M5 7h14m-9-3h4l1 3m-8 0 1 13h8l1-13m-7 4v5m4-5v5"/>',
   export: '<path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/>',
@@ -41,6 +42,7 @@ const themes = window.folioThemes;
 const hotkeys = {
   openFile: {label:"Open a document", keys:["Ctrl+o","Meta+o"], run:() => void pick("file")},
   openFolder: {label:"Open a folder", keys:["Ctrl+Shift+o","Meta+Shift+o"], run:() => void pick("folder")},
+  find: {label:"Find in slides", keys:["Ctrl+f","Meta+f"], reader:true, run:openFind},
   fullscreen: {label:"Toggle full screen", keys:["f"], run:() => void toggleFullscreen()},
   previous: {label:"Previous page", keys:["ArrowUp","ArrowLeft","Alt+ArrowUp"], reader:true, run:() => void navigate(-1)},
   next: {label:"Next page", keys:["ArrowDown","ArrowRight","Alt+ArrowDown"], reader:true, run:() => void navigate(1)},
@@ -180,6 +182,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  closeFind(false);
   clearSelection();
   if (controlsHidden) setControlsHidden(false);
   if (headerCollapsed) setHeaderCollapsed(false);
@@ -284,6 +287,7 @@ function rememberTab() {
 }
 
 function clearTabView() {
+  closeFind(false);
   clearSelection();
   generation += 1;
   nearPages.disconnect();
@@ -643,6 +647,8 @@ async function loadPage(doc, sheet) {
     face.dataset.ready = "true";
     face.replaceChildren(image, layer);
     drawMarks(doc, sheet);
+    drawFindMarks(sheet);
+    revealFindMatch(sheet);
     drawCaption(doc, sheet);
     loaded.add(sheet);
     if (current?.doc === doc && current.number === number) {
@@ -1144,6 +1150,7 @@ function setHeaderCollapsed(collapsed) {
 }
 
 function setControlsHidden(hidden) {
+  if (hidden) closeFind(false);
   controlsHidden = hidden;
   clearSelection();
   anchorLayout(() => {
@@ -1186,6 +1193,169 @@ function setRect(element, [x,y,w,h]) {
   element.style.width = (w * 100) + "%";
   element.style.height = (h * 100) + "%";
 }
+
+const findLimit = 1000;
+let findTimer, findRequest = 0, findQuery = "", findResults = [], findIndex = -1;
+let finding = false, findPartial = false, findLimited = false;
+let findReveal;
+
+function openFind() {
+  if (!collection || $("reader").hidden) return;
+  if (controlsHidden) setControlsHidden(false);
+  anchorLayout(() => { $("findBar").hidden = false; });
+  $("findButton").setAttribute("aria-expanded", true);
+  $("findInput").focus();
+  $("findInput").select();
+}
+
+function closeFind(restoreFocus = true) {
+  if ($("findBar").hidden) return;
+  anchorLayout(() => { $("findBar").hidden = true; });
+  $("findButton").setAttribute("aria-expanded", false);
+  $("findInput").value = "";
+  resetFind();
+  if (restoreFocus) $("scroll").focus({preventScroll:true});
+}
+
+function resetFind(query = "") {
+  clearTimeout(findTimer);
+  findTimer = undefined;
+  findRequest += 1;
+  findQuery = query;
+  findResults = [];
+  findIndex = -1;
+  findReveal = null;
+  finding = Boolean(query);
+  findPartial = findLimited = false;
+  refreshFind();
+}
+
+function normalizeFind(text) {
+  return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function refreshFind() {
+  const count = findResults.length;
+  const note = findLimited ? " · limit reached" : findPartial ? " · some decks skipped" : "";
+  $("findStatus").textContent = count ? (findIndex + 1) + " / " + count + (finding ? "…" : note) :
+    finding ? "Searching…" : findQuery ? "No matches" + note : "";
+  $("findPrevious").disabled = $("findNext").disabled = !count;
+  loaded.forEach(drawFindMarks);
+}
+
+async function findInCollection(request) {
+  const docs = collection?.docs || [];
+  for (const doc of docs) {
+    const remaining = findLimit - findResults.length;
+    try {
+      const result = await call("find_text", doc.id, findQuery, Math.max(1, remaining));
+      if (request !== findRequest) return;
+      for (const [page, count] of result.pages) {
+        for (let occurrence = 0; occurrence < count && findResults.length < findLimit; occurrence++) {
+          findResults.push({doc, page, occurrence});
+        }
+      }
+      if (findIndex < 0 && findResults.length) selectFind(0);
+      if (result.limited || !remaining && result.pages.length) {
+        findLimited = true;
+        break;
+      }
+    } catch {
+      if (request !== findRequest) return;
+      findPartial = true;
+    }
+    refreshFind();
+  }
+  finding = false;
+  refreshFind();
+}
+
+function selectFind(index) {
+  if (!findResults.length) return;
+  findIndex = (index + findResults.length) % findResults.length;
+  const match = findReveal = findResults[findIndex];
+  refreshFind();
+  void ensureMetadata(match.doc).then(() => {
+    if (findReveal !== match || !match.doc.total) return;
+    deckIntention += 1;
+    jumpTo(match.doc, match.page);
+    revealFindMatch(match.doc.sheets[match.page - 1]);
+  });
+}
+
+function revealFindMatch(sheet) {
+  if (!findReveal || !sheet?.rendered || findReveal.doc !== current?.doc ||
+      findReveal.page !== current.number || findReveal.doc.sheets[findReveal.page - 1] !== sheet) return;
+  findReveal = null;
+  const target = sheet.querySelector(".find-current");
+  if (!target) return;
+  const scroll = $("scroll");
+  const bounds = scroll.getBoundingClientRect();
+  const hit = target.getBoundingClientRect();
+  ignoreScrollUntil = performance.now() + 150;
+  if (hit.top < bounds.top || hit.bottom > bounds.bottom) {
+    scroll.scrollTop += hit.top - bounds.top - bounds.height * .4;
+  }
+  if (hit.left < bounds.left || hit.right > bounds.right) {
+    scroll.scrollLeft += hit.left - bounds.left - bounds.width * .4;
+  }
+}
+
+function drawFindMarks(sheet) {
+  if (!sheet.words) return;
+  const words = sheet.querySelectorAll(".word");
+  words.forEach(word => word.classList.remove("find-match", "find-current"));
+  if (!findQuery) return;
+  const active = findResults[findIndex];
+  const currentMatch = active?.doc.sheets[active.page - 1] === sheet ? active.occurrence : -1;
+  let text = "";
+  const ranges = sheet.words.map(([word]) => {
+    if (text) text += " ";
+    const start = text.length;
+    text += normalizeFind(word);
+    return [start, text.length];
+  });
+  let from = 0, word = 0, occurrence = 0, match;
+  while ((match = text.indexOf(findQuery, from)) >= 0) {
+    from = match + findQuery.length;
+    while (word < ranges.length && ranges[word][1] <= match) word++;
+    for (let index = word; index < ranges.length && ranges[index][0] < from; index++) {
+      words[index]?.classList.add("find-match");
+      if (occurrence === currentMatch) words[index]?.classList.add("find-current");
+    }
+    occurrence++;
+  }
+}
+
+$("findButton").onclick = openFind;
+$("findPrevious").onclick = () => selectFind(findIndex - 1);
+$("findNext").onclick = () => selectFind(findIndex + 1);
+$("findClose").onclick = () => closeFind();
+$("findInput").addEventListener("input", event => {
+  if (event.isComposing) return;
+  const query = normalizeFind(event.target.value);
+  if (query === findQuery) return;
+  resetFind(query);
+  if (query) {
+    const request = findRequest;
+    findTimer = setTimeout(() => {
+      findTimer = undefined;
+      if (request === findRequest) void findInCollection(request);
+    }, 240);
+  }
+});
+$("findBar").onsubmit = event => event.preventDefault();
+$("findInput").addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  if (findTimer !== undefined) {
+    clearTimeout(findTimer);
+    findTimer = undefined;
+    void findInCollection(findRequest);
+  } else {
+    selectFind(findIndex + (event.shiftKey ? -1 : 1));
+  }
+});
 
 function drawMarks(doc, sheet) {
   if (!sheet?.rendered) return;
@@ -1478,7 +1648,7 @@ async function exportNotes() {
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
-  settingsButton:"settings", bookmarkPage:"bookmark", hideUiButton:"hideUi",
+  settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
   collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
   windowMaximize:"maximize", windowClose:"close"}).forEach(([id,name]) => buttonIcon(id,name));
@@ -1811,13 +1981,24 @@ $("hotkeysList").onkeydown = event => {
 
 document.addEventListener("keydown", event => {
   if (document.querySelector?.("dialog[open]")) return;
-  if (event.target.matches?.("input,textarea,select,[contenteditable]")) return;
+  const editing = event.target.matches?.("input,textarea,select,[contenteditable]");
+  const key = keyCombination(event);
+  if (!$("reader").hidden && (!editing || event.ctrlKey || event.metaKey) && effectiveKeys("find").includes(key)) {
+    event.preventDefault();
+    openFind();
+    return;
+  }
+  if (!$("findBar").hidden && event.key === "Escape") {
+    event.preventDefault();
+    closeFind();
+    return;
+  }
+  if (editing) return;
   if (controlsHidden && event.key === "Escape") {
     event.preventDefault();
     setControlsHidden(false);
     return;
   }
-  const key = keyCombination(event);
   const action = Object.keys(hotkeys).find(name => (!hotkeys[name].reader || !$("reader").hidden) &&
     effectiveKeys(name).includes(key));
   if (action) {

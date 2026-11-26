@@ -120,6 +120,11 @@ h1,h2,p { margin:0; }
 .tool-group { display:flex; gap:1px; align-items:center; }
 .tool-group.tools-right { gap:5px; }
 .tools-right .icon:focus-visible { outline-offset:1px; }
+.find-bar { display:flex; align-items:center; justify-content:flex-end; gap:5px; padding:5px 11px; flex:none; background:var(--surface); border-bottom:1px solid var(--line); }
+.find-bar input { min-width:0; width:260px; padding:6px 9px; background:var(--bg); border:1px solid var(--line); border-radius:7px; }
+.find-bar .icon { width:27px; min-height:27px; flex:none; }
+.find-bar .icon svg { width:14px; height:14px; }
+#findStatus { color:var(--muted); padding-inline:4px; flex:none; max-width:36%; font-size:11px; text-align:right; }
 .page-number { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:12px; white-space:nowrap; }
 .page-number input { width:49px; padding:4px 1px; text-align:center; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); font-variant-numeric:tabular-nums; }
 .toolbar .icon { height:32px; min-height:32px; width:32px; font-size:11px; }
@@ -150,6 +155,8 @@ h1,h2,p { margin:0; }
 .word { position:absolute; display:block; min-width:1px; cursor:text; }
 .words.selecting { cursor:text; }
 .word.chosen { background:var(--selection); }
+.word.find-match { background:#f4c84573; border-bottom:1px solid #87510d; }
+.word.find-current { background:#ff9625a6; outline:1px solid #a14d13; }
 .mark { border:0; position:absolute; padding:0; background:var(--mark); mix-blend-mode:multiply; border-bottom:1px solid var(--mark-line); }
 .dark-paper .mark { mix-blend-mode:screen; }
 .mark:hover,.mark.selected { outline:1px solid var(--mark-line); z-index:1; }
@@ -223,7 +230,7 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 #bookmarkName,#renameTabName,#bookmarkDescription { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--raised); }
 #bookmarkName + label { margin-top:12px; }
 #bookmarkDescription { resize:vertical; min-height:65px; }
-.hide-controls .top,.hide-controls .sidebar,.hide-controls .notes,.hide-controls .toolbar,
+.hide-controls .top,.hide-controls .sidebar,.hide-controls .notes,.hide-controls .toolbar,.hide-controls .find-bar,
 .hide-controls .bookmark,.hide-controls .progress-dock,.hide-controls .deck-divider,
 .hide-controls .sheet-caption,.hide-controls .words,.hide-controls .mark,
 .hide-controls #toast { display:none !important; }

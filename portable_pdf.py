@@ -16,6 +16,22 @@ def page_sizes(source):
         return [pdf.get_page_size(index) for index in range(len(pdf))]
 
 
+def page_texts(source):
+    with pdf_lock:
+        pdf = pdfium.PdfDocument(source)
+    try:
+        with pdf_lock:
+            total = len(pdf)
+        pages = []
+        for index in range(total):
+            with pdf_lock, closing(pdf[index]) as page, closing(page.get_textpage()) as text:
+                pages.append(text.get_text_bounded())
+        return pages
+    finally:
+        with pdf_lock:
+            pdf.close()
+
+
 def page_words(page, bitmap):
     converter = bitmap.get_posconv(page)
     words, letters, boxes = [], [], []
