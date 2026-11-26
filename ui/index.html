@@ -44,8 +44,27 @@
             <button id="spotifyNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
           </div>
         </section>
-        <section id="spotifyPlaybackPanel" class="spotify-idle-panel spotify-playback-panel" aria-label="Spotify playback settings" hidden>
-          <strong>Spotify playback</strong>
+        <section id="spotifyPlaybackPanel" class="spotify-idle-panel spotify-playback-panel" aria-label="Spotify now playing" hidden>
+          <div class="spotify-cover"><span id="spotifyLargeArtworkIcon" aria-hidden="true"></span><img id="spotifyLargeArtwork" alt="" referrerpolicy="no-referrer" hidden></div>
+          <div class="spotify-panel-track"><strong id="spotifyPanelTitle"></strong><span id="spotifyPanelArtist"></span></div>
+          <div class="spotify-timeline">
+            <div id="spotifySongProgress" role="progressbar" aria-label="Song progress" aria-valuemin="0" aria-valuemax="100">
+              <svg viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <path id="spotifyEcgPath" d="M0 21H37L42 19L47 21H69L75 25L81 6L88 33L94 18L100 21H139L144 19L149 21H170L176 25L182 6L189 33L195 18L201 21H238L243 19L248 21H264L270 25L276 6L283 33L289 18L295 21H300"/>
+                  <clipPath id="spotifyEcgClip"><rect id="spotifyEcgFill" width="0" height="36"/></clipPath>
+                </defs>
+                <use class="spotify-ecg-base" href="#spotifyEcgPath"/>
+                <use class="spotify-ecg-live" href="#spotifyEcgPath" clip-path="url(#spotifyEcgClip)"/>
+              </svg>
+            </div>
+            <div class="spotify-track-times"><span id="spotifyElapsed">—</span><span id="spotifyDuration">—</span></div>
+          </div>
+          <div class="spotify-panel-actions">
+            <button id="spotifyPanelPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
+            <button id="spotifyPanelToggle" class="icon" type="button" aria-label="Pause" title="Pause" disabled></button>
+            <button id="spotifyPanelNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
+          </div>
           <div class="spotify-volume-heading"><label for="spotifyVolume">Volume</label><span id="spotifyVolumeLabel">—</span></div>
           <div class="spotify-volume-controls">
             <input id="spotifyVolume" type="range" min="0" max="100" step="1" value="0" disabled>

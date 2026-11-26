@@ -1,8 +1,10 @@
 """Control the running Spotify desktop app through the local operating system."""
 import asyncio
 import base64
+from datetime import datetime, timezone
 from io import BytesIO
 import json
+import math
 import re
 import subprocess
 import sys
@@ -18,6 +20,12 @@ MPRIS_PATH = "/org/mpris/MediaPlayer2"
 def controls(title="", artist="", playing=False, toggle=True, previous=True, next_track=True, artwork=None):
     return {"connected": True, "title": title or "", "artist": artist or "", "playing": playing,
             "canToggle": toggle, "canPrevious": previous, "canNext": next_track, "artwork": artwork}
+
+def track_timing(position, duration):
+    if isinstance(duration, (int, float)) and math.isfinite(duration) and duration > 0:
+        return {"duration": duration, "position": min(duration, max(0, position))
+                if isinstance(position, (int, float)) and math.isfinite(position) else None}
+    return {}
 
 
 def spotify_art_url(value):
@@ -77,6 +85,16 @@ def linux_spotify(action, level=None):
                     spotify_art_url(track.get("mpris:artUrl")))
     if "Volume" in props:
         state["volume"] = min(100, max(0, round(props["Volume"] * 100)))
+    duration = track.get("mpris:length") or 0
+    position = props.get("Position")
+    if duration > 0 and position is None:
+        try:
+            position, = bus.call_sync(name, MPRIS_PATH, "org.freedesktop.DBus.Properties", "Get",
+                                       GLib.Variant("(ss)", (MPRIS_PLAYER, "Position")), None,
+                                       Gio.DBusCallFlags.NO_AUTO_START, 1500, None).unpack()
+        except GLib.Error:
+            pass
+    state.update(track_timing(position / 1_000_000 if position is not None else None, duration / 1_000_000))
     if volume_message:
         state["volumeMessage"] = volume_message
     return state
@@ -98,7 +116,7 @@ function run(argv) {
     }
     try { volume = spotify.soundVolume(); } catch (_) {}
     const state = spotify.playerState();
-    let title = "", artist = "";
+    let title = "", artist = "", position = null, duration = null;
     try {
         title = spotify.currentTrack.name();
         artist = spotify.currentTrack.artist();
@@ -107,7 +125,8 @@ function run(argv) {
     }
     let artwork = "";
     try { artwork = spotify.currentTrack.artworkUrl(); } catch (_) {}
-    return JSON.stringify({connected:true, title, artist, artwork, volume, volumeMessage, playing:state === "playing",
+    try { position = spotify.playerPosition(); duration = spotify.currentTrack.duration() / 1000; } catch (_) {}
+    return JSON.stringify({connected:true, title, artist, artwork, volume, volumeMessage, position, duration, playing:state === "playing",
                            canToggle:true, canPrevious:true, canNext:true});
 }
 """
@@ -152,7 +171,7 @@ async def windows_artwork(thumbnail):
                 with Image.open(BytesIO(data)) as image:
                     if max(image.size) > 4096:
                         return None
-                    image.thumbnail((64, 64))
+                    image.thumbnail((320, 320))
                     output = BytesIO()
                     image.convert("RGB").save(output, format="JPEG", quality=82)
                 return "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")
@@ -219,6 +238,18 @@ async def windows_spotify(action, level=None):
     artwork = await windows_artwork(getattr(media, "thumbnail", None))
     state = controls(media.title if media else "", media.artist if media else "", playing,
                      can_toggle, buttons.is_previous_enabled, buttons.is_next_enabled, artwork)
+    try:
+        timeline = session.get_timeline_properties()
+        position = (timeline.position - timeline.start_time).total_seconds()
+        duration = (timeline.end_time - timeline.start_time).total_seconds()
+        if playing:
+            updated = timeline.last_updated_time
+            age = (datetime.now(timezone.utc) - updated.replace(tzinfo=updated.tzinfo or timezone.utc)).total_seconds()
+            if 0 < age < duration - position:
+                position += age
+        state.update(track_timing(position, duration))
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+        pass
     try:
         state["volume"] = await asyncio.to_thread(windows_volume, level)
     except Exception:

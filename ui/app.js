@@ -1857,7 +1857,8 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
   settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
   collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
-  windowMaximize:"maximize", windowClose:"close", spotifyArtworkIcon:"music", spotifyIdle:"music",
+  windowMaximize:"maximize", windowClose:"close", spotifyArtworkIcon:"music", spotifyLargeArtworkIcon:"music", spotifyIdle:"music",
+  spotifyPanelPrevious:"previousTrack", spotifyPanelNext:"nextTrack", spotifyPanelToggle:"pause",
   spotifyPrevious:"previousTrack", spotifyNext:"nextTrack",
   spotifyToggle:"pause", focusMusicPrevious:"previousTrack", focusMusicNext:"nextTrack",
   focusMusicToggle:"play"}).forEach(([id,name]) => buttonIcon(id,name));
@@ -1865,6 +1866,7 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
 let spotifyTimer, spotifyRequest, spotifyArtworkSource;
 let spotifyReady = false;
 let spotifyConnected = false;
+let spotifyTimeline, spotifyTimelineTimer;
 let spotifyLastVolume = 50;
 let spotifyVolumeWrites = Promise.resolve();
 
@@ -1873,6 +1875,7 @@ function showSpotifyPlayback(state) {
   spotifyConnected = Boolean(state.connected);
   updateFocusMusic();
   const focusToggle = $("focusMusicToggle");
+  const panelToggle = $("spotifyPanelToggle");
   const toggleLabel = playing ? "Pause" : "Play";
   if (focusToggle.title !== toggleLabel) {
     buttonIcon("focusMusicToggle", playing ? "pause" : "play");
@@ -1880,8 +1883,16 @@ function showSpotifyPlayback(state) {
     focusToggle.setAttribute("aria-label", toggleLabel);
   }
   focusToggle.disabled = !state.canToggle;
+  panelToggle.disabled = !state.canToggle;
+  if (panelToggle.title !== toggleLabel) {
+    buttonIcon("spotifyPanelToggle", playing ? "pause" : "play");
+    panelToggle.title = toggleLabel;
+    panelToggle.setAttribute("aria-label", toggleLabel);
+  }
   $("focusMusicPrevious").disabled = !state.canPrevious;
   $("focusMusicNext").disabled = !state.canNext;
+  $("spotifyPanelPrevious").disabled = !state.canPrevious;
+  $("spotifyPanelNext").disabled = !state.canNext;
   const player = $("spotifyPlayer");
   const idle = $("spotifyIdle");
   const moveFocus = playing ? $("spotifyWidget").contains(document.activeElement) && player.hidden :
@@ -1891,23 +1902,30 @@ function showSpotifyPlayback(state) {
   $("spotifyResume").hidden = !state.connected || !state.canToggle;
   setStudyText("spotifyIdleMessage", state.message || (state.connected ? "" : "Open Spotify to connect."));
   if (playing) closeSpotifyStatus();
-  else closeSpotifyPlayback();
+  else if (!state.connected) closeSpotifyPlayback();
   if (moveFocus) (playing ? $("spotifyToggle") : idle).focus({preventScroll:true});
 
   const title = state.title || "Spotify";
   const artist = state.artist || "";
   setStudyText("spotifyTrack", title);
   setStudyText("spotifyArtist", artist);
+  setStudyText("spotifyPanelTitle", title);
+  setStudyText("spotifyPanelArtist", artist);
   $("spotifyDetails").title = [title, artist, "Playback settings"].filter(Boolean).join(" · ");
 
-  const artwork = $("spotifyArtwork");
-  const source = playing ? state.artwork || "" : "";
+  const source = state.artwork || "";
   if (source !== spotifyArtworkSource) {
     spotifyArtworkSource = source;
-    artwork.hidden = true;
-    if (source) artwork.src = source;
-    else artwork.removeAttribute("src");
+    for (const id of ["spotifyArtwork", "spotifyLargeArtwork"]) {
+      const artwork = $(id);
+      artwork.hidden = true;
+      if (source) artwork.src = source;
+      else artwork.removeAttribute("src");
+    }
   }
+  spotifyTimeline = {position:state.position, duration:state.duration, playing, sampled:performance.now()};
+  $("spotifyPlaybackPanel").dataset.playing = String(playing);
+  updateSpotifyTimeline();
 
   $("spotifyToggle").disabled = !state.canToggle;
   $("spotifyPrevious").disabled = !state.canPrevious;
@@ -1922,7 +1940,27 @@ function showSpotifyPlayback(state) {
     setStudyText("spotifyVolumeLabel", "—");
   }
   setStudyText("spotifyVolumeMessage", state.volumeMessage ||
-    (!available && playing ? "Volume is unavailable for this playback session." : ""));
+    (!available && state.connected ? "Volume is unavailable for this playback session." : ""));
+}
+
+function spotifyTime(seconds) {
+  if (!Number.isFinite(seconds)) return "—";
+  const whole = Math.floor(seconds);
+  return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+}
+
+function updateSpotifyTimeline() {
+  if ($("spotifyPlaybackPanel").hidden || !spotifyTimeline || document.hidden) return;
+  const {position, duration, playing, sampled} = spotifyTimeline;
+  const known = Number.isFinite(position) && Number.isFinite(duration) && duration > 0;
+  const elapsed = known ? between(position + (playing ? (performance.now() - sampled) / 1000 : 0), 0, duration) : null;
+  const progress = $("spotifySongProgress");
+  const percent = known ? elapsed / duration : 0;
+  $("spotifyEcgFill").setAttribute("width", (percent * 300).toFixed(2));
+  if (known) progress.setAttribute("aria-valuenow", Math.round(percent * 100));
+  else progress.removeAttribute("aria-valuenow");
+  setStudyText("spotifyElapsed", spotifyTime(elapsed));
+  setStudyText("spotifyDuration", spotifyTime(duration));
 }
 
 async function refreshSpotify(action = "status", level) {
@@ -1960,8 +1998,18 @@ function closeSpotifyStatus(restoreFocus = false) {
 function closeSpotifyPlayback(restoreFocus = false) {
   if ($("spotifyPlaybackPanel").hidden) return;
   $("spotifyPlaybackPanel").hidden = true;
+  clearInterval(spotifyTimelineTimer);
   $("spotifyDetails").setAttribute("aria-expanded", false);
-  if (restoreFocus) $("spotifyDetails").focus({preventScroll:true});
+  if (restoreFocus) ($("spotifyPlayer").hidden ? $("spotifyIdle") : $("spotifyDetails")).focus({preventScroll:true});
+}
+
+function positionSpotifyPlayback() {
+  const panel = $("spotifyPlaybackPanel");
+  const anchor = $("spotifyWidget").getBoundingClientRect?.();
+  if (panel.hidden || !anchor) return;
+  const left = between(anchor.right - panel.offsetWidth, 10, window.innerWidth - panel.offsetWidth - 10);
+  panel.style.setProperty("--spotify-panel-left", left + "px");
+  panel.style.setProperty("--spotify-panel-top", anchor.bottom + 7 + "px");
 }
 
 function updateSpotifyVolumeLabel(level) {
@@ -1983,8 +2031,12 @@ $("spotifyDetails").onclick = () => {
   }
   $("spotifyPlaybackPanel").hidden = false;
   $("spotifyDetails").setAttribute("aria-expanded", true);
+  positionSpotifyPlayback();
+  updateSpotifyTimeline();
+  spotifyTimelineTimer = setInterval(updateSpotifyTimeline, 150);
   void refreshSpotify();
 };
+window.addEventListener?.("resize", positionSpotifyPlayback);
 $("spotifyVolume").oninput = event => updateSpotifyVolumeLabel(Number(event.target.value));
 $("spotifyVolume").onchange = event => changeSpotifyVolume(Number(event.target.value));
 $("spotifyMute").onclick = () => changeSpotifyVolume(Number($("spotifyVolume").value) ? 0 : spotifyLastVolume);
@@ -2004,10 +2056,13 @@ document.addEventListener("click", event => {
     closeSpotifyPlayback();
   }
 });
-$("spotifyArtwork").onload = () => { $("spotifyArtwork").hidden = !spotifyArtworkSource; };
-$("spotifyArtwork").onerror = () => { $("spotifyArtwork").hidden = true; };
+for (const id of ["spotifyArtwork", "spotifyLargeArtwork"]) {
+  $(id).onload = () => { $(id).hidden = !spotifyArtworkSource; };
+  $(id).onerror = () => { $(id).hidden = true; };
+}
 for (const [id, action] of [["spotifyToggle", "toggle"], ["spotifyResume", "toggle"], ["spotifyPrevious", "previous"],
-  ["spotifyNext", "next"], ["focusMusicToggle", "toggle"], ["focusMusicPrevious", "previous"], ["focusMusicNext", "next"]]) {
+  ["spotifyNext", "next"], ["focusMusicToggle", "toggle"], ["focusMusicPrevious", "previous"], ["focusMusicNext", "next"],
+  ["spotifyPanelToggle", "toggle"], ["spotifyPanelPrevious", "previous"], ["spotifyPanelNext", "next"]]) {
   $(id).onclick = () => { void refreshSpotify(action); };
 }
 

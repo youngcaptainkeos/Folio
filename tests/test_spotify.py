@@ -16,9 +16,10 @@ class TestSpotify(unittest.TestCase):
         replies = [
             (["org.mpris.MediaPlayer2.vlc", "org.mpris.MediaPlayer2.spotify"],),
             (),
-            ({"PlaybackStatus": "Playing", "CanControl": True, "CanPause": True,
+            ({"PlaybackStatus": "Playing", "CanControl": True, "CanPause": True, "Position": 15_000_000,
               "CanGoNext": True, "Metadata": {"xesam:title": "Study", "xesam:artist": ["A", "B"],
-                                               "mpris:artUrl": "https://open.spotify.com/image/abc123"}},),
+                                               "mpris:artUrl": "https://open.spotify.com/image/abc123",
+                                               "mpris:length": 180_000_000}},),
         ]
         bus.call_sync.side_effect = [Mock(unpack=Mock(return_value=reply)) for reply in replies]
         gio = SimpleNamespace(bus_get_sync=Mock(return_value=bus), BusType=Mock(), DBusCallFlags=Mock())
@@ -27,8 +28,9 @@ class TestSpotify(unittest.TestCase):
             state = spotify.linux_spotify("next")
         self.assertEqual(bus.call_sync.call_args_list[1].args[:4],
                          (spotify.MPRIS_NAME, spotify.MPRIS_PATH, spotify.MPRIS_PLAYER, "Next"))
-        self.assertEqual(state, spotify.controls("Study", "A, B", True, True, False, True,
-                                                 "https://i.scdn.co/image/abc123"))
+        self.assertEqual(state, {**spotify.controls("Study", "A, B", True, True, False, True,
+                                                   "https://i.scdn.co/image/abc123"),
+                                 "position": 15, "duration": 180})
 
     def test_artwork_accepts_only_spotify_image_urls(self):
         self.assertEqual(spotify.spotify_art_url("https://i.scdn.co/image/abc123"), "https://i.scdn.co/image/abc123")
@@ -88,7 +90,7 @@ class TestWindowsSpotify(unittest.IsolatedAsyncioTestCase):
         from PIL import Image
 
         sample = BytesIO()
-        Image.new("RGB", (96, 96), "green").save(sample, format="PNG")
+        Image.new("RGB", (400, 400), "green").save(sample, format="PNG")
         data = sample.getvalue()
         stream = Mock(size=len(data))
         thumbnail = Mock(open_read_async=AsyncMock(return_value=stream))
@@ -100,7 +102,7 @@ class TestWindowsSpotify(unittest.IsolatedAsyncioTestCase):
         header, encoded = result.split(",", 1)
         self.assertEqual(header, "data:image/jpeg;base64")
         with Image.open(BytesIO(base64.b64decode(encoded))) as image:
-            self.assertEqual(image.size, (64, 64))
+            self.assertEqual(image.size, (320, 320))
         stream.close.assert_called_once()
 
     async def test_selects_desktop_spotify_session_and_skips_next(self):
