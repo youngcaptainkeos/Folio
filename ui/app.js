@@ -55,7 +55,10 @@ const hotkeys = {
   zoomOut: {label:"Zoom out", keys:["-"], reader:true, run:() => changeZoom(zoom - .15)},
   fit: {label:"Fit to width", keys:["Alt+0"], reader:true, run:() => changeZoom(1)},
   deckIndex: {label:"Toggle deck index", keys:["Alt+i"], reader:true, run:toggleDeckIndex},
-  hideUi: {label:"Toggle slide-only view", keys:["h"], reader:true, run:() => setControlsHidden(!controlsHidden)}
+  hideUi: {label:"Toggle slide-only view", keys:["h"], reader:true, run:() => setControlsHidden(!controlsHidden)},
+  spotifyPrevious: {label:"Spotify: Previous track", keys:["Alt+Shift+j"], once:true, run:() => void refreshSpotify("previous")},
+  spotifyToggle: {label:"Spotify: Play or pause", keys:["Alt+Shift+k"], once:true, run:() => void refreshSpotify("toggle")},
+  spotifyNext: {label:"Spotify: Next track", keys:["Alt+Shift+l"], once:true, run:() => void refreshSpotify("next")}
 };
 
 let token = 0;
@@ -2258,7 +2261,7 @@ document.addEventListener("keydown", event => {
     effectiveKeys(name).includes(key));
   if (action) {
     event.preventDefault();
-    hotkeys[action].run();
+    if (!event.repeat || !hotkeys[action].once) hotkeys[action].run();
   } else if (event.key === "Escape") {
     if (selection) clearSelection();
     else if (!$("progressDetails").hidden) setProgressOpen(false);
