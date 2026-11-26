@@ -9,7 +9,7 @@ import sys
 from urllib.parse import urlsplit
 
 
-COMMANDS = {"status", "toggle", "previous", "next"}
+COMMANDS = {"status", "toggle", "previous", "next", "volume"}
 MPRIS_NAME = "org.mpris.MediaPlayer2.spotify"
 MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 MPRIS_PATH = "/org/mpris/MediaPlayer2"
@@ -32,13 +32,14 @@ def spotify_art_url(value):
     return "https://i.scdn.co" + uri.path
 
 
-def linux_spotify(action):
+def linux_spotify(action, level=None):
     try:
         from gi.repository import Gio, GLib
     except ImportError:
         # The portable Linux edition runs in a virtual environment. Use the
         # distro Python to reach the same GI bindings as the system launcher.
-        result = subprocess.run(["/usr/bin/python3", "-B", __file__, action],
+        args = [action] if level is None else [action, str(level)]
+        result = subprocess.run(["/usr/bin/python3", "-B", __file__, *args],
                                 capture_output=True, text=True, encoding="utf-8", timeout=5)
         if result.returncode:
             raise RuntimeError("Spotify controls require PyGObject on Linux.")
@@ -51,7 +52,15 @@ def linux_spotify(action):
     name = next((item for item in names if item == MPRIS_NAME or item.startswith(MPRIS_NAME + ".")), None)
     if name is None:
         return {"connected": False}
-    if action != "status":
+    volume_message = ""
+    if action == "volume":
+        try:
+            bus.call_sync(name, MPRIS_PATH, "org.freedesktop.DBus.Properties", "Set",
+                          GLib.Variant("(ssv)", (MPRIS_PLAYER, "Volume", GLib.Variant("d", level / 100))),
+                          None, Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
+        except GLib.Error:
+            volume_message = "Spotify couldn’t change the volume."
+    elif action != "status":
         method = {"toggle": "PlayPause", "previous": "Previous", "next": "Next"}[action]
         bus.call_sync(name, MPRIS_PATH, MPRIS_PLAYER, method, None, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
@@ -62,21 +71,32 @@ def linux_spotify(action):
     track = props.get("Metadata", {})
     playing = props.get("PlaybackStatus") == "Playing"
     enabled = props.get("CanControl", False)
-    return controls(track.get("xesam:title"), ", ".join(track.get("xesam:artist", [])), playing,
+    state = controls(track.get("xesam:title"), ", ".join(track.get("xesam:artist", [])), playing,
                     enabled and props.get("CanPause" if playing else "CanPlay", False),
                     enabled and props.get("CanGoPrevious", False), enabled and props.get("CanGoNext", False),
                     spotify_art_url(track.get("mpris:artUrl")))
+    if "Volume" in props:
+        state["volume"] = min(100, max(0, round(props["Volume"] * 100)))
+    if volume_message:
+        state["volumeMessage"] = volume_message
+    return state
 
 
 MAC_SCRIPT = """
 function run(argv) {
     const spotify = Application("com.spotify.client");
     if (!spotify.running()) return JSON.stringify({connected:false});
+    let volumeMessage = "", volume = null;
     switch (argv[0]) {
         case "toggle": spotify.playpause(); break;
         case "previous": spotify.previousTrack(); break;
         case "next": spotify.nextTrack(); break;
+        case "volume":
+            try { spotify.soundVolume = Number(argv[1]); }
+            catch (_) { volumeMessage = "Spotify couldn’t change the volume."; }
+            break;
     }
+    try { volume = spotify.soundVolume(); } catch (_) {}
     const state = spotify.playerState();
     let title = "", artist = "";
     try {
@@ -87,14 +107,15 @@ function run(argv) {
     }
     let artwork = "";
     try { artwork = spotify.currentTrack.artworkUrl(); } catch (_) {}
-    return JSON.stringify({connected:true, title, artist, artwork, playing:state === "playing",
+    return JSON.stringify({connected:true, title, artist, artwork, volume, volumeMessage, playing:state === "playing",
                            canToggle:true, canPrevious:true, canNext:true});
 }
 """
 
 
-def mac_spotify(action):
-    result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", MAC_SCRIPT, action],
+def mac_spotify(action, level=None):
+    args = [action] if level is None else [action, str(level)]
+    result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", MAC_SCRIPT, *args],
                             capture_output=True, text=True, encoding="utf-8", timeout=12)
     if result.returncode:
         if "-1743" in result.stderr:
@@ -144,7 +165,31 @@ async def windows_artwork(thumbnail):
         return None
 
 
-async def windows_spotify(action):
+def windows_volume(level):
+    from comtypes import CoInitialize, CoUninitialize
+    from pycaw.pycaw import AudioUtilities
+
+    CoInitialize()
+    try:
+        volumes = []
+        for session in AudioUtilities.GetAllSessions():
+            try:
+                process = session.Process
+                if process and process.name().casefold() == "spotify.exe":
+                    volumes.append(session.SimpleAudioVolume)
+            except (OSError, RuntimeError):
+                continue
+        if not volumes:
+            return None
+        if level is not None:
+            for volume in volumes:
+                volume.SetMasterVolume(level / 100, None)
+        return round(volumes[0].GetMasterVolume() * 100)
+    finally:
+        CoUninitialize()
+
+
+async def windows_spotify(action, level=None):
     from winrt.windows.media.control import (
         GlobalSystemMediaTransportControlsSessionManager as SessionManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
@@ -158,7 +203,7 @@ async def windows_spotify(action):
     buttons = playback.controls
     playing = playback.playback_status == PlaybackStatus.PLAYING
     can_toggle = buttons.is_play_pause_toggle_enabled
-    if action != "status":
+    if action not in {"status", "volume"}:
         toggle = session.try_toggle_play_pause_async if can_toggle else (
             session.try_pause_async if playing else session.try_play_async)
         methods = {"toggle": toggle,
@@ -172,20 +217,31 @@ async def windows_spotify(action):
     can_toggle = buttons.is_play_pause_toggle_enabled or (
         buttons.is_pause_enabled if playing else buttons.is_play_enabled)
     artwork = await windows_artwork(getattr(media, "thumbnail", None))
-    return controls(media.title if media else "", media.artist if media else "", playing,
-                    can_toggle, buttons.is_previous_enabled, buttons.is_next_enabled, artwork)
+    state = controls(media.title if media else "", media.artist if media else "", playing,
+                     can_toggle, buttons.is_previous_enabled, buttons.is_next_enabled, artwork)
+    try:
+        state["volume"] = await asyncio.to_thread(windows_volume, level)
+    except Exception:
+        state["volume"] = None
+    if action == "volume" and state["volume"] is None:
+        state["volumeMessage"] = "Spotify volume isn’t available for this audio session."
+    return state
 
 
-def spotify(action="status"):
+def spotify(action="status", level=None):
     if action not in COMMANDS:
         raise ValueError("Unknown Spotify action.")
+    if action == "volume" and (type(level) is not int or not 0 <= level <= 100):
+        raise ValueError("Spotify volume must be an integer from 0 to 100.")
+    if action != "volume":
+        level = None
     try:
         if sys.platform.startswith("linux"):
-            return linux_spotify(action)
+            return linux_spotify(action, level)
         if sys.platform == "darwin":
-            return mac_spotify(action)
+            return mac_spotify(action, level)
         if sys.platform == "win32":
-            return asyncio.run(asyncio.wait_for(windows_spotify(action), timeout=5))
+            return asyncio.run(asyncio.wait_for(windows_spotify(action, level), timeout=5))
         return {"connected": False, "message": "Spotify controls are unavailable on this system."}
     except RuntimeError as error:
         return {"connected": False, "message": str(error)}
@@ -196,4 +252,4 @@ def spotify(action="status"):
 if __name__ == "__main__":
     # Used only by the portable Linux edition to reach the system GI bindings.
     from gi.repository import Gio
-    print(json.dumps(spotify(sys.argv[1])))
+    print(json.dumps(spotify(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else None)))

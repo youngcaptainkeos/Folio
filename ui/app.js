@@ -1146,6 +1146,7 @@ let headerCollapsed = false;
 
 function setHeaderCollapsed(collapsed) {
   closeSpotifyStatus();
+  closeSpotifyPlayback();
   headerCollapsed = collapsed;
   anchorLayout(() => {
     document.body.classList.toggle("collapsed-header", collapsed);
@@ -1161,6 +1162,7 @@ function setControlsHidden(hidden) {
   if (hidden) {
     closeFind(false);
     closeSpotifyStatus();
+    closeSpotifyPlayback();
   }
   controlsHidden = hidden;
   syncSpotifyVisibility();
@@ -1669,6 +1671,8 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
 
 let spotifyTimer, spotifyRequest, spotifyArtworkSource;
 let spotifyReady = false;
+let spotifyLastVolume = 50;
+let spotifyVolumeWrites = Promise.resolve();
 
 function showSpotifyPlayback(state) {
   const playing = Boolean(state.playing);
@@ -1681,13 +1685,14 @@ function showSpotifyPlayback(state) {
   $("spotifyResume").hidden = !state.connected || !state.canToggle;
   setStudyText("spotifyIdleMessage", state.message || (state.connected ? "" : "Open Spotify to connect."));
   if (playing) closeSpotifyStatus();
+  else closeSpotifyPlayback();
   if (moveFocus) (playing ? $("spotifyToggle") : idle).focus({preventScroll:true});
 
   const title = state.title || "Spotify";
   const artist = state.artist || "";
   setStudyText("spotifyTrack", title);
   setStudyText("spotifyArtist", artist);
-  $("spotifyPlayer").title = [title, artist].filter(Boolean).join(" · ");
+  $("spotifyDetails").title = [title, artist, "Playback settings"].filter(Boolean).join(" · ");
 
   const artwork = $("spotifyArtwork");
   const source = playing ? state.artwork || "" : "";
@@ -1701,15 +1706,26 @@ function showSpotifyPlayback(state) {
   $("spotifyToggle").disabled = !state.canToggle;
   $("spotifyPrevious").disabled = !state.canPrevious;
   $("spotifyNext").disabled = !state.canNext;
+  const slider = $("spotifyVolume");
+  const available = Number.isFinite(state.volume);
+  slider.disabled = $("spotifyMute").disabled = !available;
+  if (available && !slider.matches?.(":active")) {
+    slider.value = state.volume;
+    updateSpotifyVolumeLabel(state.volume);
+  } else if (!available) {
+    setStudyText("spotifyVolumeLabel", "—");
+  }
+  setStudyText("spotifyVolumeMessage", state.volumeMessage ||
+    (!available && playing ? "Volume is unavailable for this playback session." : ""));
 }
 
-async function refreshSpotify(action = "status") {
+async function refreshSpotify(action = "status", level) {
   if (!spotifyReady || controlsHidden || document.hidden) return;
   clearTimeout(spotifyTimer);
   const request = spotifyRequest = {};
   let state;
   try {
-    state = await call("spotify", action);
+    state = await call("spotify", action, ...(level === undefined ? [] : [level]));
   } catch {
     state = {message:"Couldn’t connect to Spotify."};
   }
@@ -1731,6 +1747,38 @@ function closeSpotifyStatus(restoreFocus = false) {
   if (restoreFocus) $("spotifyIdle").focus({preventScroll:true});
 }
 
+function closeSpotifyPlayback(restoreFocus = false) {
+  if ($("spotifyPlaybackPanel").hidden) return;
+  $("spotifyPlaybackPanel").hidden = true;
+  $("spotifyDetails").setAttribute("aria-expanded", false);
+  if (restoreFocus) $("spotifyDetails").focus({preventScroll:true});
+}
+
+function updateSpotifyVolumeLabel(level) {
+  setStudyText("spotifyVolumeLabel", level + "%");
+  setStudyText("spotifyMute", level ? "Mute" : "Unmute");
+  if (level) spotifyLastVolume = level;
+}
+
+function changeSpotifyVolume(level) {
+  $("spotifyVolume").value = level;
+  updateSpotifyVolumeLabel(level);
+  spotifyVolumeWrites = spotifyVolumeWrites.then(() => refreshSpotify("volume", level));
+}
+
+$("spotifyDetails").onclick = () => {
+  if (!$("spotifyPlaybackPanel").hidden) {
+    closeSpotifyPlayback();
+    return;
+  }
+  $("spotifyPlaybackPanel").hidden = false;
+  $("spotifyDetails").setAttribute("aria-expanded", true);
+  void refreshSpotify();
+};
+$("spotifyVolume").oninput = event => updateSpotifyVolumeLabel(Number(event.target.value));
+$("spotifyVolume").onchange = event => changeSpotifyVolume(Number(event.target.value));
+$("spotifyMute").onclick = () => changeSpotifyVolume(Number($("spotifyVolume").value) ? 0 : spotifyLastVolume);
+
 $("spotifyIdle").onclick = () => {
   if (!$("spotifyIdlePanel").hidden) {
     closeSpotifyStatus();
@@ -1741,7 +1789,10 @@ $("spotifyIdle").onclick = () => {
   void refreshSpotify();
 };
 document.addEventListener("click", event => {
-  if (!$("spotifyIdlePanel").hidden && !$("spotifyWidget").contains(event.target)) closeSpotifyStatus();
+  if (!$("spotifyWidget").contains(event.target)) {
+    closeSpotifyStatus();
+    closeSpotifyPlayback();
+  }
 });
 $("spotifyArtwork").onload = () => { $("spotifyArtwork").hidden = !spotifyArtworkSource; };
 $("spotifyArtwork").onerror = () => { $("spotifyArtwork").hidden = true; };
@@ -1777,7 +1828,7 @@ for (const [id, action] of [["windowMinimize", "minimize"], ["windowMaximize", "
   $(id).onclick = () => { void windowAction(action); };
 }
 $("appHeader").addEventListener("pointerdown", event => {
-  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button")) {
+  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button,#spotifyWidget")) {
     void windowAction("move");
   }
 });
@@ -2077,6 +2128,11 @@ $("hotkeysList").onkeydown = event => {
 
 document.addEventListener("keydown", event => {
   if (document.querySelector?.("dialog[open]")) return;
+  if (!$("spotifyPlaybackPanel").hidden && $("spotifyDetails").getAttribute?.("aria-expanded") === "true" && event.key === "Escape") {
+    event.preventDefault();
+    closeSpotifyPlayback(true);
+    return;
+  }
   if (!$("spotifyIdlePanel").hidden && $("spotifyIdle").getAttribute?.("aria-expanded") === "true" && event.key === "Escape") {
     event.preventDefault();
     closeSpotifyStatus(true);

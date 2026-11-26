@@ -35,6 +35,20 @@ class TestSpotify(unittest.TestCase):
         for value in ("file:///tmp/track.png", "https://i.scdn.co.invalid/image/abc", "https://i.scdn.co/other/abc"):
             self.assertIsNone(spotify.spotify_art_url(value))
 
+    def test_linux_sets_only_spotify_volume(self):
+        bus = Mock()
+        replies = [([spotify.MPRIS_NAME],), (), ({"Volume": .32, "PlaybackStatus": "Playing"},)]
+        bus.call_sync.side_effect = [Mock(unpack=Mock(return_value=reply)) for reply in replies]
+        gio = SimpleNamespace(bus_get_sync=Mock(return_value=bus), BusType=Mock(), DBusCallFlags=Mock())
+        glib = SimpleNamespace(Variant=lambda kind, value: (kind, value))
+        with patch.dict(sys.modules, {"gi.repository": SimpleNamespace(Gio=gio, GLib=glib)}):
+            state = spotify.linux_spotify("volume", 32)
+        args = bus.call_sync.call_args_list[1].args
+        self.assertEqual(args[:4], (spotify.MPRIS_NAME, spotify.MPRIS_PATH,
+                                     "org.freedesktop.DBus.Properties", "Set"))
+        self.assertEqual(args[4], ("(ssv)", (spotify.MPRIS_PLAYER, "Volume", ("d", .32))))
+        self.assertEqual(state["volume"], 32)
+
     def test_mac_automation_denied_and_track_metadata(self):
         with patch("spotify.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 1, "", "Not authorized (-1743)")
@@ -50,6 +64,22 @@ class TestSpotify(unittest.TestCase):
     def test_unknown_playback_command_is_rejected(self):
         with self.assertRaises(ValueError):
             spotify.spotify("unrelated-command")
+        with self.assertRaises(ValueError):
+            spotify.spotify("volume", 101)
+
+    def test_windows_volume_only_changes_spotify_sessions(self):
+        spotify_session = Mock(Process=Mock(name=Mock(return_value="Spotify.exe")))
+        other_session = Mock(Process=Mock(name=Mock(return_value="chrome.exe")))
+        spotify_session.Process.name = Mock(return_value="Spotify.exe")
+        other_session.Process.name = Mock(return_value="chrome.exe")
+        spotify_session.SimpleAudioVolume.GetMasterVolume.return_value = .23
+        comtypes = SimpleNamespace(CoInitialize=Mock(), CoUninitialize=Mock())
+        utilities = Mock(GetAllSessions=Mock(return_value=[spotify_session, other_session]))
+        with patch.dict(sys.modules, {"comtypes": comtypes, "pycaw.pycaw": SimpleNamespace(AudioUtilities=utilities)}):
+            self.assertEqual(spotify.windows_volume(23), 23)
+        spotify_session.SimpleAudioVolume.SetMasterVolume.assert_called_once_with(.23, None)
+        other_session.SimpleAudioVolume.SetMasterVolume.assert_not_called()
+        comtypes.CoUninitialize.assert_called_once()
 
 
 class TestWindowsSpotify(unittest.IsolatedAsyncioTestCase):
@@ -87,10 +117,10 @@ class TestWindowsSpotify(unittest.IsolatedAsyncioTestCase):
             GlobalSystemMediaTransportControlsSessionManager=Mock(request_async=AsyncMock(return_value=manager)),
             GlobalSystemMediaTransportControlsSessionPlaybackStatus=SimpleNamespace(PLAYING="playing"),
         )
-        with patch.dict(sys.modules, {"winrt.windows.media.control": module}):
+        with patch.dict(sys.modules, {"winrt.windows.media.control": module}), patch("spotify.windows_volume", return_value=23):
             state = await spotify.windows_spotify("next")
         selected.try_skip_next_async.assert_awaited_once()
         other.try_skip_next_async.assert_not_called()
-        self.assertEqual(state, spotify.controls("Study", "A", True, True, False, True))
+        self.assertEqual(state, {**spotify.controls("Study", "A", True, True, False, True), "volume": 23})
         self.assertTrue(spotify.is_spotify_session(r"C:\Users\User\AppData\Roaming\Spotify\Spotify.exe"))
         self.assertFalse(spotify.is_spotify_session("NotSpotify.exe"))

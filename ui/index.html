@@ -34,13 +34,24 @@
           <button id="spotifyResume" class="button small" type="button" hidden>Resume Spotify</button>
         </div>
         <section id="spotifyPlayer" class="spotify-player" aria-label="Spotify playback" hidden>
-          <span class="spotify-art"><span id="spotifyArtworkIcon" aria-hidden="true"></span><img id="spotifyArtwork" alt="" referrerpolicy="no-referrer" hidden></span>
-          <div class="spotify-track"><strong id="spotifyTrack">Spotify</strong><span id="spotifyArtist"></span></div>
+          <button id="spotifyDetails" class="spotify-details" type="button" title="Spotify playback settings" aria-controls="spotifyPlaybackPanel" aria-expanded="false">
+            <span class="spotify-art"><span id="spotifyArtworkIcon" aria-hidden="true"></span><img id="spotifyArtwork" alt="" referrerpolicy="no-referrer" hidden></span>
+            <span class="spotify-track"><strong id="spotifyTrack">Spotify</strong><span id="spotifyArtist"></span></span>
+          </button>
           <div class="spotify-actions">
             <button id="spotifyPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
             <button id="spotifyToggle" class="icon" type="button" aria-label="Pause" title="Pause" disabled></button>
             <button id="spotifyNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
           </div>
+        </section>
+        <section id="spotifyPlaybackPanel" class="spotify-idle-panel spotify-playback-panel" aria-label="Spotify playback settings" hidden>
+          <strong>Spotify playback</strong>
+          <div class="spotify-volume-heading"><label for="spotifyVolume">Volume</label><span id="spotifyVolumeLabel">—</span></div>
+          <div class="spotify-volume-controls">
+            <input id="spotifyVolume" type="range" min="0" max="100" step="1" value="0" disabled>
+            <button id="spotifyMute" class="button small" type="button" disabled>Mute</button>
+          </div>
+          <p id="spotifyVolumeMessage" role="status"></p>
         </section>
       </div>
     </div>
