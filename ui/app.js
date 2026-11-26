@@ -19,6 +19,8 @@ const icons = {
   music: '<path d="M10 18V5l10-2v12M10 7l10-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>',
   pause: '<path d="M9 5v14m6-14v14"/>',
+  volume: '<path d="M3 9v6h4l5 4V5L7 9H3Zm12 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>',
+  volumeMuted: '<path d="M3 9v6h4l5 4V5L7 9H3Zm13 1 5 5m0-5-5 5"/>',
   previousTrack: '<path d="M5 5v14m13-14L8 12l10 7Z"/>',
   nextTrack: '<path d="M19 5v14M6 5l10 7-10 7Z"/>',
   swap: '<path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/>',
@@ -1871,9 +1873,10 @@ let spotifyPanelMotion;
 let spotifySeekPreview = null;
 let spotifySeekWrites = Promise.resolve(), spotifySeekRevision = 0;
 let spotifyLastVolume = 50;
-let spotifyVolumeWrites = Promise.resolve();
+let spotifyVolumeTimer, spotifyVolumePending, spotifyVolumeInFlight = false;
+let spotifyVolumeRevision = 0, spotifyConfirmedVolume = null, spotifyVolumeSettlesAt = 0;
 
-function showSpotifyPlayback(state) {
+function showSpotifyPlayback(state, updateVolume) {
   const playing = Boolean(state.playing);
   spotifyConnected = Boolean(state.connected);
   updateFocusMusic();
@@ -1935,17 +1938,12 @@ function showSpotifyPlayback(state) {
   $("spotifyToggle").disabled = !state.canToggle;
   $("spotifyPrevious").disabled = !state.canPrevious;
   $("spotifyNext").disabled = !state.canNext;
-  const slider = $("spotifyVolume");
-  const available = Number.isFinite(state.volume);
-  slider.disabled = $("spotifyMute").disabled = !available;
-  if (available && !slider.matches?.(":active")) {
-    slider.value = state.volume;
-    updateSpotifyVolumeLabel(state.volume);
-  } else if (!available) {
-    setStudyText("spotifyVolumeLabel", "—");
+  if (updateVolume) {
+    spotifyConfirmedVolume = Number.isFinite(state.volume) ? state.volume : null;
+    renderSpotifyVolume(spotifyConfirmedVolume);
+    setStudyText("spotifyVolumeMessage", state.volumeMessage ||
+      (spotifyConfirmedVolume === null && state.connected ? "Volume is unavailable for this playback session." : ""));
   }
-  setStudyText("spotifyVolumeMessage", state.volumeMessage ||
-    (!available && state.connected ? "Volume is unavailable for this playback session." : ""));
 }
 
 function spotifyTime(seconds) {
@@ -1995,6 +1993,8 @@ async function refreshSpotify(action = "status", level) {
   if (!spotifyReady || document.hidden) return;
   clearTimeout(spotifyTimer);
   const request = spotifyRequest = {};
+  const volumeRevision = spotifyVolumeRevision;
+  const canReadVolume = !spotifyVolumePending && performance.now() >= spotifyVolumeSettlesAt;
   let state;
   try {
     state = await call("spotify", action, ...(level === undefined ? [] : [level]));
@@ -2002,7 +2002,7 @@ async function refreshSpotify(action = "status", level) {
     state = {message:"Couldn’t connect to Spotify."};
   }
   if (spotifyRequest !== request) return;
-  showSpotifyPlayback(state);
+  showSpotifyPlayback(state, canReadVolume && volumeRevision === spotifyVolumeRevision);
   spotifyTimer = setTimeout(() => { void refreshSpotify(); }, state.connected ? 4000 : 15000);
 }
 
@@ -2083,16 +2083,59 @@ function positionSpotifyPlayback() {
   panel.style.setProperty("--spotify-panel-origin", ((anchor.left + anchor.right) / 2 - left) + "px");
 }
 
-function updateSpotifyVolumeLabel(level) {
-  setStudyText("spotifyVolumeLabel", level + "%");
-  setStudyText("spotifyMute", level ? "Mute" : "Unmute");
+function renderSpotifyVolume(level) {
+  const slider = $("spotifyVolume");
+  const mute = $("spotifyMute");
+  slider.disabled = mute.disabled = level === null;
+  if (level !== null) slider.value = level;
+  setStudyText("spotifyVolumeLabel", level === null ? "—" : level + "%");
+  const label = level === 0 ? "Unmute" : "Mute";
+  if (mute.title !== label || !mute.innerHTML) {
+    buttonIcon("spotifyMute", level === 0 ? "volumeMuted" : "volume");
+    mute.title = label;
+    mute.setAttribute("aria-label", label);
+  }
   if (level) spotifyLastVolume = level;
 }
 
-function changeSpotifyVolume(level) {
-  $("spotifyVolume").value = level;
-  updateSpotifyVolumeLabel(level);
-  spotifyVolumeWrites = spotifyVolumeWrites.then(() => refreshSpotify("volume", level));
+function changeSpotifyVolume(level, immediate = true) {
+  if (!spotifyVolumePending && level === spotifyConfirmedVolume) return;
+  if (level !== spotifyVolumePending?.level) {
+    spotifyVolumePending = {level};
+    spotifyVolumeRevision++;
+  }
+  renderSpotifyVolume(level);
+  setStudyText("spotifyVolumeMessage", "");
+  clearTimeout(spotifyVolumeTimer);
+  if (immediate) void flushSpotifyVolume();
+  else spotifyVolumeTimer = setTimeout(() => { void flushSpotifyVolume(); }, 100);
+}
+
+async function flushSpotifyVolume() {
+  if (spotifyVolumeInFlight) return;
+  spotifyVolumeInFlight = true;
+  while (spotifyVolumePending) {
+    const command = spotifyVolumePending;
+    let error = "";
+    try {
+      const state = await call("spotify", "volume", command.level);
+      error = state.volumeMessage || (!state.connected ? state.message || "Spotify couldn’t change the volume." : "");
+    } catch {
+      error = "Spotify couldn’t change the volume.";
+    }
+    if (!error) {
+      spotifyConfirmedVolume = command.level;
+      spotifyVolumeSettlesAt = performance.now() + 1500;
+    }
+    if (spotifyVolumePending === command) {
+      spotifyVolumePending = null;
+      if (error) {
+        renderSpotifyVolume(spotifyConfirmedVolume);
+        setStudyText("spotifyVolumeMessage", error);
+      }
+    }
+  }
+  spotifyVolumeInFlight = false;
 }
 
 $("spotifyDetails").onclick = () => {
@@ -2122,7 +2165,7 @@ $("spotifySeek").onkeydown = event => {
   seekSpotify(between(fraction, 0, 1));
   event.stopPropagation();
 };
-$("spotifyVolume").oninput = event => updateSpotifyVolumeLabel(Number(event.target.value));
+$("spotifyVolume").oninput = event => changeSpotifyVolume(Number(event.target.value), false);
 $("spotifyVolume").onchange = event => changeSpotifyVolume(Number(event.target.value));
 $("spotifyMute").onclick = () => changeSpotifyVolume(Number($("spotifyVolume").value) ? 0 : spotifyLastVolume);
 

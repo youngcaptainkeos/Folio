@@ -102,7 +102,9 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .spotify-volume-heading { justify-content:space-between; margin-top:10px; font-size:11px; color:var(--muted); }
 .spotify-volume-controls { margin-top:4px; }
 #spotifyVolume { accent-color:var(--accent); flex:1; min-width:0; }
-#spotifyMute { min-height:27px; padding:0 7px; font-size:11px; }
+#spotifyMute { width:31px; min-height:30px; padding:0; border-color:var(--line); background:var(--raised); }
+#spotifyMute:hover:not(:disabled) { background:var(--soft); border-color:var(--muted); }
+#spotifyMute svg { width:16px; height:16px; }
 #spotifyVolumeMessage { margin-top:5px; font-size:11px; color:var(--muted); }
 #spotifyVolumeMessage:empty { display:none; }
 .spotify-art { position:relative; display:grid; place-items:center; flex:none; width:26px; height:26px; border-radius:5px; overflow:hidden; color:var(--muted); background:var(--raised); }
