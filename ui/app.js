@@ -1867,6 +1867,7 @@ let spotifyTimer, spotifyRequest, spotifyArtworkSource;
 let spotifyReady = false;
 let spotifyConnected = false;
 let spotifyTimeline, spotifyTimelineTimer;
+let spotifyPanelMotion;
 let spotifySeekPreview = null;
 let spotifySeekWrites = Promise.resolve(), spotifySeekRevision = 0;
 let spotifyLastVolume = 50;
@@ -2023,12 +2024,42 @@ function closeSpotifyStatus(restoreFocus = false) {
 }
 
 function closeSpotifyPlayback(restoreFocus = false) {
-  if ($("spotifyPlaybackPanel").hidden) return;
-  $("spotifyPlaybackPanel").hidden = true;
+  const panel = $("spotifyPlaybackPanel");
+  if (panel.hidden || panel.dataset.closing) return;
+  const focusedInside = panel.contains(document.activeElement);
   clearInterval(spotifyTimelineTimer);
   setSpotifySeekPreview(null);
   $("spotifyDetails").setAttribute("aria-expanded", false);
-  if (restoreFocus) ($("spotifyPlayer").hidden ? $("spotifyIdle") : $("spotifyDetails")).focus({preventScroll:true});
+  if (restoreFocus || focusedInside) ($("spotifyPlayer").hidden ? $("spotifyIdle") : $("spotifyDetails")).focus({preventScroll:true});
+  animateSpotifyPanel(false);
+}
+
+function animateSpotifyPanel(open) {
+  const panel = $("spotifyPlaybackPanel");
+  const motion = Boolean(panel.animate && window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches);
+  const previous = motion && spotifyPanelMotion ? window.getComputedStyle(panel) : null;
+  const resting = {opacity:1, transform:"translateY(0) scale(1)"};
+  const tucked = {opacity:0, transform:"translateY(-9px) scale(.96)"};
+  const start = previous ? {opacity:Number(previous.opacity), transform:previous.transform} : open ? tucked : resting;
+  spotifyPanelMotion?.cancel();
+  spotifyPanelMotion = undefined;
+  panel.inert = !open;
+  delete panel.dataset.entering;
+  delete panel.dataset.closing;
+  if (!motion) {
+    panel.hidden = !open;
+    return;
+  }
+  panel.dataset[open ? "entering" : "closing"] = "true";
+  const animation = spotifyPanelMotion = panel.animate([start, open ? resting : tucked],
+    {duration:open ? 320 : 165, easing:open ? "cubic-bezier(.16,1,.3,1)" : "cubic-bezier(.4,0,.65,1)"});
+  animation.finished.then(() => {
+    if (spotifyPanelMotion !== animation) return;
+    spotifyPanelMotion = undefined;
+    panel.hidden = !open;
+    delete panel.dataset.entering;
+    delete panel.dataset.closing;
+  }, () => {});
 }
 
 function positionSpotifyPlayback() {
@@ -2039,6 +2070,7 @@ function positionSpotifyPlayback() {
     10, Math.max(10, window.innerWidth - panel.offsetWidth - 10));
   panel.style.setProperty("--spotify-panel-left", left + "px");
   panel.style.setProperty("--spotify-panel-top", anchor.bottom + 7 + "px");
+  panel.style.setProperty("--spotify-panel-origin", ((anchor.left + anchor.right) / 2 - left) + "px");
 }
 
 function updateSpotifyVolumeLabel(level) {
@@ -2054,13 +2086,15 @@ function changeSpotifyVolume(level) {
 }
 
 $("spotifyDetails").onclick = () => {
-  if (!$("spotifyPlaybackPanel").hidden) {
+  const panel = $("spotifyPlaybackPanel");
+  if (!panel.hidden && !panel.dataset.closing) {
     closeSpotifyPlayback();
     return;
   }
-  $("spotifyPlaybackPanel").hidden = false;
+  panel.hidden = false;
   $("spotifyDetails").setAttribute("aria-expanded", true);
   positionSpotifyPlayback();
+  animateSpotifyPanel(true);
   updateSpotifyTimeline();
   spotifyTimelineTimer = setInterval(updateSpotifyTimeline, 150);
   void refreshSpotify();
