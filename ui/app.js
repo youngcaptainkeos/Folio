@@ -1867,6 +1867,8 @@ let spotifyTimer, spotifyRequest, spotifyArtworkSource;
 let spotifyReady = false;
 let spotifyConnected = false;
 let spotifyTimeline, spotifyTimelineTimer;
+let spotifySeekPreview = null;
+let spotifySeekWrites = Promise.resolve(), spotifySeekRevision = 0;
 let spotifyLastVolume = 50;
 let spotifyVolumeWrites = Promise.resolve();
 
@@ -1923,7 +1925,9 @@ function showSpotifyPlayback(state) {
       else artwork.removeAttribute("src");
     }
   }
-  spotifyTimeline = {position:state.position, duration:state.duration, playing, sampled:performance.now()};
+  spotifyTimeline = {position:state.position, duration:state.duration, canSeek:state.canSeek,
+    playing, sampled:performance.now()};
+  setStudyText("spotifySeekMessage", state.seekMessage || "");
   $("spotifyPlaybackPanel").dataset.playing = String(playing);
   updateSpotifyTimeline();
 
@@ -1951,16 +1955,39 @@ function spotifyTime(seconds) {
 
 function updateSpotifyTimeline() {
   if ($("spotifyPlaybackPanel").hidden || !spotifyTimeline || document.hidden) return;
-  const {position, duration, playing, sampled} = spotifyTimeline;
+  const {position, duration, playing, sampled, canSeek} = spotifyTimeline;
   const known = Number.isFinite(position) && Number.isFinite(duration) && duration > 0;
-  const elapsed = known ? between(position + (playing ? (performance.now() - sampled) / 1000 : 0), 0, duration) : null;
-  const progress = $("spotifySongProgress");
+  const elapsed = known ? (spotifySeekPreview === null ?
+    between(position + (playing ? (performance.now() - sampled) / 1000 : 0), 0, duration) :
+    spotifySeekPreview * duration) : null;
+  const seek = $("spotifySeek");
   const percent = known ? elapsed / duration : 0;
   $("spotifyEcgFill").setAttribute("width", (percent * 300).toFixed(2));
-  if (known) progress.setAttribute("aria-valuenow", Math.round(percent * 100));
-  else progress.removeAttribute("aria-valuenow");
+  $("spotifyPlayhead").hidden = !known;
+  $("spotifySongProgress").style.setProperty("--spotify-position", (percent * 100).toFixed(2) + "%");
+  seek.disabled = !known || !canSeek;
+  if (spotifySeekPreview === null) seek.value = Math.round(percent * 1000);
+  if (known) seek.setAttribute("aria-valuetext", spotifyTime(elapsed) + " of " + spotifyTime(duration));
+  else seek.removeAttribute("aria-valuetext");
   setStudyText("spotifyElapsed", spotifyTime(elapsed));
   setStudyText("spotifyDuration", spotifyTime(duration));
+}
+
+function setSpotifySeekPreview(value) {
+  spotifySeekPreview = value;
+  $("spotifyPlaybackPanel").dataset.scrubbing = String(value !== null);
+  updateSpotifyTimeline();
+}
+
+function seekSpotify(fraction) {
+  if ($("spotifySeek").disabled || !spotifyTimeline?.canSeek) return;
+  const position = fraction * spotifyTimeline.duration;
+  const revision = ++spotifySeekRevision;
+  spotifyTimeline = {...spotifyTimeline, position, sampled:performance.now()};
+  setSpotifySeekPreview(null);
+  spotifySeekWrites = spotifySeekWrites.then(() => {
+    if (revision === spotifySeekRevision) return refreshSpotify("seek", position);
+  });
 }
 
 async function refreshSpotify(action = "status", level) {
@@ -1999,6 +2026,7 @@ function closeSpotifyPlayback(restoreFocus = false) {
   if ($("spotifyPlaybackPanel").hidden) return;
   $("spotifyPlaybackPanel").hidden = true;
   clearInterval(spotifyTimelineTimer);
+  setSpotifySeekPreview(null);
   $("spotifyDetails").setAttribute("aria-expanded", false);
   if (restoreFocus) ($("spotifyPlayer").hidden ? $("spotifyIdle") : $("spotifyDetails")).focus({preventScroll:true});
 }
@@ -2007,7 +2035,8 @@ function positionSpotifyPlayback() {
   const panel = $("spotifyPlaybackPanel");
   const anchor = $("spotifyWidget").getBoundingClientRect?.();
   if (panel.hidden || !anchor) return;
-  const left = between(anchor.right - panel.offsetWidth, 10, window.innerWidth - panel.offsetWidth - 10);
+  const left = between((anchor.left + anchor.right - panel.offsetWidth) / 2,
+    10, Math.max(10, window.innerWidth - panel.offsetWidth - 10));
   panel.style.setProperty("--spotify-panel-left", left + "px");
   panel.style.setProperty("--spotify-panel-top", anchor.bottom + 7 + "px");
 }
@@ -2037,6 +2066,18 @@ $("spotifyDetails").onclick = () => {
   void refreshSpotify();
 };
 window.addEventListener?.("resize", positionSpotifyPlayback);
+$("spotifySeek").oninput = event => setSpotifySeekPreview(Number(event.target.value) / 1000);
+$("spotifySeek").onchange = event => seekSpotify(Number(event.target.value) / 1000);
+$("spotifySeek").onpointercancel = () => setSpotifySeekPreview(null);
+$("spotifySeek").onblur = () => setSpotifySeekPreview(null);
+$("spotifySeek").onkeydown = event => {
+  const direction = {"ArrowLeft":-1, "ArrowDown":-1, "ArrowRight":1, "ArrowUp":1}[event.key];
+  if (!direction || !spotifyTimeline?.duration) return;
+  event.preventDefault();
+  const fraction = Number(event.target.value) / 1000 + direction * 5 / spotifyTimeline.duration;
+  seekSpotify(between(fraction, 0, 1));
+  event.stopPropagation();
+};
 $("spotifyVolume").oninput = event => updateSpotifyVolumeLabel(Number(event.target.value));
 $("spotifyVolume").onchange = event => changeSpotifyVolume(Number(event.target.value));
 $("spotifyMute").onclick = () => changeSpotifyVolume(Number($("spotifyVolume").value) ? 0 : spotifyLastVolume);

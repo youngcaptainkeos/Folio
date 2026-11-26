@@ -48,17 +48,24 @@
           <div class="spotify-cover"><span id="spotifyLargeArtworkIcon" aria-hidden="true"></span><img id="spotifyLargeArtwork" alt="" referrerpolicy="no-referrer" hidden></div>
           <div class="spotify-panel-track"><strong id="spotifyPanelTitle"></strong><span id="spotifyPanelArtist"></span></div>
           <div class="spotify-timeline">
-            <div id="spotifySongProgress" role="progressbar" aria-label="Song progress" aria-valuemin="0" aria-valuemax="100">
+            <div id="spotifySongProgress">
               <svg viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true">
                 <defs>
-                  <path id="spotifyEcgPath" d="M0 21H37L42 19L47 21H69L75 25L81 6L88 33L94 18L100 21H139L144 19L149 21H170L176 25L182 6L189 33L195 18L201 21H238L243 19L248 21H264L270 25L276 6L283 33L289 18L295 21H300"/>
+                  <path id="spotifyEcgBeat" d="M0 21H17Q22 21 26 18Q30 16 35 21H45L50 24L56 6L62 33L68 20Q72 19 77 21H100"/>
                   <clipPath id="spotifyEcgClip"><rect id="spotifyEcgFill" width="0" height="36"/></clipPath>
+                  <g id="spotifyEcgPattern"><use href="#spotifyEcgBeat"/><use href="#spotifyEcgBeat" x="100"/>
+                    <use href="#spotifyEcgBeat" x="200"/><use href="#spotifyEcgBeat" x="300"/></g>
                 </defs>
-                <use class="spotify-ecg-base" href="#spotifyEcgPath"/>
-                <use class="spotify-ecg-live" href="#spotifyEcgPath" clip-path="url(#spotifyEcgClip)"/>
+                <use class="spotify-ecg-base" href="#spotifyEcgPattern"/>
+                <g clip-path="url(#spotifyEcgClip)"><g class="spotify-ecg-shape">
+                  <use class="spotify-ecg-live" href="#spotifyEcgPattern"/>
+                </g></g>
               </svg>
+              <span id="spotifyPlayhead" aria-hidden="true"></span>
+              <input id="spotifySeek" type="range" min="0" max="1000" value="0" aria-label="Seek in Spotify track" disabled>
             </div>
             <div class="spotify-track-times"><span id="spotifyElapsed">—</span><span id="spotifyDuration">—</span></div>
+            <p id="spotifySeekMessage" role="status"></p>
           </div>
           <div class="spotify-panel-actions">
             <button id="spotifyPanelPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>

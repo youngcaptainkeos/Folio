@@ -11,7 +11,7 @@ import sys
 from urllib.parse import urlsplit
 
 
-COMMANDS = {"status", "toggle", "previous", "next", "volume"}
+COMMANDS = {"status", "toggle", "previous", "next", "volume", "seek"}
 MPRIS_NAME = "org.mpris.MediaPlayer2.spotify"
 MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 MPRIS_PATH = "/org/mpris/MediaPlayer2"
@@ -68,7 +68,7 @@ def linux_spotify(action, level=None):
                           None, Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
         except GLib.Error:
             volume_message = "Spotify couldn’t change the volume."
-    elif action != "status":
+    elif action not in {"status", "seek"}:
         method = {"toggle": "PlayPause", "previous": "Previous", "next": "Next"}[action]
         bus.call_sync(name, MPRIS_PATH, MPRIS_PLAYER, method, None, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
@@ -87,6 +87,22 @@ def linux_spotify(action, level=None):
         state["volume"] = min(100, max(0, round(props["Volume"] * 100)))
     duration = track.get("mpris:length") or 0
     position = props.get("Position")
+    track_id = track.get("mpris:trackid")
+    can_seek = enabled and bool(props.get("CanSeek") and track_id and duration > 0)
+    if action == "seek":
+        if can_seek:
+            target = min(round(level * 1_000_000), duration)
+            try:
+                bus.call_sync(name, MPRIS_PATH, MPRIS_PLAYER, "SetPosition",
+                              GLib.Variant("(ox)", (track_id, target)), None,
+                              Gio.DBusCallFlags.NO_AUTO_START, 1500, None)
+                position = target
+            except GLib.Error:
+                state["seekMessage"] = "Spotify couldn’t move to that time."
+        else:
+            state["seekMessage"] = "Seeking is unavailable for this track."
+    if can_seek:
+        state["canSeek"] = True
     if duration > 0 and position is None:
         try:
             position, = bus.call_sync(name, MPRIS_PATH, "org.freedesktop.DBus.Properties", "Get",
@@ -104,11 +120,17 @@ MAC_SCRIPT = """
 function run(argv) {
     const spotify = Application("com.spotify.client");
     if (!spotify.running()) return JSON.stringify({connected:false});
-    let volumeMessage = "", volume = null;
+    let volumeMessage = "", seekMessage = "", volume = null;
     switch (argv[0]) {
         case "toggle": spotify.playpause(); break;
         case "previous": spotify.previousTrack(); break;
         case "next": spotify.nextTrack(); break;
+        case "seek":
+            try {
+                const duration = spotify.currentTrack.duration() / 1000;
+                spotify.playerPosition = Math.min(Number(argv[1]), duration);
+            } catch (_) { seekMessage = "Spotify couldn’t move to that time."; }
+            break;
         case "volume":
             try { spotify.soundVolume = Number(argv[1]); }
             catch (_) { volumeMessage = "Spotify couldn’t change the volume."; }
@@ -126,7 +148,8 @@ function run(argv) {
     let artwork = "";
     try { artwork = spotify.currentTrack.artworkUrl(); } catch (_) {}
     try { position = spotify.playerPosition(); duration = spotify.currentTrack.duration() / 1000; } catch (_) {}
-    return JSON.stringify({connected:true, title, artist, artwork, volume, volumeMessage, position, duration, playing:state === "playing",
+    return JSON.stringify({connected:true, title, artist, artwork, volume, volumeMessage, seekMessage, position, duration,
+                           canSeek:Number.isFinite(position) && duration > 0, playing:state === "playing",
                            canToggle:true, canPrevious:true, canNext:true});
 }
 """
@@ -222,7 +245,7 @@ async def windows_spotify(action, level=None):
     buttons = playback.controls
     playing = playback.playback_status == PlaybackStatus.PLAYING
     can_toggle = buttons.is_play_pause_toggle_enabled
-    if action not in {"status", "volume"}:
+    if action not in {"status", "volume", "seek"}:
         toggle = session.try_toggle_play_pause_async if can_toggle else (
             session.try_pause_async if playing else session.try_play_async)
         methods = {"toggle": toggle,
@@ -240,16 +263,28 @@ async def windows_spotify(action, level=None):
                      can_toggle, buttons.is_previous_enabled, buttons.is_next_enabled, artwork)
     try:
         timeline = session.get_timeline_properties()
-        position = (timeline.position - timeline.start_time).total_seconds()
-        duration = (timeline.end_time - timeline.start_time).total_seconds()
+        start = timeline.start_time.total_seconds()
+        position = timeline.position.total_seconds() - start
+        duration = timeline.end_time.total_seconds() - start
         if playing:
             updated = timeline.last_updated_time
             age = (datetime.now(timezone.utc) - updated.replace(tzinfo=updated.tzinfo or timezone.utc)).total_seconds()
             if 0 < age < duration - position:
                 position += age
         state.update(track_timing(position, duration))
+        if duration > 0 and buttons.is_playback_position_enabled:
+            state["canSeek"] = True
+            if action == "seek":
+                target = min(level, duration)
+                if await session.try_change_playback_position_async(round((start + target) * 10_000_000)):
+                    state["position"] = target
+                else:
+                    state["seekMessage"] = "Spotify couldn’t move to that time."
     except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
-        pass
+        if action == "seek" and state.get("canSeek"):
+            state["seekMessage"] = "Spotify couldn’t move to that time."
+    if action == "seek" and not state.get("canSeek"):
+        state["seekMessage"] = "Seeking is unavailable for this track."
     try:
         state["volume"] = await asyncio.to_thread(windows_volume, level)
     except Exception:
@@ -264,7 +299,9 @@ def spotify(action="status", level=None):
         raise ValueError("Unknown Spotify action.")
     if action == "volume" and (type(level) is not int or not 0 <= level <= 100):
         raise ValueError("Spotify volume must be an integer from 0 to 100.")
-    if action != "volume":
+    if action == "seek" and (type(level) not in (int, float) or not 0 <= level <= 86400):
+        raise ValueError("Spotify seek time must be a number of seconds from 0 to 86400.")
+    if action not in {"volume", "seek"}:
         level = None
     try:
         if sys.platform.startswith("linux"):
@@ -283,4 +320,6 @@ def spotify(action="status", level=None):
 if __name__ == "__main__":
     # Used only by the portable Linux edition to reach the system GI bindings.
     from gi.repository import Gio
-    print(json.dumps(spotify(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else None)))
+    action = sys.argv[1]
+    value = (float if action == "seek" else int)(sys.argv[2]) if len(sys.argv) > 2 else None
+    print(json.dumps(spotify(action, value)))

@@ -51,6 +51,21 @@ class TestSpotify(unittest.TestCase):
         self.assertEqual(args[4], ("(ssv)", (spotify.MPRIS_PLAYER, "Volume", ("d", .32))))
         self.assertEqual(state["volume"], 32)
 
+    def test_linux_seeks_to_an_absolute_position_on_current_track(self):
+        bus = Mock()
+        track = "/com/spotify/track/example"
+        props = {"CanControl": True, "CanSeek": True, "Position": 15_000_000,
+                 "Metadata": {"mpris:trackid": track, "mpris:length": 180_000_000}}
+        bus.call_sync.side_effect = [Mock(unpack=Mock(return_value=reply))
+                                     for reply in [([spotify.MPRIS_NAME],), (props,), ()]]
+        gio = SimpleNamespace(bus_get_sync=Mock(return_value=bus), BusType=Mock(), DBusCallFlags=Mock())
+        glib = SimpleNamespace(Variant=lambda kind, value: (kind, value))
+        with patch.dict(sys.modules, {"gi.repository": SimpleNamespace(Gio=gio, GLib=glib)}):
+            state = spotify.linux_spotify("seek", 62.5)
+        self.assertEqual(bus.call_sync.call_args.args[3:5], ("SetPosition", ("(ox)", (track, 62_500_000))))
+        self.assertEqual(state["position"], 62.5)
+        self.assertTrue(state["canSeek"])
+
     def test_mac_automation_denied_and_track_metadata(self):
         with patch("spotify.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 1, "", "Not authorized (-1743)")
