@@ -40,11 +40,23 @@ def picker(*args):
     raise ValueError(result.stderr.strip() or "Folio couldn’t open the file dialog.")
 
 
+def ozone_platform():
+    override = os.environ.get("FOLIO_OZONE_PLATFORM")
+    if override and override not in {"wayland", "x11"}:
+        raise ValueError("FOLIO_OZONE_PLATFORM must be wayland or x11.")
+    if override:
+        return override
+    if os.environ.get("WAYLAND_DISPLAY"):
+        return "wayland"
+    return "x11" if os.environ.get("DISPLAY") else None
+
+
 class LocalReader(ThreadingHTTPServer):
     def __init__(self, browser=None, profile=None, study=None):
         self.study = study if study is not None else Study()
         self.browser = browser
         self.profile = profile
+        self.platform = ozone_platform() if browser else None
         self.secret = secrets.token_urlsafe(32)
         self.windows = {}
         self.native_windows = {}
@@ -62,9 +74,8 @@ class LocalReader(ThreadingHTTPServer):
 
     def open_window(self, initial):
         _, url = self.register_window(initial)
-        # Where X11 or XWayland is available, the dock can match our explicit
-        # window class to StartupWMClass in Folio's desktop entry.
-        platform = ["--ozone-platform=x11"] if os.environ.get("DISPLAY") else []
+        # Native Wayland passes touchpad pinch gestures through to Chromium.
+        platform = [f"--ozone-platform={self.platform}"] if self.platform else []
         return subprocess.Popen([
             self.browser, f"--user-data-dir={self.profile}", f"--app={url}",
             f"--class={APP_ID}", *platform, "--window-size=1360,900",
@@ -82,6 +93,8 @@ class LocalReader(ThreadingHTTPServer):
             self.ready.set()
             return True
         if method == "enableWindowControls":
+            if self.platform != "x11":
+                return False
             native = find_window(f"{WINDOW_TITLE} [{window[:8]}]", APP_ID)
             if native:
                 with self.lock:

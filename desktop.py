@@ -2,6 +2,7 @@
 """GTK desktop shell and asynchronous bridge for the reader."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -64,6 +65,9 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.manager.connect("script-message-received::folio", self.on_message)
         context = WebKit2.WebContext.new_ephemeral()
         self.view = WebKit2.WebView(web_context=context, user_content_manager=self.manager)
+        self.pinch_scale = 1.0
+        self.view.add_events(Gdk.EventMask.TOUCHPAD_GESTURE_MASK)
+        self.view.connect("event", self.on_touchpad_event)
         settings = self.view.get_settings()
         settings.set_enable_html5_local_storage(False)
         settings.set_enable_write_console_messages_to_stdout(bool(os.environ.get("FOLIO_DEBUG")))
@@ -157,6 +161,21 @@ class ReaderWindow(Gtk.ApplicationWindow):
     def call_js(self, name, *args):
         code = f"window.folioBridge.{name}({','.join(json.dumps(arg) for arg in args)})"
         self.view.evaluate_javascript(code, -1, None, None, None, None)
+
+    def on_touchpad_event(self, view, event):
+        if event.type != Gdk.EventType.TOUCHPAD_PINCH:
+            return False
+        pinch = event.touchpad_pinch
+        if pinch.n_fingers != 2:
+            return False
+        if pinch.phase == Gdk.TouchpadGesturePhase.UPDATE:
+            scale = pinch.scale
+            if self.ready and math.isfinite(scale) and scale > 0:
+                self.call_js("pinchZoom", scale / self.pinch_scale, pinch.x, pinch.y)
+                self.pinch_scale = scale
+        else:
+            self.pinch_scale = 1.0
+        return True
 
     def on_focus(self, *_):
         if self.ready:

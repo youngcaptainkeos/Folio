@@ -1700,10 +1700,12 @@ function queuePinch(factor, x, y) {
 }
 
 $("scroll").addEventListener("wheel", event => {
-  if (!event.ctrlKey || !event.deltaY) return;
+  if (!event.ctrlKey || $("reader").hidden || !current || document.querySelector?.("dialog[open]")) return;
   event.preventDefault();
+  if (!event.deltaY) return;
+  // Chromium exposes native touchpad scale as a logarithmic Ctrl+wheel delta.
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 160 : 1);
-  queuePinch(Math.exp(between(-delta * .008, -.35, .35)), event.clientX, event.clientY);
+  queuePinch(Math.exp(between(-delta / 100, -.35, .35)), event.clientX, event.clientY);
 }, {passive:false});
 
 let gestureScale = 1;
