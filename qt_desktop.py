@@ -32,7 +32,7 @@ class ReaderWindow(QMainWindow):
         self.setMinimumSize(620, 440)
         self.resize(1360, 900)
         self.setContentsMargins(4, 4, 4, 4)
-        self.setStyleSheet("QMainWindow { background-color: #222522; }")
+        self.setStyleSheet("QMainWindow { background-color: #121314; }")
         self.closing = self.close_ready = self.started = False
         self.view = QWebEngineView(self)
         page = ReaderPage(profile, QUrl(url), self.view)

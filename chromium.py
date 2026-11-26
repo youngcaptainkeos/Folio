@@ -21,10 +21,12 @@ WINDOW_TITLE = "Folio — Study reader"
 ASSETS = {
     "": ("index.html", "text/html; charset=utf-8"),
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "themes.js": ("themes.js", "text/javascript; charset=utf-8"),
     "style.css": ("style.css", "text/css; charset=utf-8"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "position", "bookmark", "reset_progress", "reading_status",
+                 "write_clock", "reset_clock",
                  "progress", "note", "delete_note", "setting"}
 
 

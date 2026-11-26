@@ -37,11 +37,7 @@ const displayTitle = item => item.originalTitle && item.originalTitle !== item.t
 const parentParts = path => path.split(/[/\\]/).slice(0, -1);
 const between = (number, low, high) => Math.max(low, Math.min(number, high));
 const colors = ["lime", "violet", "aqua", "amber"];
-const themes = {
-  "graphite-moss": {label:"Graphite + Moss", mode:"dark"},
-  "paper-ink": {label:"Paper + Ink", mode:"light"}
-};
-const defaultPalettes = {dark:"graphite-moss", light:"paper-ink"};
+const themes = window.folioThemes;
 const hotkeys = {
   openFile: {label:"Open a document", keys:["Ctrl+o","Meta+o"], run:() => void pick("file")},
   openFolder: {label:"Open a folder", keys:["Ctrl+Shift+o","Meta+Shift+o"], run:() => void pick("folder")},
@@ -63,7 +59,7 @@ function call(method, ...args) {
   if (localWindow) {
     const body = JSON.stringify({method, args});
     return fetch("rpc", {method:"POST", headers:{"Content-Type":"application/json"},
-      body, keepalive:method === "progress" || (method === "note" && body.length < 10000)})
+      body, keepalive:method === "progress" || method === "write_clock" || (method === "note" && body.length < 10000)})
       .then(async response => {
         if (!response.ok) throw new Error("Folio’s local reader returned " + response.status + ".");
         const result = await response.json();
@@ -90,6 +86,7 @@ let activeTab = null;
 let focused = false, ready = false, zoom = 1, request = 0, generation = 0;
 let selectedNote = null, selection = null, drag = null, noteSide = "right";
 let sessionStart = null, sessionFocus = 0, lastTick = performance.now();
+let resettingClock = false;
 let ignoreScrollUntil = 0, scrollFrame = 0, toastTimer;
 let writes = Promise.resolve();
 let syncTimer;
@@ -115,13 +112,13 @@ window.folioBridge = {
   focus(value) {
     clock();
     focused = value;
-    if (!value) flushTime();
+    if (!value) flushTime(true);
     lastTick = performance.now();
     if (value) scheduleReadingSync();
   },
   async flush() {
     clock();
-    flushTime();
+    flushTime(true);
     await writes;
     await call("closeReady");
   },
@@ -149,11 +146,13 @@ function preference(key, value) {
 function appearance() {
   const dark = settings.theme === "dark";
   const mode = dark ? "dark" : "light";
-  const preferred = settings.palettes?.[mode];
-  const palette = themes[preferred]?.mode === mode ? preferred : defaultPalettes[mode];
-  document.documentElement.dataset.theme = mode;
-  document.documentElement.dataset.palette = palette;
-  $("themeSelect").value = palette;
+  const theme = settings.colorTheme ?? "vscode-2026";
+  const root = document.documentElement;
+  root.dataset.theme = mode;
+  root.dataset.palette = theme;
+  for (const [token, color] of Object.entries(themes[theme][mode])) root.style.setProperty("--" + token, color);
+  $("themeSelect").value = theme;
+  $("themeModeSelect").value = mode;
   $("theme").innerHTML = icon(dark ? "moon" : "sun") + "<span>" + (dark ? "Dark mode" : "Light mode") + "</span>";
   $("theme").title = dark ? "Switch to light mode" : "Switch to dark mode";
   $("theme").setAttribute("aria-pressed", dark);
@@ -196,6 +195,10 @@ function showHome() {
 }
 
 function showReader() {
+  if ($("reader").hidden && activeTab?.view) {
+    sessionStart = Date.now() - activeTab.view.elapsed;
+    collection.clockCheckpoint = Date.now();
+  }
   $("home").hidden = true;
   $("reader").hidden = false;
   $("homeButton").hidden = false;
@@ -269,11 +272,11 @@ async function renameTab(name) {
 function rememberTab() {
   if (!activeTab || $("reader").hidden) return;
   clock();
-  flushTime();
+  flushTime(true);
   const scroll = $("scroll");
   const sheet = current?.doc.sheets?.[current.number - 1];
   activeTab.view = {
-    current, zoom, selectedNote, noteSide, sessionStart, sessionFocus, visitMillis, suppressAutoRead,
+    current, zoom, selectedNote, noteSide, elapsed:Date.now() - sessionStart, sessionFocus, visitMillis, suppressAutoRead,
     bookmarks:!$("bookmarkList").hidden, notes:!$("notes").hidden, progress:!$("progressDetails").hidden,
     offset:sheet ? scroll.getBoundingClientRect().top - sheet.getBoundingClientRect().top : null,
     scrollLeft:scroll.scrollLeft, indexTop:$("deckList").scrollTop, bookmarksTop:$("bookmarkList").scrollTop
@@ -310,8 +313,9 @@ async function switchCollectionTab(tab) {
   zoom = view?.zoom ?? 1;
   selectedNote = view?.selectedNote ?? null;
   noteSide = view?.noteSide ?? "right";
-  sessionStart = view?.sessionStart ?? Date.now();
-  sessionFocus = view?.sessionFocus ?? 0;
+  collection.clockCheckpoint = Date.now();
+  sessionStart = collection.clockCheckpoint - (view?.elapsed ?? collection.clock?.elapsed ?? 0);
+  sessionFocus = view?.sessionFocus ?? collection.clock?.focused ?? 0;
   visitMillis = view?.visitMillis ?? 0;
   suppressAutoRead = view?.suppressAutoRead ?? false;
   $("notes").hidden = !view?.notes;
@@ -391,7 +395,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       clock();
       flushTime();
       await writes;
-      await call("reset_progress", result.scope);
+      result.clock = await call("reset_progress", result.scope);
       result.resume = null;
       result.docs.forEach(doc => { doc.reached = 0; });
     }
@@ -893,7 +897,7 @@ async function syncReading() {
   if (!open || $("reader").hidden) return;
   const docs = open.docs.filter(doc => doc.total);
   if (!docs.length) return;
-  flushTime();
+  flushTime(true);
   const settled = writes;
   try {
     await settled;
@@ -909,10 +913,27 @@ async function syncReading() {
       doc.pages = change.pages;
       if (current?.doc !== doc) doc.position = change.position;
     }
-    for (const record of progressWrites.values()) {
+    const snapshot = updates.clock;
+    const wasReset = snapshot && open.clock?.epoch !== snapshot.epoch;
+    let unsavedFocus = 0;
+    for (const [key, record] of progressWrites) {
       if (record.scope === open.scope && docs.includes(record.doc)) {
-        pageState(record.doc, record.page)[0] += record.ms;
+        if (wasReset) progressWrites.delete(key);
+        else {
+          pageState(record.doc, record.page)[0] += record.ms;
+          unsavedFocus += record.ms;
+        }
       }
+    }
+    if (snapshot) {
+      open.clock = snapshot;
+      if (wasReset) {
+        open.clockCheckpoint = Date.now();
+        open.estimate = null;
+        visitMillis = 0;
+      }
+      sessionStart = open.clockCheckpoint - snapshot.elapsed;
+      sessionFocus = snapshot.focused + unsavedFocus;
     }
     for (const doc of docs) doc.sheets.forEach(sheet => drawCaption(doc, sheet));
     drawIndex();
@@ -1006,20 +1027,21 @@ function getCompletionEstimate(left, elapsed, interval, force) {
   return (collection.estimate = {estimate, hint, updatedAt:now});
 }
 
-function makeTimeKey(scope, doc, page) {
-  return JSON.stringify([scope, doc.id, page]);
+function makeTimeKey(scope, doc, page, epoch) {
+  return JSON.stringify([scope, doc.id, page, epoch]);
 }
 
 function clock() {
   const now = performance.now();
   const delta = Math.min(1500, Math.max(0, Math.round(now - lastTick)));
   lastTick = now;
-  if (!focused || document.hidden || $("reader").hidden || !ready || !current?.doc.total ||
+  if (resettingClock || !focused || document.hidden || $("reader").hidden || !ready || !current?.doc.total ||
       document.querySelector?.("dialog[open]")) return;
   const {doc, number} = current;
   const {scope} = collection;
-  const key = makeTimeKey(scope, doc, number);
-  const record = progressWrites.get(key) || {scope, doc, page:number, ms:0};
+  const epoch = collection.clock?.epoch;
+  const key = makeTimeKey(scope, doc, number, epoch);
+  const record = progressWrites.get(key) || {scope, doc, page:number, epoch, ms:0};
   record.ms += delta;
   progressWrites.set(key, record);
   pageState(doc, number)[0] += delta;
@@ -1030,15 +1052,53 @@ function clock() {
   }
 }
 
-function flushTime() {
+function flushStudyClock(force, send = save) {
+  if (resettingClock || !collection?.clock || $("reader").hidden) return;
+  const now = Date.now();
+  const start = collection.clockCheckpoint;
+  if (now <= start || (!force && now - start < 15000)) return;
+  collection.clockCheckpoint = now;
+  send("write_clock", collection.scope, start, now, collection.clock.epoch).catch(() => {});
+}
+
+function flushTime(forceClock = false) {
+  flushStudyClock(forceClock);
   for (const [key, record] of progressWrites) {
     if (!record.ms) continue;
     progressWrites.delete(key);
-    save("progress", record.doc.id, record.page, record.ms, null, record.scope).catch(() => {
+    save("progress", record.doc.id, record.page, record.ms, null, record.scope, record.epoch).catch(() => {
       const pending = progressWrites.get(key);
       if (pending) pending.ms += record.ms;
       else progressWrites.set(key, record);
     });
+  }
+}
+
+async function resetStudyClock() {
+  const open = collection;
+  if (!open || resettingClock) return;
+  const confirm = $("confirmResetClock");
+  flushTime(true);
+  confirm.disabled = resettingClock = true;
+  try {
+    const snapshot = await save("reset_clock", open.scope);
+    open.clock = snapshot;
+    open.estimate = null;
+    for (const doc of open.docs) {
+      for (const page of Object.values(doc.pages || {})) page[0] = 0;
+    }
+    if (collection === open) {
+      sessionStart = open.clockCheckpoint = Date.now();
+      sessionFocus = visitMillis = 0;
+      lastTick = performance.now();
+    }
+    readingUpdates?.postMessage(open.scope);
+    $("resetClockDialog").close();
+    updateClocks(true);
+  } catch {
+    // The shared save handler already reports the error.
+  } finally {
+    confirm.disabled = resettingClock = false;
   }
 }
 
@@ -1438,7 +1498,7 @@ async function windowAction(action) {
   try {
     if (action === "close") {
       clock();
-      flushTime();
+      flushTime(true);
       await writes;
     }
     await call("windowAction", action);
@@ -1512,12 +1572,13 @@ $("settingsButton").onclick = () => {
   $("settingsDialog").showModal();
 };
 $("themeSelect").innerHTML = Object.entries(themes).map(([id, theme]) =>
-  '<option value="' + id + '">' + theme.label + " · " + (theme.mode === "dark" ? "Dark" : "Light") + "</option>").join("");
+  '<option value="' + html(id) + '">' + html(theme.label) + "</option>").join("");
 $("themeSelect").onchange = event => {
-  const id = event.target.value;
-  const {mode} = themes[id];
-  preference("palettes", {...settings.palettes, [mode]:id});
-  preference("theme", mode);
+  preference("colorTheme", event.target.value);
+  appearance();
+};
+$("themeModeSelect").onchange = event => {
+  preference("theme", event.target.value);
   appearance();
 };
 $("settingsDone").onclick = () => $("settingsDialog").close();
@@ -1671,6 +1732,9 @@ $("annotate").onclick = () => addNote(true);
 $("cancelSelection").onclick = clearSelection;
 $("exportNotes").onclick = exportNotes;
 $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
+$("resetClock").onclick = () => $("resetClockDialog").showModal();
+$("cancelResetClock").onclick = () => $("resetClockDialog").close();
+$("confirmResetClock").onclick = () => { void resetStudyClock(); };
 
 let editingHotkey;
 function effectiveKeys(action) {
@@ -1767,16 +1831,17 @@ document.addEventListener("keydown", event => {
 });
 document.addEventListener("visibilitychange", () => {
   lastTick = performance.now();
-  if (document.hidden) flushTime();
+  if (document.hidden) flushTime(true);
 });
 if (localWindow) {
   window.addEventListener("focus", () => window.folioBridge.focus(true));
   window.addEventListener("blur", () => window.folioBridge.focus(false));
   window.addEventListener("pagehide", () => {
     clock();
+    flushStudyClock(true, call);
     for (const [key, record] of progressWrites) {
       progressWrites.delete(key);
-      call("progress", record.doc.id, record.page, record.ms, null, record.scope).catch(() => {});
+      call("progress", record.doc.id, record.page, record.ms, null, record.scope, record.epoch).catch(() => {});
     }
     if (collection) readingUpdates?.postMessage(collection.scope);
   });
@@ -1793,6 +1858,9 @@ async function boot() {
   try {
     const data = await call("boot");
     settings = {...settings,...data.settings};
+    if (!Object.hasOwn(themes, settings.colorTheme)) {
+      preference("colorTheme", settings.theme === "light" ? "paper-ink" : "vscode-2026");
+    }
     focused = data.focused;
     recent = data.recent;
     appearance();

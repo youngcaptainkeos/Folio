@@ -129,6 +129,12 @@ class Study:
                     doc TEXT, page INTEGER, title TEXT, description TEXT NOT NULL DEFAULT '', PRIMARY KEY (doc, page)
                 );
                 CREATE TABLE IF NOT EXISTS study_scopes (path TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS study_clocks (
+                    path TEXT PRIMARY KEY, elapsed INTEGER NOT NULL, epoch INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS clock_intervals (
+                    path TEXT, start INTEGER NOT NULL, end INTEGER NOT NULL, PRIMARY KEY (path, start)
+                );
                 CREATE TABLE IF NOT EXISTS scoped_pages (
                     path TEXT, doc TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
                     PRIMARY KEY (path, doc, page)
@@ -205,6 +211,9 @@ class Study:
                 db.executemany("""INSERT OR IGNORE INTO scoped_pages
                     SELECT ?, id, page, milliseconds, done FROM pages WHERE id = ?""",
                                [(scope, entry["id"]) for entry in entries])
+            db.execute("""INSERT OR IGNORE INTO study_clocks (path, elapsed)
+                VALUES (?, (SELECT COALESCE(SUM(milliseconds), 0) FROM scoped_pages WHERE path = ?))""", (scope, scope))
+            clock = self.clock_snapshot(db, scope)
             resume = db.execute("SELECT doc FROM resume WHERE path = ?", (str(path),)).fetchone()
             reached = dict(db.execute("SELECT doc, page FROM reached WHERE path = ?", (scope,)))
             for entry in entries:
@@ -214,7 +223,7 @@ class Study:
                 entry["bookmarkDescriptions"] = dict(db.execute(
                     "SELECT page, description FROM bookmarks WHERE doc = ? AND description <> ''", (entry["id"],)))
         return {"path": str(path), "scope": scope, "kind": kind, "title": custom[0] if custom else title,
-                "originalTitle": title, "docs": entries,
+                "originalTitle": title, "docs": entries, "clock": clock,
                 "previouslyOpened": bool(previous),
                 "resume": resume[0] if resume else None}
 
@@ -274,10 +283,15 @@ class Study:
                 ON CONFLICT(path, doc) DO UPDATE SET page = MAX(reached.page, excluded.page),
                 last_page = excluded.last_page""", (scope, doc, page, page))
 
-    def progress(self, doc, page, milliseconds=0, done=None, scope=None):
+    def progress(self, doc, page, milliseconds=0, done=None, scope=None, clock_epoch=None):
         milliseconds = max(0, min(30000, int(milliseconds)))
         with closing(self.connect()) as db, db:
             if scope is not None:
+                if milliseconds and clock_epoch is not None:
+                    db.execute("BEGIN IMMEDIATE")
+                    row = db.execute("SELECT epoch FROM study_clocks WHERE path = ?", (scope,)).fetchone()
+                    if row and row[0] != clock_epoch:
+                        milliseconds = 0
                 db.execute("""INSERT INTO scoped_pages VALUES (?, ?, ?, ?, COALESCE(?, 0))
                     ON CONFLICT(path, doc, page) DO UPDATE
                     SET milliseconds = scoped_pages.milliseconds + excluded.milliseconds,
@@ -304,18 +318,59 @@ class Study:
 
     def reading_status(self, scope, documents):
         with closing(self.connect()) as db:
+            db.execute("BEGIN")
             reached = {doc: (page, last) for doc, page, last in db.execute(
                 "SELECT doc, page, last_page FROM reached WHERE path = ?", (scope,))}
-            return {doc: {"reached": reached.get(doc, (0, 1))[0],
-                          "position": min(total, reached.get(doc, (0, 1))[1]),
-                          "pages": self.reading_pages(db, doc, scope, total)}
-                    for doc, total in documents}
+            status = {doc: {"reached": reached.get(doc, (0, 1))[0],
+                            "position": min(total, reached.get(doc, (0, 1))[1]),
+                            "pages": self.reading_pages(db, doc, scope, total)}
+                      for doc, total in documents}
+            status["clock"] = self.clock_snapshot(db, scope)
+            return status
+
+    def clock_snapshot(self, db, scope):
+        elapsed, epoch = db.execute(
+            "SELECT elapsed, epoch FROM study_clocks WHERE path = ?", (scope,)).fetchone() or (0, 0)
+        focused, = db.execute(
+            "SELECT COALESCE(SUM(milliseconds), 0) FROM scoped_pages WHERE path = ?", (scope,)).fetchone()
+        return {"elapsed": max(elapsed, focused), "focused": focused, "epoch": epoch}
+
+    def write_clock(self, scope, start, end, epoch):
+        start, end = int(start), int(end)
+        if end <= start:
+            return
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            clock = db.execute("SELECT epoch FROM study_clocks WHERE path = ?", (scope,)).fetchone()
+            if not clock or clock[0] != epoch:
+                return
+            left, right, covered = db.execute("""SELECT MIN(start), MAX(end), COALESCE(SUM(end - start), 0)
+                FROM clock_intervals WHERE path = ? AND start <= ? AND end >= ?""", (scope, end, start)).fetchone()
+            if left is not None:
+                db.execute("DELETE FROM clock_intervals WHERE path = ? AND start BETWEEN ? AND ?",
+                           (scope, left, right))
+                start, end = min(left, start), max(right, end)
+            db.execute("INSERT INTO clock_intervals VALUES (?, ?, ?)", (scope, start, end))
+            db.execute("UPDATE study_clocks SET elapsed = elapsed + ? WHERE path = ?",
+                       (end - start - covered, scope))
+
+    def clear_clock(self, db, scope):
+        db.execute("DELETE FROM clock_intervals WHERE path = ?", (scope,))
+        db.execute("""INSERT INTO study_clocks (path, elapsed, epoch) VALUES (?, 0, 1)
+            ON CONFLICT(path) DO UPDATE SET elapsed = 0, epoch = study_clocks.epoch + 1""", (scope,))
+        return self.clock_snapshot(db, scope)
+
+    def reset_clock(self, scope):
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE scoped_pages SET milliseconds = 0 WHERE path = ?", (scope,))
+            return self.clear_clock(db, scope)
 
     def reset_progress(self, scope):
         with closing(self.connect()) as db, db:
             db.execute("DELETE FROM scoped_pages WHERE path = ?", (scope,))
             db.execute("DELETE FROM reached WHERE path = ?", (scope,))
             db.execute("DELETE FROM resume WHERE path = ?", (scope,))
+            return self.clear_clock(db, scope)
 
     def note(self, doc, value):
         with closing(self.connect()) as db, db:

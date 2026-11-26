@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-palette="graphite-moss">
+<html lang="en" data-theme="dark" data-palette="vscode-2026">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data:; connect-src 'self'; base-uri 'none'; form-action 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folio — Study reader</title>
 <link rel="stylesheet" href="style.css">
+<script src="themes.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -63,6 +64,10 @@
       <span>Theme</span>
       <select id="themeSelect"></select>
     </label>
+    <label class="settings-row" for="themeModeSelect">
+      <span>Mode</span>
+      <select id="themeModeSelect"><option value="light">Light</option><option value="dark">Dark</option></select>
+    </label>
     <button id="openHotkeys" class="button small" type="button">Hotkeys</button>
   </fieldset>
   <fieldset class="settings-options">
@@ -87,6 +92,15 @@
   <div class="dialog-actions">
     <button id="resetHotkeys" class="button small" type="button">Reset defaults</button>
     <button id="closeHotkeys" class="button primary" type="button">Done</button>
+  </div>
+</dialog>
+
+<dialog id="resetClockDialog" aria-labelledby="resetClockTitle">
+  <h2 id="resetClockTitle">Reset study clock?</h2>
+  <p>This clears the saved elapsed, focused, and per-page time for this study collection.</p>
+  <div class="dialog-actions">
+    <button id="cancelResetClock" class="button small" type="button" autofocus>Cancel</button>
+    <button id="confirmResetClock" class="button primary" type="button">Reset clock</button>
   </div>
 </dialog>
 
@@ -171,10 +185,11 @@
       <div id="progressDock" class="progress-dock">
         <div id="progressDetails" class="progress-details" hidden>
           <div><span>Focused on this page</span><strong id="pageClock">0s</strong></div>
-          <div><span>Focused this session</span><strong id="focusClock">0s</strong></div>
-          <div><span>Elapsed this session</span><strong id="elapsedClock">0s</strong></div>
+          <div><span>Focused study time</span><strong id="focusClock">0s</strong></div>
+          <div><span>Elapsed study time</span><strong id="elapsedClock">0s</strong></div>
           <div><span>Estimated time to completion</span><strong id="estimate">Reading pace needed</strong></div>
           <p id="estimateHint"></p>
+          <div class="clock-actions"><button id="resetClock" class="button small" type="button">Reset clock</button></div>
         </div>
         <button id="progressPill" class="progress-pill" type="button" aria-expanded="false" aria-controls="progressDetails">
           <div class="pill-line"><strong id="progressPercent">0%</strong><span id="motivation"></span><span id="remaining"></span></div>
