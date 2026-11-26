@@ -170,6 +170,16 @@
   </div>
 </dialog>
 
+<dialog id="resetProgressDialog" aria-labelledby="resetProgressTitle" aria-describedby="resetProgressMessage">
+  <h2 id="resetProgressTitle">Reset reading progress?</h2>
+  <p id="resetProgressMessage"></p>
+  <p>Your reading position, study time, bookmarks, and notes are kept.</p>
+  <div class="dialog-actions">
+    <button id="cancelResetProgress" class="button small" type="button" autofocus>Cancel</button>
+    <button id="confirmResetProgress" class="button primary" type="button">Reset progress</button>
+  </div>
+</dialog>
+
 <dialog id="bookmarkDialog" aria-labelledby="bookmarkTitle">
   <h2 id="bookmarkTitle">Bookmark this page</h2>
   <form id="bookmarkForm">
@@ -225,6 +235,7 @@
       </nav>
       <div id="deckList" class="deck-list"></div>
       <div id="bookmarkList" class="deck-list" hidden></div>
+      <button id="resetSidebarProgress" class="button export" type="button">Reset progress</button>
       <button id="exportNotes" class="button export" type="button">Export notes</button>
     </aside>
     <section class="stage" aria-label="Continuous document">
@@ -270,7 +281,10 @@
           <div><span>Elapsed study time</span><strong id="elapsedClock">0s</strong></div>
           <div><span>Estimated time to completion</span><strong id="estimate">Reading pace needed</strong></div>
           <p id="estimateHint"></p>
-          <div class="clock-actions"><button id="resetClock" class="button small" type="button">Reset clock</button></div>
+          <div class="clock-actions">
+            <button id="resetClock" class="button small" type="button">Reset clock</button>
+            <button id="resetProgress" class="button small" type="button">Reset progress</button>
+          </div>
         </div>
         <button id="progressPill" class="progress-pill" type="button" aria-expanded="false" aria-controls="progressDetails">
           <div class="pill-line"><strong id="progressPercent">0%</strong><span id="motivation"></span><span id="remaining"></span></div>

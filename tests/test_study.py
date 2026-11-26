@@ -74,6 +74,26 @@ class TestStudy(unittest.TestCase):
         self.assertEqual(reopened.collection(self.folder, "folder")["title"], "Study folder")
         self.assertTrue(self.pdf.is_file())
 
+    def test_progress_only_reset_keeps_position_time_bookmark_and_other_collections(self):
+        service = study.Study()
+        folder = service.collection(self.folder, "folder")
+        standalone = service.collection(self.pdf, "file")
+        scope, other = folder["scope"], standalone["scope"]
+        doc = standalone["docs"][0]["id"]
+        service.position(scope, doc, 2)
+        service.progress(doc, 2, 8500, True, scope)
+        service.progress(doc, 1, 1100, True, other)
+        service.bookmark(doc, 2, "Revisit")
+        service.reset_progress(scope, True)
+
+        status = service.reading_status(scope, [(doc, 2)])
+        self.assertEqual(status[doc], {"reached": 0, "position": 2, "pages": {2: [8500, False]}})
+        self.assertEqual(status["clock"]["focused"], 8500)
+        reopened = study.Study().collection(self.folder, "folder")
+        self.assertEqual(reopened["resume"], doc)
+        self.assertEqual(reopened["docs"][1]["bookmarks"][2], "Revisit")
+        self.assertEqual(service.reading_status(other, [(doc, 2)])[doc]["pages"], {1: [1100, True]})
+
     def test_bookmark_spread_creates_independent_bookmarks_and_keeps_existing_partner(self):
         service = study.Study()
         doc = service.collection(self.pdf, "file")["docs"][0]["id"]

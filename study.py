@@ -400,8 +400,12 @@ class Study:
             db.execute("UPDATE scoped_pages SET milliseconds = 0 WHERE path = ?", (scope,))
             return self.clear_clock(db, scope)
 
-    def reset_progress(self, scope):
+    def reset_progress(self, scope, progress_only=False):
         with closing(self.connect()) as db, db:
+            if progress_only:
+                db.execute("UPDATE scoped_pages SET done = 0 WHERE path = ?", (scope,))
+                db.execute("UPDATE reached SET page = 0 WHERE path = ?", (scope,))
+                return
             db.execute("DELETE FROM scoped_pages WHERE path = ?", (scope,))
             db.execute("DELETE FROM reached WHERE path = ?", (scope,))
             db.execute("DELETE FROM resume WHERE path = ?", (scope,))

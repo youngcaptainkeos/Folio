@@ -435,7 +435,8 @@ async function switchCollectionTab(tab) {
     placePage(first, current.number, view.offset);
     $("scroll").scrollLeft = view.scrollLeft;
   } else {
-    jumpTo(first, tab.requestedPage || view?.current?.number || first.position || 1);
+    const restartingAtSavedPage = !view && !tab.requestedPage && collection.resume === first.id && first.reached === 0;
+    jumpTo(first, tab.requestedPage || view?.current?.number || first.position || 1, !restartingAtSavedPage);
   }
   tab.requestedPage = null;
 }
@@ -608,7 +609,7 @@ function pageState(doc, page) {
   return doc.pages[page] ||= [0, false];
 }
 
-function activate(doc, number) {
+function activate(doc, number, countProgress = true) {
   if (current?.doc === doc && current.number === number && ready) return;
   clock();
   flushTime();
@@ -616,10 +617,10 @@ function activate(doc, number) {
   selectedNote = null;
   current = {doc, number};
   visitMillis = 0;
-  suppressAutoRead = false;
+  suppressAutoRead = !countProgress;
   ready = Boolean(doc.sheets[number - 1]?.rendered);
   lastTick = performance.now();
-  if (doc.total) {
+  if (doc.total && countProgress) {
     doc.position = number;
     doc.reached = Math.max(doc.reached || 0, number);
     save("position", collection.path, doc.id, number, collection.scope);
@@ -631,10 +632,10 @@ function activate(doc, number) {
   celebrateFinalSlide();
 }
 
-function jumpTo(doc, number) {
+function jumpTo(doc, number, countProgress = true) {
   if (!doc.total) return;
   number = between(Number(number) || 1, 1, doc.total);
-  if (current?.doc !== doc || current.number !== number || !ready) activate(doc, number);
+  if (current?.doc !== doc || current.number !== number || !ready) activate(doc, number, countProgress);
   placePage(doc, number);
 }
 
@@ -1295,6 +1296,44 @@ async function resetStudyClock() {
     // The shared save handler already reports the error.
   } finally {
     confirm.disabled = resettingClock = false;
+  }
+}
+
+function openProgressReset() {
+  if (!collection || resettingClock) return;
+  const title = collection.title || (collection.kind === "folder" ? "this folder" : "this document");
+  $("resetProgressMessage").textContent = "Clear the pages marked read and cumulative progress for “" + title + "”?";
+  $("resetProgressDialog").showModal();
+}
+
+async function resetReadingProgress() {
+  const open = collection;
+  const confirm = $("confirmResetProgress");
+  const cancel = $("cancelResetProgress");
+  if (!open || confirm.disabled) return;
+  confirm.disabled = cancel.disabled = true;
+  try {
+    await save("reset_progress", open.scope, true);
+    open.estimate = null;
+    for (const doc of open.docs) {
+      doc.reached = 0;
+      for (const page of Object.values(doc.pages || {})) page[1] = false;
+      if (open === collection) doc.sheets.forEach(sheet => drawCaption(doc, sheet));
+    }
+    if (open === collection) {
+      visitMillis = 0;
+      suppressAutoRead = true;
+      drawIndex();
+      updateHeader();
+      updateProgress();
+    }
+    readingUpdates?.postMessage(open.scope);
+    $("resetProgressDialog").close();
+    tell("Reading progress reset");
+  } catch {
+    // The shared save handler already reports the error.
+  } finally {
+    confirm.disabled = cancel.disabled = false;
   }
 }
 
@@ -2497,6 +2536,12 @@ $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
 $("resetClock").onclick = () => $("resetClockDialog").showModal();
 $("cancelResetClock").onclick = () => $("resetClockDialog").close();
 $("confirmResetClock").onclick = () => { void resetStudyClock(); };
+$("resetSidebarProgress").onclick = $("resetProgress").onclick = openProgressReset;
+$("cancelResetProgress").onclick = () => $("resetProgressDialog").close();
+$("confirmResetProgress").onclick = () => { void resetReadingProgress(); };
+$("resetProgressDialog").addEventListener("cancel", event => {
+  if ($("confirmResetProgress").disabled) event.preventDefault();
+});
 
 let editingHotkey;
 function effectiveKeys(action) {
