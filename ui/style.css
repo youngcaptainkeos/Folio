@@ -81,7 +81,7 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .spotify-timeline { margin-top:7px; }
 #spotifySongProgress { position:relative; margin-inline:4px; }
 #spotifySongProgress svg { display:block; width:100%; height:34px; overflow:hidden; }
-#spotifySongProgress svg > use,.spotify-ecg-live { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.6; }
+.spotify-ecg-base,.spotify-ecg-live { fill:none; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.6; }
 .spotify-ecg-base { stroke:var(--muted); opacity:.42; }
 .spotify-ecg-live { stroke:var(--aux); stroke-width:2.2; filter:drop-shadow(0 0 3px var(--accent)); }
 .spotify-ecg-shape { transform-origin:center; transform-box:view-box; transition:transform 160ms ease-out; }
