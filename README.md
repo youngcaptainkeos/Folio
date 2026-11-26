@@ -19,6 +19,8 @@ Folio opens in a standalone window using an installed Chrome, Brave, or Chromium
 - The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
 - Use the bookmark icon in the page toolbar to give a page a title. Open **Bookmarks** in the sidebar to jump to a saved page. Use the same toolbar button to edit or remove its bookmark.
 - Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
+- Collapse the header from the top bar and restore it with the expand button next to the page controls. In slide-only view, the corner **×** returns to the reader controls.
+- On X11 and XWayland, Folio puts minimize, maximize, and close in its own header when `wmctrl` and `xprop` are available. Drag an empty area of the header to move the window.
 - Use **− / +** in the toolbar to zoom out or in. Select **Fit** or the zoom percentage to fit the page to the available width again.
 - The estimate uses the average focused time on measured completed pages and adjusts for the share of the current session spent reading. The per-page timer pauses when you switch away from Folio. The elapsed session clock keeps running.
 - The theme button switches the app between light and dark. The half-filled circle beside the zoom controls switches the slide content independently. Dark content applies a display filter that can change the appearance of diagrams and photos.

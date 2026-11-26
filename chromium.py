@@ -13,9 +13,11 @@ import threading
 from urllib.parse import urlsplit
 
 from study import Study
+from x11_window import find_window, handle_window
 
 UI = Path(__file__).resolve().parent / "ui"
 APP_ID = "io.folioreader.Folio"
+WINDOW_TITLE = "Folio — Study reader"
 ASSETS = {
     "": ("index.html", "text/html; charset=utf-8"),
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -43,6 +45,7 @@ class LocalReader(ThreadingHTTPServer):
         self.profile = profile
         self.secret = secrets.token_urlsafe(32)
         self.windows = {}
+        self.native_windows = {}
         self.lock = threading.Lock()
         self.ready = threading.Event()
         super().__init__(("127.0.0.1", 0), Handler)
@@ -72,6 +75,19 @@ class LocalReader(ThreadingHTTPServer):
                     "initial": self.windows[window], "focused": False}
         if method == "booted":
             self.ready.set()
+            return True
+        if method == "enableWindowControls":
+            native = find_window(f"{WINDOW_TITLE} [{window[:8]}]", APP_ID)
+            if native:
+                with self.lock:
+                    self.native_windows[window] = native
+            return bool(native)
+        if method == "windowAction":
+            with self.lock:
+                native = self.native_windows.get(window)
+            if not native:
+                raise ValueError("Window controls are unavailable.")
+            handle_window(native, args[0])
             return True
         if method == "startupError":
             print("Folio: " + str(args[0]), file=sys.stderr)
@@ -124,7 +140,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         name, media_type = ASSETS[route[1]]
-        self.send_content((UI / name).read_bytes(), media_type)
+        data = (UI / name).read_bytes()
+        if name == "index.html":
+            title = f"{WINDOW_TITLE} [{route[0][:8]}]"
+            data = data.replace(f"<title>{WINDOW_TITLE}</title>".encode(), f"<title>{title}</title>".encode(), 1)
+        self.send_content(data, media_type)
 
     def do_POST(self):
         route = self.route()

@@ -23,7 +23,10 @@ const icons = {
   hideUi: '<path d="M3 12s3-5 9-5c2 0 4 .6 5.5 1.5M21 12s-3 5-9 5c-2 0-4-.6-5.5-1.5M4 20 20 4"/><path d="M10 14a3 3 0 0 0 4-4"/>',
   fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   exitFullscreen: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>'
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  maximize: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
+  collapse: '<path d="M4 4h16M7 15l5-5 5 5"/>',
+  expand: '<path d="M4 4h16M7 10l5 5 5-5"/>'
 };
 const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + "</svg>";
 const html = value => String(value).replace(/[&<>"']/g, char =>
@@ -152,12 +155,13 @@ async function pick(kind) {
 function showHome() {
   clearSelection();
   if (controlsHidden) setControlsHidden(false);
+  if (headerCollapsed) setHeaderCollapsed(false);
   rememberTab();
   $("reader").hidden = true;
   $("home").hidden = false;
   $("homeButton").hidden = !collection;
   $("homeButton").textContent = "Back to reader";
-  for (const id of ["sidebarButton", "newWindow", "hideUiButton"]) $(id).hidden = true;
+  for (const id of ["sidebarButton", "newWindow", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
   drawCollectionTabs();
   const activeCollection = collection;
   call("recent").then(items => { recent = items; if (activeCollection === collection) showRecent(); }).catch(() => {});
@@ -168,7 +172,7 @@ function showReader() {
   $("reader").hidden = false;
   $("homeButton").hidden = false;
   $("homeButton").textContent = "Home";
-  for (const id of ["sidebarButton", "newWindow", "hideUiButton"]) $(id).hidden = false;
+  for (const id of ["sidebarButton", "newWindow", "hideUiButton", "collapseHeader"]) $(id).hidden = false;
   $("sidebar").hidden = !settings.sidebar;
   $("sidebarButton").setAttribute("aria-expanded", settings.sidebar);
   lastTick = performance.now();
@@ -961,6 +965,17 @@ function setProgressOpen(open) {
 
 let controlsHidden = false;
 let controlsHintTimer;
+let headerCollapsed = false;
+
+function setHeaderCollapsed(collapsed) {
+  headerCollapsed = collapsed;
+  anchorLayout(() => {
+    document.body.classList.toggle("collapsed-header", collapsed);
+    $("expandHeader").hidden = !collapsed;
+  });
+  if (!$("reader").hidden) $(collapsed ? "expandHeader" : "collapseHeader").focus({preventScroll:true});
+}
+
 function setControlsHidden(hidden) {
   controlsHidden = hidden;
   clearSelection();
@@ -969,13 +984,14 @@ function setControlsHidden(hidden) {
     resizePages();
   });
   const hint = $("controlsHint");
+  $("focusExit").hidden = !hidden;
   clearTimeout(controlsHintTimer);
   hint.hidden = !hidden;
   if (hidden) {
     controlsHintTimer = setTimeout(() => { hint.hidden = true; }, 3000);
     $("scroll").focus({preventScroll:true});
   } else if (!$("reader").hidden) {
-    $("hideUiButton").focus({preventScroll:true});
+    $(headerCollapsed ? "expandHeader" : "hideUiButton").focus({preventScroll:true});
   }
 }
 
@@ -1273,7 +1289,45 @@ function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   settingsButton:"settings", bookmarkPage:"bookmark", hideUiButton:"hideUi",
-  fullscreenButton:"fullscreen", addCollectionTab:"plus"}).forEach(([id,name]) => buttonIcon(id,name));
+  fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
+  collapseHeader:"collapse", expandHeader:"expand", windowMinimize:"minus",
+  windowMaximize:"maximize", windowClose:"close"}).forEach(([id,name]) => buttonIcon(id,name));
+
+async function setupWindowControls() {
+  if (!localWindow) return;
+  try {
+    $("windowControls").hidden = !await call("enableWindowControls");
+  } catch {
+    $("windowControls").hidden = true;
+  } finally {
+    document.title = "Folio — Study reader";
+  }
+}
+
+async function windowAction(action) {
+  try {
+    if (action === "close") {
+      clock();
+      flushTime();
+      await writes;
+    }
+    await call("windowAction", action);
+  } catch (error) {
+    tell(error.message);
+  }
+}
+
+for (const [id, action] of [["windowMinimize", "minimize"], ["windowMaximize", "maximize"], ["windowClose", "close"]]) {
+  $(id).onclick = () => { void windowAction(action); };
+}
+$("appHeader").addEventListener("pointerdown", event => {
+  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button")) {
+    void windowAction("move");
+  }
+});
+$("collapseHeader").onclick = () => setHeaderCollapsed(true);
+$("expandHeader").onclick = () => setHeaderCollapsed(false);
+$("focusExit").onclick = () => setControlsHidden(false);
 $("openFolder").insertAdjacentHTML("afterbegin",icon("folder"));
 $("openFile").insertAdjacentHTML("afterbegin",icon("file"));
 $("exportNotes").insertAdjacentHTML("afterbegin",icon("export"));
@@ -1456,6 +1510,7 @@ async function boot() {
     showRecent();
     const active = await call("booted");
     focused = localWindow ? document.hasFocus() : active;
+    void setupWindowControls();
     if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
   } catch (error) {
     tell("Folio couldn’t start. " + error.message);
