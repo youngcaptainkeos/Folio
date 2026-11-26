@@ -21,12 +21,10 @@ WINDOW_TITLE = "Folio — Study reader"
 ASSETS = {
     "": ("index.html", "text/html; charset=utf-8"),
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "themes.js": ("themes.js", "text/javascript; charset=utf-8"),
     "style.css": ("style.css", "text/css; charset=utf-8"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "position", "bookmark", "reset_progress", "reading_status",
-                 "write_clock", "reset_clock",
                  "progress", "note", "delete_note", "setting"}
 
 
@@ -40,23 +38,11 @@ def picker(*args):
     raise ValueError(result.stderr.strip() or "Folio couldn’t open the file dialog.")
 
 
-def ozone_platform():
-    override = os.environ.get("FOLIO_OZONE_PLATFORM")
-    if override and override not in {"wayland", "x11"}:
-        raise ValueError("FOLIO_OZONE_PLATFORM must be wayland or x11.")
-    if override:
-        return override
-    if os.environ.get("WAYLAND_DISPLAY"):
-        return "wayland"
-    return "x11" if os.environ.get("DISPLAY") else None
-
-
 class LocalReader(ThreadingHTTPServer):
     def __init__(self, browser=None, profile=None, study=None):
         self.study = study if study is not None else Study()
         self.browser = browser
         self.profile = profile
-        self.platform = ozone_platform() if browser else None
         self.secret = secrets.token_urlsafe(32)
         self.windows = {}
         self.native_windows = {}
@@ -74,8 +60,9 @@ class LocalReader(ThreadingHTTPServer):
 
     def open_window(self, initial):
         _, url = self.register_window(initial)
-        # Native Wayland passes touchpad pinch gestures through to Chromium.
-        platform = [f"--ozone-platform={self.platform}"] if self.platform else []
+        # Where X11 or XWayland is available, the dock can match our explicit
+        # window class to StartupWMClass in Folio's desktop entry.
+        platform = ["--ozone-platform=x11"] if os.environ.get("DISPLAY") else []
         return subprocess.Popen([
             self.browser, f"--user-data-dir={self.profile}", f"--app={url}",
             f"--class={APP_ID}", *platform, "--window-size=1360,900",
@@ -93,8 +80,6 @@ class LocalReader(ThreadingHTTPServer):
             self.ready.set()
             return True
         if method == "enableWindowControls":
-            if self.platform != "x11":
-                return False
             native = find_window(f"{WINDOW_TITLE} [{window[:8]}]", APP_ID)
             if native:
                 with self.lock:
@@ -210,16 +195,16 @@ def initial_selection(source):
 
 
 def main():
-    if sys.argv[1:] in (["-h"], ["--help"]):
-        print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
-        return 0
-    # Prefer the installed browser even on Wayland. A working GTK window
-    # does not guarantee its WebKit subprocess can start on this system.
-    executable = None if os.environ.get("FOLIO_ENGINE") == "webkit" else find_browser()
+    if os.environ.get("FOLIO_ENGINE") == "webkit":
+        os.execv(sys.executable, [sys.executable, "-B", str(UI.parent / "desktop.py"), *sys.argv[1:]])
+    executable = find_browser()
     if not executable:
         os.execv(sys.executable, [sys.executable, "-B", str(UI.parent / "desktop.py"), *sys.argv[1:]])
     if not shutil.which("zenity"):
         raise ValueError("Folio needs Zenity for the system file picker.")
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
+        return 0
     with tempfile.TemporaryDirectory(prefix="folio-chromium-") as profile, LocalReader(executable, profile) as app:
         service = threading.Thread(target=app.serve_forever, daemon=True)
         service.start()

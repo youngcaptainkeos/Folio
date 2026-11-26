@@ -29,7 +29,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-ut
 ./Folio --install
 ```
 
-Folio uses an installed Chrome, Brave, or Chromium by default on Linux. It runs natively on Wayland for touchpad pinch zoom. GTK and WebKitGTK are used when no supported browser is installed, or when launched with `FOLIO_ENGINE=webkit ./Folio`. To choose a specific browser, run `FOLIO_BROWSER=brave-browser ./Folio`. Install `libreoffice-impress` for PowerPoint conversion. On Linux systems with the Qt runtime available, try the desktop edition used on macOS and Windows with `python3 bootstrap.py`.
+Folio’s Linux launcher uses an installed Chrome, Brave, or Chromium. It falls back to GTK and WebKitGTK when a compatible browser is unavailable. To choose a browser, run `FOLIO_BROWSER=brave-browser ./Folio`. Install `libreoffice-impress` for PowerPoint conversion. On other Linux distributions with the Qt runtime available, try the same desktop edition used on macOS and Windows with `python3 bootstrap.py`.
 
 ### Updating
 
@@ -44,13 +44,13 @@ Extract or clone the new release and launch it using the instructions above. If 
 - Use **↑ / ↓** or **← / →** to move one page at a time across decks, regardless of page size. Advancing by scrolling or pressing **↓ / →** marks the rendered page you leave as read. A page also counts as read after eight focused seconds in one visit. The check button marks or unmarks it manually.
 - Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
 - The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
-- Use the bookmark icon to save a page with an optional title and description. Jump to it or delete it from **Bookmarks** in the sidebar. Use the toolbar button to edit it.
+- Use the bookmark icon in the page toolbar to give a page a title. Open **Bookmarks** in the sidebar to jump to a saved page. Use the same toolbar button to edit or remove its bookmark.
 - Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
 - Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
-- Minimize, maximize, and close are in the Folio header on macOS, Windows, and the native Linux GTK edition. The Chromium edition on X11 or XWayland also supports integrated controls when `wmctrl` and `xprop` are installed. With Chromium on Wayland, use the system window controls or press **F** inside Folio for a title-bar-free full-screen view.
-- Pinch in or out over a slide, press **+ / −**, or use the toolbar zoom buttons. **Alt+0** fits the page to the available width. **Settings → Hotkeys** lets you reassign shortcuts and restore defaults. By default, **Alt+↑ / ↓** navigates pages and **Alt+I** toggles the deck index.
-- The estimate updates once a second while progress details are open and once a minute while they are closed in the visible reader. It uses focused time on completed pages and the share of elapsed time spent reading. The per-page timer pauses when you switch away from Folio. Elapsed time continues while the collection is open in the reader. Folio saves both clocks when you reopen the collection. Use **Reset clock** in the expanded progress pill to clear its timers and restart the estimate while keeping your reading progress, notes, and bookmarks.
-- Choose **Paper + Ink** or a VS Code theme under **Settings → Appearance**. Switch between light and dark from Settings or the header while keeping your selected theme. VS Code themes use the built-in palettes where available and a Folio-designed counterpart where VS Code ships only one mode. The half-filled circle beside the zoom controls switches the slide content independently. [VS Code built-in theme source](https://github.com/microsoft/vscode/tree/main/extensions)
+- Minimize, maximize, and close are in the Folio header on macOS and Windows, and on Linux X11 or XWayland when `wmctrl` and `xprop` are installed. Drag an empty area of the header to move the window.
+- Use **− / +** in the toolbar to zoom out or in. Select **Fit** or the zoom percentage to fit the page to the available width again.
+- The estimate updates at most once per minute while the progress details are visible. It uses the average focused time on completed pages and adjusts for the share of the session spent reading. The per-page timer pauses when you switch away from Folio. The elapsed session clock keeps running.
+- The theme button switches the app between light and dark. The half-filled circle beside the zoom controls switches the slide content independently. Dark content applies a display filter that can change the appearance of diagrams and photos.
 
 ## Data and troubleshooting
 

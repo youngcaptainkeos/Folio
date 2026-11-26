@@ -2,46 +2,24 @@
 """GTK desktop shell and asynchronous bridge for the reader."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-import math
 import os
 from pathlib import Path
 import sys
-from urllib.parse import urlsplit
-
-from chromium import APP_ID, ASSETS, UI, WINDOW_TITLE
-from study import Study, SUPPORTED
 
 # Use WebKit's software drawing path, including on hybrid NVIDIA laptops.
 os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
 import gi
-from gi.repository import GLib
-
-# Wayland groups the window by the ID of Folio's .desktop launcher.
-GLib.set_prgname(APP_ID)
-
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, Gio, Gtk, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
+from study import Study, SUPPORTED
 
-READER_URI = "folio://reader/"
-
-
-def serve_asset(request, *_):
-    uri = urlsplit(request.get_uri())
-    asset = ASSETS.get(uri.path.removeprefix("/")) if uri.netloc == "reader" else None
-    if asset:
-        name, content_type = asset
-        try:
-            data = (UI / name).read_bytes()
-            request.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data), content_type)
-            return
-        except OSError:
-            pass
-    request.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "Folio asset unavailable",
-                                                Gio.IOErrorEnum.NOT_FOUND))
+HERE = Path(__file__).resolve().parent
+UI = (HERE / "ui/index.html").as_uri()
+APP_ID = "io.folioreader.Folio"
 
 
 class Reader(Gtk.Application):
@@ -71,7 +49,7 @@ class Reader(Gtk.Application):
 
 class ReaderWindow(Gtk.ApplicationWindow):
     def __init__(self, app, initial):
-        super().__init__(application=app, title=WINDOW_TITLE, decorated=False)
+        super().__init__(application=app, title="Folio — Study reader")
         self.app = app
         self.initial = initial
         self.closing = False
@@ -80,19 +58,12 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.startup_phase = ""
         self.set_default_size(1360, 900)
         self.set_size_request(740, 530)
-        self.set_icon_from_file(str(UI / "icon.svg"))
+        self.set_icon_from_file(str(HERE / "ui/icon.svg"))
         self.manager = WebKit2.UserContentManager()
         self.manager.register_script_message_handler("folio")
         self.manager.connect("script-message-received::folio", self.on_message)
         context = WebKit2.WebContext.new_ephemeral()
-        context.get_security_manager().register_uri_scheme_as_secure("folio")
-        context.register_uri_scheme("folio", serve_asset)
         self.view = WebKit2.WebView(web_context=context, user_content_manager=self.manager)
-        self.pinch_scale = 1.0
-        self.window_press = None
-        self.view.add_events(Gdk.EventMask.TOUCHPAD_GESTURE_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
-        self.view.connect("event", self.on_touchpad_event)
-        self.view.connect("button-press-event", self.on_window_press)
         settings = self.view.get_settings()
         settings.set_enable_html5_local_storage(False)
         settings.set_enable_write_console_messages_to_stdout(bool(os.environ.get("FOLIO_DEBUG")))
@@ -118,14 +89,9 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.retry.set_halign(Gtk.Align.CENTER)
         self.retry.set_no_show_all(True)
         self.retry.connect("clicked", lambda _: self.load_reader())
-        close_startup = Gtk.Button(label="Close")
-        close_startup.connect("clicked", lambda _: self.close())
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.CENTER)
-        actions.add(close_startup)
-        actions.add(self.retry)
         self.startup.add(self.spinner)
         self.startup.add(self.status)
-        self.startup.add(actions)
+        self.startup.add(self.retry)
         overlay.add_overlay(self.startup)
         self.add(overlay)
         self.connect("notify::is-active", self.on_focus)
@@ -144,7 +110,7 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.spinner.start()
         self.startup.show()
         self.startup_timeout = GLib.timeout_add_seconds(12, self.on_startup_timeout)
-        self.view.load_uri(READER_URI)
+        self.view.load_uri(UI)
 
     def cancel_startup_timeout(self):
         if self.startup_timeout:
@@ -183,7 +149,7 @@ class ReaderWindow(Gtk.ApplicationWindow):
                         WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
             return False
         uri = decision.get_navigation_action().get_request().get_uri()
-        if uri == READER_URI and kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+        if uri == UI and kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             return False
         decision.ignore()
         return True
@@ -191,55 +157,6 @@ class ReaderWindow(Gtk.ApplicationWindow):
     def call_js(self, name, *args):
         code = f"window.folioBridge.{name}({','.join(json.dumps(arg) for arg in args)})"
         self.view.evaluate_javascript(code, -1, None, None, None, None)
-
-    def on_touchpad_event(self, view, event):
-        if event.type != Gdk.EventType.TOUCHPAD_PINCH:
-            return False
-        pinch = event.touchpad_pinch
-        if pinch.n_fingers != 2:
-            return False
-        if pinch.phase == Gdk.TouchpadGesturePhase.UPDATE:
-            scale = pinch.scale
-            if self.ready and math.isfinite(scale) and scale > 0:
-                self.call_js("pinchZoom", scale / self.pinch_scale, pinch.x, pinch.y)
-                self.pinch_scale = scale
-        else:
-            self.pinch_scale = 1.0
-        return True
-
-    def is_fullscreen(self):
-        window = self.get_window()
-        return window and bool(window.get_state() & Gdk.WindowState.FULLSCREEN)
-
-    def on_window_press(self, view, event):
-        self.window_press = None
-        if event.button != Gdk.BUTTON_PRIMARY or self.is_fullscreen() or self.is_maximized():
-            return False
-        self.window_press = (event.device, event.button, int(event.x_root), int(event.y_root), event.time)
-        width, height = view.get_allocated_width(), view.get_allocated_height()
-        column = "WEST" if event.x < 4 else "EAST" if event.x >= width - 4 else ""
-        row = "NORTH" if event.y < 4 else "SOUTH" if event.y >= height - 4 else ""
-        if row or column:
-            self.get_window().begin_resize_drag_for_device(
-                getattr(Gdk.WindowEdge, row + "_" + column if row and column else row or column),
-                *self.window_press)
-            self.window_press = None
-            return True
-        return False
-
-    def window_action(self, action):
-        if action == "minimize":
-            self.iconify()
-        elif action == "maximize" and not self.is_fullscreen():
-            if self.is_maximized():
-                self.unmaximize()
-            else:
-                self.maximize()
-        elif action == "move" and self.window_press:
-            self.get_window().begin_move_drag_for_device(*self.window_press)
-            self.window_press = None
-        elif action == "close":
-            self.close()
 
     def on_focus(self, *_):
         if self.ready:
@@ -312,11 +229,6 @@ class ReaderWindow(Gtk.ApplicationWindow):
         elif method == "startupError":
             self.show_startup_error(args[0])
             self.call_js("resolve", token, None)
-        elif method == "enableWindowControls":
-            self.call_js("resolve", token, True)
-        elif method == "windowAction":
-            self.call_js("resolve", token, True)
-            self.window_action(*args)
         elif method == "choose":
             self.call_js("resolve", token, self.choose(*args))
         elif method == "newWindow":
@@ -330,7 +242,7 @@ class ReaderWindow(Gtk.ApplicationWindow):
         elif method == "closeReady":
             self.finish_close()
         elif method in {"collection", "recent", "metadata", "page", "position", "progress", "bookmark",
-                        "reading_status", "reset_progress", "rename_collection", "write_clock", "reset_clock",
+                        "reading_status", "reset_progress", "rename_collection",
                         "note", "delete_note", "setting"}:
             worker = self.app.pool.submit(getattr(self.app.study, method), *args)
             worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))

@@ -87,54 +87,19 @@ class TestStudy(unittest.TestCase):
         self.assertIn("Folio", [word[0] for word in image["words"]])
         self.assertTrue(all(0 <= value <= 1 for word in image["words"] for value in word[1:5]))
 
-    def test_clock_reopens_merges_window_times_and_resets_only_timers(self):
+    def test_rollback_keeps_bookmarks_with_descriptions_editable(self):
         service = study.Study()
-        opened = service.collection(self.folder, "folder")
-        scope = opened["scope"]
-        doc = opened["docs"][0]["id"]
-        epoch = opened["clock"]["epoch"]
-        service.progress(doc, 1, 4500, True, scope, epoch)
+        doc = service.collection(self.pdf, "file")["docs"][0]["id"]
         service.bookmark(doc, 1, "Review")
-        service.write_clock(scope, 17000, 19000, epoch)
-        service.write_clock(scope, 1000, 9000, epoch)
-        service.write_clock(scope, 5000, 12000, epoch)
-        service.write_clock(scope, 5000, 12000, epoch)
-
-        reopened = study.Study()
-        snapshot = reopened.collection(self.folder, "folder")["clock"]
-        self.assertEqual(snapshot, {"elapsed": 13000, "focused": 4500, "epoch": epoch})
-        reset = reopened.reset_clock(scope)
-        self.assertEqual(reset, {"elapsed": 0, "focused": 0, "epoch": epoch + 1})
-        service.write_clock(scope, 19000, 20000, epoch)
-        service.progress(doc, 1, 1000, None, scope, epoch)
-        status = reopened.reading_status(scope, [(doc, 1)])
-        self.assertEqual(status["clock"], reset)
-        self.assertEqual(status[doc]["pages"][1], [0, True])
-        self.assertEqual(reopened.collection(self.folder, "folder")["docs"][0]["bookmarks"][1], "Review")
-        service.write_clock(scope, 22000, 24000, reset["epoch"])
-        service.progress(doc, 1, 1000, None, scope, reset["epoch"])
-        self.assertEqual(reopened.reading_status(scope, [(doc, 1)])["clock"],
-                         {"elapsed": 2000, "focused": 1000, "epoch": epoch + 1})
-
-    def test_bookmark_migration_optional_fields_and_removal(self):
-        study.STATE.mkdir()
-        doc = study.identifier(self.pdf.resolve())
         with sqlite3.connect(study.STATE / "study.sqlite") as db:
-            db.execute("CREATE TABLE bookmarks (doc TEXT, page INTEGER, title TEXT, PRIMARY KEY (doc, page))")
-            db.execute("INSERT INTO bookmarks VALUES (?, 1, 'Old bookmark')", (doc,))
-        service = study.Study()
-        entry = service.collection(self.pdf, "file")["docs"][0]
-        self.assertEqual(entry["bookmarks"], {1: "Old bookmark"})
-        self.assertEqual(entry["bookmarkDescriptions"], {})
-        service.bookmark(doc, 1, "", "Formula to revisit")
+            db.execute("ALTER TABLE bookmarks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            db.execute("UPDATE bookmarks SET description = 'A saved description'")
         reopened = study.Study()
-        entry = reopened.collection(self.pdf, "file")["docs"][0]
-        self.assertEqual(entry["bookmarks"], {1: "Page 1"})
-        self.assertEqual(entry["bookmarkDescriptions"], {1: "Formula to revisit"})
-        reopened.bookmark(doc, 1, None)
-        entry = service.collection(self.pdf, "file")["docs"][0]
-        self.assertEqual(entry["bookmarks"], {})
-        self.assertEqual(entry["bookmarkDescriptions"], {})
+        reopened.bookmark(doc, 1, "Review again")
+        self.assertEqual(reopened.collection(self.pdf, "file")["docs"][0]["bookmarks"], {1: "Review again"})
+        with sqlite3.connect(study.STATE / "study.sqlite") as db:
+            self.assertEqual(db.execute("SELECT description FROM bookmarks").fetchone(),
+                             ("A saved description",))
 
     @unittest.skipUnless(all(shutil.which(tool) for tool in ("pdfinfo", "pdftotext", "pdftocairo")),
                          "Poppler unavailable")
