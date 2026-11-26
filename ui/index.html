@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data:; connect-src 'self'; base-uri 'none'; form-action 'none';">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio — Study reader</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-leading">
+    <div class="brand"><img src="icon.svg" alt=""><span>folio<span>.</span></span></div>
+    <button id="sidebarButton" class="icon" type="button" aria-label="Toggle deck index" title="Toggle deck index" aria-expanded="true" hidden></button>
+  </div>
+  <div class="collection-bar">
+    <nav id="collectionTabs" aria-label="Open folders and documents"></nav>
+    <button id="addCollectionTab" class="icon" type="button" aria-label="Open a new tab" title="Open a new tab" aria-haspopup="dialog"></button>
+  </div>
+  <div class="top-actions">
+    <button id="newWindow" class="icon" type="button" aria-label="Open deck in a new window" title="Open deck in a new window" hidden></button>
+    <button id="hideUiButton" class="icon" type="button" aria-label="Hide reader controls" title="Hide controls (H). Press Esc to restore." hidden></button>
+    <button id="fullscreenButton" class="icon" type="button" aria-label="Full screen" title="Full screen (F)" aria-pressed="false"></button>
+    <button id="settingsButton" class="icon" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog"></button>
+    <button id="theme" class="button small theme-toggle" type="button" aria-pressed="true">Dark mode</button>
+    <button id="homeButton" class="button small" type="button" hidden>Home</button>
+  </div>
+</header>
+
+<dialog id="newTabDialog" aria-labelledby="newTabTitle">
+  <h2 id="newTabTitle">Open in a new tab</h2>
+  <div class="dialog-actions new-tab-actions">
+    <button id="tabOpenFolder" class="button small" type="button">Open a folder</button>
+    <button id="tabOpenFile" class="button small" type="button">Open a document</button>
+  </div>
+</dialog>
+
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Settings</h2>
+  <fieldset class="settings-options">
+    <legend>How to count progress</legend>
+    <label class="settings-option">
+      <input id="cumulativeProgress" type="radio" name="progressMode" value="cumulative">
+      <span><strong>Cumulative</strong><small>Count every page through the furthest page you’ve reached, including earlier decks in this folder.</small></span>
+    </label>
+    <label class="settings-option">
+      <input id="readProgress" type="radio" name="progressMode" value="read">
+      <span><strong>Pages read only</strong><small>Count pages you advance from, mark read, or keep in focus for eight seconds.</small></span>
+    </label>
+  </fieldset>
+  <button id="settingsDone" class="button primary" type="button">Done</button>
+</dialog>
+
+<dialog id="bookmarkDialog" aria-labelledby="bookmarkTitle">
+  <h2 id="bookmarkTitle">Bookmark this page</h2>
+  <form id="bookmarkForm">
+    <label class="bookmark-field" for="bookmarkName">Title</label>
+    <input id="bookmarkName" type="text" maxlength="120" required>
+    <div class="dialog-actions">
+      <button id="bookmarkRemove" class="button small" type="button" hidden>Remove</button>
+      <button id="bookmarkCancel" class="button small" type="button">Cancel</button>
+      <button id="bookmarkSave" class="button primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="resumeDialog" aria-labelledby="resumeTitle">
+  <h2 id="resumeTitle">Open study folder</h2>
+  <p id="resumeMessage"></p>
+  <div class="dialog-actions">
+    <button id="resumeReset" class="button small" type="button">Reset progress</button>
+    <button id="resumeContinue" class="button primary" type="button" autofocus>Continue</button>
+  </div>
+</dialog>
+
+<main id="home" class="home">
+  <section class="hero">
+    <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="hero-content">
+      <h1>Find your<br><em>focus.</em></h1>
+      <p>Read, annotate, and track your progress across a whole folder of slides.</p>
+      <div class="hero-actions">
+        <button id="openFolder" class="button primary" type="button">Open study folder</button>
+        <button id="openFile" class="button secondary" type="button">Open a document</button>
+      </div>
+    </div>
+  </section>
+  <section id="recentSection" class="recent" hidden>
+    <h2>Pick up where you left off</h2>
+    <div id="recentList"></div>
+  </section>
+</main>
+
+<main id="reader" class="reader" hidden>
+  <div class="workspace">
+    <aside id="sidebar" class="sidebar" aria-label="Deck index">
+      <nav class="sidebar-nav" aria-label="Reader sidebar">
+        <button id="showDecks" type="button" aria-pressed="true" aria-controls="deckList">Decks</button>
+        <button id="showBookmarks" type="button" aria-pressed="false" aria-controls="bookmarkList">Bookmarks</button>
+        <span id="deckCount"></span>
+      </nav>
+      <div id="deckList" class="deck-list"></div>
+      <div id="bookmarkList" class="deck-list" hidden></div>
+      <button id="exportNotes" class="button export" type="button">Export notes</button>
+    </aside>
+    <section class="stage" aria-label="Continuous document">
+      <div class="toolbar">
+        <div class="tool-group">
+          <button class="icon" id="previous" type="button" title="Previous page (↑ or ←)" aria-label="Previous page"></button>
+          <div class="page-number"><input id="pageInput" aria-label="Page across the open folder or document" title="Jump to an overall page" type="text" inputmode="numeric" autocomplete="off"><span id="pageTotal"></span></div>
+          <button class="icon" id="next" type="button" title="Mark read and go to next page (↓ or →)" aria-label="Mark read and go to next page"></button>
+        </div>
+        <div class="tool-group tools-right">
+          <button class="icon optional" id="markRead" type="button" title="Mark page read or unread" aria-label="Mark page read" aria-pressed="false"></button>
+          <button class="icon" id="bookmarkPage" type="button" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false"></button>
+          <button class="icon" id="zoomOut" type="button" title="Zoom out" aria-label="Zoom out"></button>
+          <button class="icon" id="fit" type="button" title="Reset zoom to fit width" aria-label="Reset zoom to fit width">Fit</button>
+          <button class="icon" id="zoomIn" type="button" title="Zoom in" aria-label="Zoom in"></button>
+          <button class="icon" id="paper" type="button" title="Toggle dark slide content" aria-label="Toggle dark slide content" aria-pressed="false"></button>
+          <button class="icon" id="notesButton" type="button" title="Toggle margin notes" aria-label="Toggle margin notes" aria-expanded="false"></button>
+        </div>
+      </div>
+      <div id="scroll" class="scroll" tabindex="0" aria-label="Scrollable study pages"><div id="pages"></div></div>
+      <div class="bookmark" id="selectionToolbar" aria-label="Selected text actions" hidden>
+        <button id="highlight" type="button">Highlight</button>
+        <button id="annotate" type="button">Add note</button>
+        <button id="cancelSelection" class="icon" type="button" aria-label="Cancel selection">×</button>
+      </div>
+      <div id="progressDock" class="progress-dock">
+        <div id="progressDetails" class="progress-details" hidden>
+          <div><span>Focused on this page</span><strong id="pageClock">0s</strong></div>
+          <div><span>Focused this session</span><strong id="focusClock">0s</strong></div>
+          <div><span>Elapsed this session</span><strong id="elapsedClock">0s</strong></div>
+          <div><span>Estimated time to completion</span><strong id="estimate">Reading pace needed</strong></div>
+          <p id="estimateHint"></p>
+        </div>
+        <button id="progressPill" class="progress-pill" type="button" aria-expanded="false" aria-controls="progressDetails">
+          <div class="pill-line"><strong id="progressPercent">0%</strong><span id="motivation"></span><span id="remaining"></span></div>
+          <div id="totalRail" class="total-rail" aria-hidden="true"></div>
+        </button>
+      </div>
+    </section>
+    <aside id="notes" class="notes" aria-label="Margin notes" hidden>
+      <div class="side-heading"><div><h2>Margin notes</h2><span id="notesPage"></span></div><div class="note-head-actions">
+        <button id="moveNotes" class="icon" type="button" title="Move notes to other side" aria-label="Move notes to other side"></button>
+        <button id="closeNotes" class="icon" type="button" title="Close notes" aria-label="Close notes">×</button>
+      </div></div>
+      <button id="addPageNote" class="button small" type="button">+ Page note</button>
+      <div id="noteList" class="note-list"></div>
+    </aside>
+  </div>
+</main>
+<div id="toast" role="status" hidden></div>
+<div id="controlsHint" role="status" hidden>Press <kbd>Esc</kbd> to show controls</div>
+</body>
+</html>

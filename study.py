@@ -1,0 +1,303 @@
+"""Local document rendering, study collections, and per-user storage."""
+import base64
+from contextlib import closing
+from functools import lru_cache
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+SUPPORTED = {".pdf", ".ppt", ".pptx"}
+STATE = Path(os.environ.get("FOLIO_DATA_DIR") or
+             Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "folio-reader")
+CACHE = Path(os.environ.get("FOLIO_CACHE_DIR") or
+             Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "folio-reader")
+
+
+def command(args, timeout=40):
+    try:
+        return subprocess.run(args, capture_output=True, check=True, timeout=timeout,
+                              env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+    except FileNotFoundError as error:
+        raise ValueError(f"{args[0]} is required to open this file.") from error
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("This operation took too long. Try reopening the deck.") from error
+    except subprocess.CalledProcessError as error:
+        message = error.stderr.decode(errors="replace").strip().splitlines()
+        raise ValueError(message[-1] if message else "The document could not be opened.") from error
+
+
+def natural_key(name):
+    return [int(part) if index % 2 else part.casefold()
+            for index, part in enumerate(re.split(r"([0-9]+)", name))]
+
+
+def identifier(path):
+    return hashlib.sha256(os.fsencode(path)).hexdigest()
+
+
+@lru_cache(maxsize=12)
+def render_page(pdf, signature, number, resolution):
+    png = command(["pdftocairo", "-f", str(number), "-l", str(number), "-singlefile",
+                   "-cropbox", "-scale-to", str(resolution), "-png", pdf, "-"])
+    png_width, png_height = (int.from_bytes(png[offset:offset + 4], "big") for offset in (16, 20))
+    return {"image": "data:image/png;base64," + base64.b64encode(png).decode(),
+            "width": png_width, "height": png_height, "words": page_words(pdf, number)}
+
+
+def page_words(pdf, number):
+    try:
+        xml = command(["pdftotext", "-f", str(number), "-l", str(number), "-cropbox",
+                       "-bbox-layout", pdf, "-"]).decode("utf-8", errors="replace")
+        xml = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", xml)
+        page = ET.fromstring(xml).find(".//{*}page")
+        if page is None:
+            return []
+    except (ValueError, ET.ParseError):
+        return []
+    width, height = (float(page.get(axis)) for axis in ("width", "height"))
+    words = []
+    for line_index, line in enumerate(page.findall(".//{*}line")):
+        for word in line.findall("{*}word"):
+            if not word.text:
+                continue
+            x1, y1, x2, y2 = (float(word.get(axis)) for axis in ("xMin", "yMin", "xMax", "yMax"))
+            words.append([word.text, x1 / width, y1 / height,
+                          (x2 - x1) / width, (y2 - y1) / height, line_index])
+    return words
+
+
+class Study:
+    def __init__(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        self.database = STATE / "study.sqlite"
+        self.documents = {}
+        self.lock = threading.Lock()
+        self.conversion_locks = [threading.Lock() for _ in range(32)]
+        with closing(self.connect()) as db:
+            db.executescript("""
+                PRAGMA journal_mode = WAL;
+                CREATE TABLE IF NOT EXISTS recent (
+                    path TEXT PRIMARY KEY, kind TEXT, title TEXT, touched REAL
+                );
+                CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, position INTEGER);
+                CREATE TABLE IF NOT EXISTS pages (
+                    id TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
+                    PRIMARY KEY (id, page)
+                );
+                CREATE TABLE IF NOT EXISTS notes (
+                    doc TEXT, id TEXT PRIMARY KEY, page INTEGER, data TEXT
+                );
+                CREATE INDEX IF NOT EXISTS notes_doc ON notes(doc);
+                CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE IF NOT EXISTS resume (path TEXT PRIMARY KEY, doc TEXT);
+                CREATE TABLE IF NOT EXISTS reached (
+                    path TEXT, doc TEXT, page INTEGER, last_page INTEGER, PRIMARY KEY (path, doc)
+                );
+                CREATE TABLE IF NOT EXISTS bookmarks (
+                    doc TEXT, page INTEGER, title TEXT, PRIMARY KEY (doc, page)
+                );
+                CREATE TABLE IF NOT EXISTS study_scopes (path TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS scoped_pages (
+                    path TEXT, doc TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
+                    PRIMARY KEY (path, doc, page)
+                );
+                INSERT OR IGNORE INTO reached
+                    SELECT resume.path, resume.doc, documents.position, documents.position
+                    FROM resume JOIN documents ON resume.doc = documents.id;
+            """)
+
+    def connect(self):
+        return sqlite3.connect(self.database, timeout=10)
+
+    def settings(self):
+        with closing(self.connect()) as db:
+            return {key: json.loads(value) for key, value in db.execute("SELECT * FROM settings")}
+
+    def setting(self, key, value):
+        with closing(self.connect()) as db, db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, json.dumps(value)))
+
+    def recent(self):
+        with closing(self.connect()) as db:
+            return [{"path": path, "kind": kind, "title": title}
+                    for path, kind, title in db.execute(
+                        "SELECT path, kind, title FROM recent ORDER BY touched DESC LIMIT 10")]
+
+    def collection(self, source, kind, scope=None):
+        path = Path(source).expanduser().resolve(strict=True)
+        if kind == "folder":
+            if not path.is_dir():
+                raise ValueError("Choose a folder containing PDF or PowerPoint decks.")
+            files = sorted((item for item in path.iterdir()
+                            if not item.name.startswith((".", "~$")) and item.is_file()
+                            and item.suffix.lower() in SUPPORTED),
+                           key=lambda item: (natural_key(item.name), item.name))
+        else:
+            files = [path] if path.is_file() and path.suffix.lower() in SUPPORTED else []
+        if not files:
+            raise ValueError("No PDF or PowerPoint decks found.")
+        entries = []
+        for item in files:
+            target = item.resolve()
+            doc_id = identifier(target)
+            with self.lock:
+                self.documents[doc_id] = target
+            entries.append({"id": doc_id, "path": str(target), "title": item.stem, "type": item.suffix[1:].upper()})
+        title = path.name if kind == "folder" else path.stem
+        scope = scope or str(path)
+        with closing(self.connect()) as db, db:
+            previous = db.execute("SELECT 1 FROM recent WHERE path = ?", (str(path),)).fetchone()
+            db.execute("INSERT OR REPLACE INTO recent VALUES (?, ?, ?, ?)",
+                       (str(path), kind, title, time.time()))
+            if db.execute("INSERT OR IGNORE INTO study_scopes VALUES (?)", (scope,)).rowcount:
+                db.executemany("""INSERT OR IGNORE INTO scoped_pages
+                    SELECT ?, id, page, milliseconds, done FROM pages WHERE id = ?""",
+                               [(scope, entry["id"]) for entry in entries])
+            resume = db.execute("SELECT doc FROM resume WHERE path = ?", (str(path),)).fetchone()
+            reached = dict(db.execute("SELECT doc, page FROM reached WHERE path = ?", (scope,)))
+            for entry in entries:
+                entry["reached"] = reached.get(entry["id"], 0)
+                entry["bookmarks"] = dict(db.execute(
+                    "SELECT page, title FROM bookmarks WHERE doc = ?", (entry["id"],)))
+        return {"path": str(path), "scope": scope, "kind": kind, "title": title, "docs": entries,
+                "previouslyOpened": bool(previous),
+                "resume": resume[0] if resume else None}
+
+    def pdf(self, doc_id):
+        with self.lock:
+            path = self.documents[doc_id]
+        stat = path.stat()
+        signature = f"{stat.st_size}-{stat.st_mtime_ns}"
+        if path.suffix.lower() == ".pdf":
+            return path, signature
+        program = shutil.which("libreoffice") or shutil.which("soffice")
+        if not program:
+            raise ValueError("Install LibreOffice Impress to open PowerPoint decks.")
+        output = CACHE / f"{doc_id}-{signature}.pdf"
+        with self.conversion_locks[int(doc_id[:8], 16) % len(self.conversion_locks)]:
+            if not output.is_file():
+                with tempfile.TemporaryDirectory(dir=CACHE) as work:
+                    folder = Path(work)
+                    command([program, f"-env:UserInstallation={(folder / 'profile').as_uri()}",
+                             "--headless", "--convert-to", "pdf", "--outdir", work, str(path)],
+                            timeout=120)
+                    converted = folder / (path.stem + ".pdf")
+                    if not converted.is_file():
+                        raise ValueError("LibreOffice could not convert this presentation.")
+                    converted.replace(output)
+        return output, signature
+
+    def metadata(self, doc_id, scope=None):
+        pdf, _ = self.pdf(doc_id)
+        info = command(["pdfinfo", str(pdf)]).decode(errors="replace")
+        result = re.search(r"^Pages:\s+(\d+)", info, re.M)
+        if not result or int(result[1]) < 1:
+            raise ValueError("This document has no readable pages.")
+        total = int(result[1])
+        boxes = command(["pdfinfo", "-f", "1", "-l", str(total), "-box", str(pdf)]).decode(errors="replace")
+        default = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+)", info, re.M)
+        sizes = [[float(default[1]), float(default[2])] if default else [960, 540]
+                 for _ in range(total)]
+        for match in re.finditer(r"^Page\s+(\d+) CropBox:\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)", boxes, re.M):
+            page, left, bottom, right, top = match.groups()
+            sizes[int(page) - 1] = [max(1, float(right)-float(left)), max(1, float(top)-float(bottom))]
+        for match in re.finditer(r"^Page\s+(\d+) rot:\s+(90|270)\b", boxes, re.M):
+            sizes[int(match[1]) - 1].reverse()
+        with closing(self.connect()) as db:
+            if scope is None:
+                position = db.execute("SELECT position FROM documents WHERE id = ?", (doc_id,)).fetchone()
+            else:
+                position = db.execute("SELECT last_page FROM reached WHERE path = ? AND doc = ?",
+                                      (scope, doc_id)).fetchone()
+            pages = self.reading_pages(db, doc_id, scope, total)
+            notes = [json.loads(data) for (data,) in db.execute(
+                "SELECT data FROM notes WHERE doc = ? AND page <= ? ORDER BY rowid", (doc_id, total))]
+        return {"total": total, "sizes": sizes, "position": min(position[0], total) if position else 1,
+                "pages": pages, "notes": notes}
+
+    def page(self, doc_id, number, resolution=1700):
+        pdf, signature = self.pdf(doc_id)
+        return render_page(str(pdf), signature, int(number), max(1100, min(int(resolution), 3000)))
+
+    def position(self, path, doc, page, scope=None):
+        scope = scope or path
+        with closing(self.connect()) as db, db:
+            if path == scope:
+                db.execute("INSERT OR REPLACE INTO documents VALUES (?, ?)", (doc, page))
+                db.execute("INSERT OR REPLACE INTO resume VALUES (?, ?)", (path, doc))
+            db.execute("""INSERT INTO reached VALUES (?, ?, ?, ?)
+                ON CONFLICT(path, doc) DO UPDATE SET page = MAX(reached.page, excluded.page),
+                last_page = excluded.last_page""", (scope, doc, page, page))
+
+    def progress(self, doc, page, milliseconds=0, done=None, scope=None):
+        milliseconds = max(0, min(30000, int(milliseconds)))
+        with closing(self.connect()) as db, db:
+            if scope is not None:
+                db.execute("""INSERT INTO scoped_pages VALUES (?, ?, ?, ?, COALESCE(?, 0))
+                    ON CONFLICT(path, doc, page) DO UPDATE
+                    SET milliseconds = scoped_pages.milliseconds + excluded.milliseconds,
+                        done = COALESCE(?, scoped_pages.done)""",
+                           (scope, doc, page, milliseconds, done, done))
+                return list(db.execute(
+                    "SELECT milliseconds, done FROM scoped_pages WHERE path = ? AND doc = ? AND page = ?",
+                    (scope, doc, page)).fetchone())
+            db.execute("""INSERT INTO pages VALUES (?, ?, ?, COALESCE(?, 0))
+                ON CONFLICT(id, page) DO UPDATE SET milliseconds = pages.milliseconds + excluded.milliseconds,
+                done = COALESCE(?, pages.done)""",
+                       (doc, page, milliseconds, done, done))
+            return list(db.execute("SELECT milliseconds, done FROM pages WHERE id = ? AND page = ?",
+                                   (doc, page)).fetchone())
+
+    def reading_pages(self, db, doc, scope, total):
+        if scope is None:
+            rows = db.execute("SELECT page, milliseconds, done FROM pages WHERE id = ? AND page <= ?",
+                              (doc, total))
+        else:
+            rows = db.execute("""SELECT page, milliseconds, done FROM scoped_pages
+                WHERE path = ? AND doc = ? AND page <= ?""", (scope, doc, total))
+        return {page: [milliseconds, bool(done)] for page, milliseconds, done in rows}
+
+    def reading_status(self, scope, documents):
+        with closing(self.connect()) as db:
+            reached = {doc: (page, last) for doc, page, last in db.execute(
+                "SELECT doc, page, last_page FROM reached WHERE path = ?", (scope,))}
+            return {doc: {"reached": reached.get(doc, (0, 1))[0],
+                          "position": min(total, reached.get(doc, (0, 1))[1]),
+                          "pages": self.reading_pages(db, doc, scope, total)}
+                    for doc, total in documents}
+
+    def reset_progress(self, scope):
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM scoped_pages WHERE path = ?", (scope,))
+            db.execute("DELETE FROM reached WHERE path = ?", (scope,))
+            db.execute("DELETE FROM resume WHERE path = ?", (scope,))
+
+    def note(self, doc, value):
+        with closing(self.connect()) as db, db:
+            db.execute("""INSERT INTO notes VALUES (?, ?, ?, ?) ON CONFLICT(id)
+                DO UPDATE SET data = excluded.data WHERE notes.doc = excluded.doc""",
+                       (doc, value["id"], value["page"], json.dumps(value, ensure_ascii=False)))
+
+    def bookmark(self, doc, page, title):
+        with closing(self.connect()) as db, db:
+            if title is None:
+                db.execute("DELETE FROM bookmarks WHERE doc = ? AND page = ?", (doc, page))
+            else:
+                title = title.strip()
+                if not title or len(title) > 120:
+                    raise ValueError("Enter a bookmark title of up to 120 characters.")
+                db.execute("INSERT OR REPLACE INTO bookmarks VALUES (?, ?, ?)", (doc, page, title))
+
+    def delete_note(self, doc, note_id):
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM notes WHERE doc = ? AND id = ?", (doc, note_id))
