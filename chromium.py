@@ -24,7 +24,7 @@ ASSETS = {
     "style.css": ("style.css", "text/css; charset=utf-8"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
 }
-STUDY_METHODS = {"collection", "recent", "metadata", "page", "position", "bookmark", "reset_progress", "reading_status",
+STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "position", "bookmark", "reset_progress", "reading_status",
                  "progress", "note", "delete_note", "setting"}
 
 
@@ -39,8 +39,8 @@ def picker(*args):
 
 
 class LocalReader(ThreadingHTTPServer):
-    def __init__(self, browser, profile):
-        self.study = Study()
+    def __init__(self, browser=None, profile=None, study=None):
+        self.study = study if study is not None else Study()
         self.browser = browser
         self.profile = profile
         self.secret = secrets.token_urlsafe(32)
@@ -52,11 +52,14 @@ class LocalReader(ThreadingHTTPServer):
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host}"
 
-    def open_window(self, initial):
+    def register_window(self, initial):
         window = secrets.token_urlsafe(16)
         with self.lock:
             self.windows[window] = initial
-        url = f"{self.origin}/{self.secret}/{window}/"
+        return window, f"{self.origin}/{self.secret}/{window}/"
+
+    def open_window(self, initial):
+        _, url = self.register_window(initial)
         # Where X11 or XWayland is available, the dock can match our explicit
         # window class to StartupWMClass in Folio's desktop entry.
         platform = ["--ozone-platform=x11"] if os.environ.get("DISPLAY") else []
@@ -184,6 +187,13 @@ def find_browser():
     return None
 
 
+def initial_selection(source):
+    if source is None:
+        return None
+    path = Path(source).expanduser().resolve(strict=True)
+    return {"path": str(path), "kind": "folder" if path.is_dir() else "file"}
+
+
 def main():
     if os.environ.get("FOLIO_ENGINE") == "webkit":
         os.execv(sys.executable, [sys.executable, "-B", str(UI.parent / "desktop.py"), *sys.argv[1:]])
@@ -203,11 +213,7 @@ def main():
             for source in sys.argv[1:] or [None]:
                 if processes and not app.ready.wait(15):
                     raise ValueError("The first Folio window did not open.")
-                initial = None
-                if source is not None:
-                    path = Path(source).expanduser().resolve(strict=True)
-                    initial = {"path": str(path), "kind": "folder" if path.is_dir() else "file"}
-                processes.append(app.open_window(initial))
+                processes.append(app.open_window(initial_selection(source)))
             return next((status for status in (p.wait() for p in processes) if status), 0)
         finally:
             app.shutdown()

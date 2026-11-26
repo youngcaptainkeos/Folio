@@ -1,28 +1,71 @@
 # Folio
 
-Folio is a local Linux desktop reader for studying PDFs and PowerPoint slide decks in order.
+Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS, and Windows. Open a folder to read its decks in order, or open individual documents in separate tabs. Your reading progress, bookmarks, and notes are saved on your computer.
 
-## Launch on Zorin OS or Ubuntu
+## Install
 
-From this folder, run `./Folio`, or run `./Folio --install` to add Folio to your applications menu. You can also pass a folder or document directly, for example `./Folio "/path/to/Slides"`.
+Download and extract the Folio release ZIP, or clone this repository into a folder you can write to. Start from that folder. The first run on macOS and Windows downloads the desktop dependencies. After setup, reading works offline.
 
-Folio opens in a standalone window using an installed Chrome, Brave, or Chromium. The window uses its own temporary browser profile and connects to Folio on this computer. The file picker uses Zenity, PDF rendering uses Poppler, and PowerPoint conversion uses LibreOffice Impress. Folio can work offline. If a Chromium browser is unavailable, Folio falls back to GTK and WebKitGTK. Set `FOLIO_BROWSER=brave-browser` before launching to pick a specific Chromium browser.
+### Windows
+
+1. Install 64-bit Python 3.12 and select **Add Python to PATH** during setup. [Python downloads for Windows](https://www.python.org/downloads/windows/)
+2. Double-click **Folio.cmd**. Use the same launcher next time. From Command Prompt, you can also run `Folio.cmd "C:\path\to\Slides"`.
+3. For PowerPoint files, install LibreOffice. PDFs open without it. [LibreOffice download](https://www.libreoffice.org/download/download-libreoffice/)
+
+### macOS
+
+1. Install Python 3.12 for macOS. [Python downloads for macOS](https://www.python.org/downloads/macos/)
+2. Double-click **Folio.command** in Finder. You can also run `python3 bootstrap.py` from Terminal in the extracted Folio folder.
+3. For PowerPoint files, install LibreOffice in **Applications**. PDFs open without it. [LibreOffice download](https://www.libreoffice.org/download/download-libreoffice/)
+
+### Linux
+
+On Zorin OS or Ubuntu, install the bundled Debian package if you have the release ZIP. From the extracted folder, run `sudo apt install ./folio-reader_1.1.0_all.deb`, then open **Folio** from the applications menu.
+
+For a user-level install from source on Zorin or Ubuntu, install the system tools and register the launcher:
+
+```sh
+sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-utils zenity wmctrl x11-utils
+./Folio --install
+```
+
+Folio’s Linux launcher uses an installed Chrome, Brave, or Chromium. It falls back to GTK and WebKitGTK when a compatible browser is unavailable. To choose a browser, run `FOLIO_BROWSER=brave-browser ./Folio`. Install `libreoffice-impress` for PowerPoint conversion. On other Linux distributions with the Qt runtime available, try the same desktop edition used on macOS and Windows with `python3 bootstrap.py`.
+
+### Updating
+
+Extract or clone the new release and launch it using the instructions above. If you use the Linux user-level launcher, rerun `./Folio --install` from the new version before opening Folio from the menu.
 
 ## Study a folder
 
 - **Open study folder** loads the PDFs and PowerPoint decks in the selected folder. It sorts numeric components naturally, so 2.9 comes before 2.10. Scroll directly into the next deck or select it in the collapsible index. When you reopen a folder, choose **Continue** or **Reset progress**.
 - **Open a document** opens a standalone PDF or PowerPoint, including an already-merged PDF. Use the top-right window icon to open the current deck and page in a separate window. Reading in a folder's pop-out updates the folder's progress.
-- Use **+** in the top bar to open another folder or document in its own tab. Switch tabs without losing your page or zoom, and use **×** to close a tab.
+- Use **+** in the top bar to open another folder or document. Switch tabs without losing your page or zoom. Use the pencil to save a display name such as **DBMS Unit 4**, or **×** to close the tab.
 - Click a word or drag over several words and choose **Highlight** or **Add note**. Click an existing highlight to reopen its note. The margin panel can move to either side. **Page note** can reference any page, including an image-only scan. Text selection requires a selectable PDF text layer.
 - Use **↑ / ↓** or **← / →** to move one page at a time across decks, regardless of page size. Advancing by scrolling or pressing **↓ / →** marks the rendered page you leave as read. A page also counts as read after eight focused seconds in one visit. The check button marks or unmarks it manually.
 - Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
 - The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
 - Use the bookmark icon in the page toolbar to give a page a title. Open **Bookmarks** in the sidebar to jump to a saved page. Use the same toolbar button to edit or remove its bookmark.
 - Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
-- Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. In slide-only view, the corner **×** returns to the reader controls.
-- On X11 and XWayland, Folio puts minimize, maximize, and close in its own header when `wmctrl` and `xprop` are available. Drag an empty area of the header to move the window.
+- Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
+- Minimize, maximize, and close are in the Folio header on macOS and Windows, and on Linux X11 or XWayland when `wmctrl` and `xprop` are installed. Drag an empty area of the header to move the window.
 - Use **− / +** in the toolbar to zoom out or in. Select **Fit** or the zoom percentage to fit the page to the available width again.
 - The estimate uses the average focused time on measured completed pages and adjusts for the share of the current session spent reading. The per-page timer pauses when you switch away from Folio. The elapsed session clock keeps running.
 - The theme button switches the app between light and dark. The half-filled circle beside the zoom controls switches the slide content independently. Dark content applies a display filter that can change the appearance of diagrams and photos.
 
-Folio autosaves notes, highlights, reading time, completion, and your last location on this computer. It saves them in `${XDG_DATA_HOME:-~/.local/share}/folio-reader/study.sqlite`. To take notes out of Folio, **Export notes** writes a Markdown file with the quoted text and page references. To back up all study state, close Folio and copy the SQLite file. Original PDFs and presentations stay intact.
+## Data and troubleshooting
+
+Folio autosaves notes, highlights, bookmarks, tab display names, reading time, progress, and the last page. The study database is named `study.sqlite`.
+
+| System | Data folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Folio` |
+| macOS | `~/Library/Application Support/Folio` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/folio-reader` |
+
+Use **Export notes** for a Markdown copy of your notes. To back up the entire database, close Folio and copy `study.sqlite` from the data folder.
+
+If a PowerPoint file fails to convert, check that LibreOffice Impress can open it. Folio detects standard LibreOffice installations. For a custom installation, set `FOLIO_LIBREOFFICE` to the full path of the `soffice` executable, or `soffice.com` on Windows. [LibreOffice command-line guide](https://help.libreoffice.org/latest/en-GB/text/shared/guide/start_parameters.html)
+
+## Development checks
+
+Run `python -m unittest discover -s tests -v` and `node --check ui/app.js` from the project root. The GitHub Actions workflow runs the shared checks on Linux, macOS, and Windows. To test a packaged change, also launch Folio on the target OS and open a PDF and a PowerPoint deck.

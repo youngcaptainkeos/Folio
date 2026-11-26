@@ -24,6 +24,7 @@ const icons = {
   fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   exitFullscreen: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  rename: '<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 15Z"/>',
   maximize: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
   collapse: '<path d="M4 4h16M7 15l5-5 5 5"/>',
   expand: '<path d="M4 4h16M7 10l5 5 5-5"/>'
@@ -32,6 +33,8 @@ const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const html = value => String(value).replace(/[&<>"']/g, char =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const nice = name => name.replace(/_+/g, " ").replace(/\s{2,}/g, " ").trim();
+const displayTitle = item => item.originalTitle && item.originalTitle !== item.title ? item.title : nice(item.title);
+const parentParts = path => path.split(/[/\\]/).slice(0, -1);
 const between = (number, low, high) => Math.max(low, Math.min(number, high));
 const colors = ["lime", "violet", "aqua", "amber"];
 
@@ -139,7 +142,7 @@ function showRecent() {
   $("recentList").innerHTML = recent.map((entry, index) =>
     '<button type="button" class="recent-item" data-recent="' + index + '">' +
     icon(entry.kind === "folder" ? "folder" : "file") +
-    '<span><strong>' + html(nice(entry.title)) + '</strong><small>' +
+    '<span><strong>' + html(displayTitle(entry)) + '</strong><small>' +
     (entry.kind === "folder" ? "Study folder" : "Document") + "</small></span>" + icon("right") + "</button>").join("");
 }
 
@@ -173,8 +176,7 @@ function showReader() {
   $("homeButton").hidden = false;
   $("homeButton").textContent = "Home";
   for (const id of ["sidebarButton", "newWindow", "hideUiButton", "collapseHeader"]) $(id).hidden = false;
-  $("sidebar").hidden = !settings.sidebar;
-  $("sidebarButton").setAttribute("aria-expanded", settings.sidebar);
+  updateDeckIndex();
   lastTick = performance.now();
   drawCollectionTabs();
   scheduleReadingSync();
@@ -185,12 +187,12 @@ function drawCollectionTabs() {
   const restoreFocus = nav.contains(document.activeElement);
   nav.innerHTML = collectionTabs.map((tab, index) => {
     const item = tab.collection;
-    const title = nice(item.title);
-    const peers = collectionTabs.filter(other => other !== tab && nice(other.collection.title) === title);
-    const parent = item.path.split("/").slice(0, -1);
+    const title = displayTitle(item);
+    const peers = collectionTabs.filter(other => other !== tab && displayTitle(other.collection) === title);
+    const parent = parentParts(item.path);
     let depth = 1;
     while (depth < parent.length && peers.some(other =>
-      other.collection.path.split("/").slice(-depth - 1, -1).join("/") === parent.slice(-depth).join("/"))) depth++;
+      parentParts(other.collection.path).slice(-depth).join("/") === parent.slice(-depth).join("/"))) depth++;
     const context = parent.slice(-depth).join("/");
     const label = title + (peers.length && context ? " · " + nice(context) : "");
     const selected = activeTab === tab && !$("reader").hidden;
@@ -198,12 +200,45 @@ function drawCollectionTabs() {
       '<button class="collection-switch" type="button" data-switch-tab="' + index +
       '" aria-pressed="' + selected + '" aria-controls="reader" title="' + html(item.path) + '">' +
       icon(item.kind === "folder" ? "folder" : "file") + '<span>' + html(label) + '</span></button>' +
+      '<button class="collection-rename" type="button" data-rename-tab="' + index +
+      '" aria-label="' + html("Rename " + label) + '" title="Rename tab">' + icon("rename") + '</button>' +
       '<button class="collection-close" type="button" data-close-tab="' + index +
       '" aria-label="' + html("Close " + label) + '" title="Close tab">' + icon("close") + '</button></div>';
   }).join("");
   const selected = nav.querySelector('[aria-pressed="true"]');
   selected?.scrollIntoView({block:"nearest", inline:"nearest"});
   if (restoreFocus) (selected || nav.querySelector("button") || $("addCollectionTab")).focus({preventScroll:true});
+}
+
+let renameTarget;
+function openTabRename(tab) {
+  renameTarget = tab.collection;
+  const input = $("renameTabName");
+  input.value = displayTitle(renameTarget);
+  $("renameTabDialog").showModal();
+  input.select();
+}
+
+async function renameTab(name) {
+  const item = renameTarget;
+  const button = $("renameTabSave");
+  button.disabled = $("renameTabReset").disabled = true;
+  try {
+    const title = await call("rename_collection", item.path, name);
+    for (const tab of collectionTabs) {
+      if (tab.collection.path === item.path) tab.collection.title = title;
+    }
+    for (const entry of recent) {
+      if (entry.path === item.path) entry.title = title;
+    }
+    $("renameTabDialog").close();
+    drawCollectionTabs();
+    showRecent();
+  } catch (error) {
+    tell(error.message);
+  } finally {
+    button.disabled = $("renameTabReset").disabled = false;
+  }
 }
 
 function rememberTab() {
@@ -308,7 +343,7 @@ function closeCollectionTab(index) {
 
 function confirmFolderResume(title) {
   const dialog = $("resumeDialog");
-  $("resumeMessage").textContent = "Continue your progress in “" + nice(title) + "” or reset this folder’s reading progress?";
+  $("resumeMessage").textContent = "Continue your progress in “" + title + "” or reset this folder’s reading progress?";
   dialog.returnValue = "continue";
   return new Promise(resolve => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue), {once:true});
@@ -972,6 +1007,7 @@ function setHeaderCollapsed(collapsed) {
   anchorLayout(() => {
     document.body.classList.toggle("collapsed-header", collapsed);
     $("expandHeader").hidden = !collapsed;
+    $("compactSidebarButton").hidden = !collapsed;
   });
   if (!$("reader").hidden) $(collapsed ? "expandHeader" : "collapseHeader").focus({preventScroll:true});
 }
@@ -1290,7 +1326,7 @@ Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"r
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   settingsButton:"settings", bookmarkPage:"bookmark", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
-  collapseHeader:"collapse", expandHeader:"expand", windowMinimize:"minus",
+  collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
   windowMaximize:"maximize", windowClose:"close"}).forEach(([id,name]) => buttonIcon(id,name));
 
 async function setupWindowControls() {
@@ -1347,9 +1383,20 @@ $("collectionTabs").onclick = event => {
     closeCollectionTab(Number(close.dataset.closeTab));
     return;
   }
+  const rename = event.target.closest("[data-rename-tab]");
+  if (rename) {
+    openTabRename(collectionTabs[Number(rename.dataset.renameTab)]);
+    return;
+  }
   const select = event.target.closest("[data-switch-tab]");
   if (select) void switchCollectionTab(collectionTabs[Number(select.dataset.switchTab)]);
 };
+$("renameTabForm").onsubmit = event => {
+  event.preventDefault();
+  void renameTab($("renameTabName").value.trim());
+};
+$("renameTabReset").onclick = () => { void renameTab(""); };
+$("renameTabCancel").onclick = () => $("renameTabDialog").close();
 $("homeButton").onclick = () => {
   if ($("reader").hidden && collection) showReader();
   else showHome();
@@ -1387,11 +1434,16 @@ $("paper").onclick = () => {
   preference("paper", next === (settings.theme === "dark") ? null : next);
   appearance();
 };
-$("sidebarButton").onclick = () => {
-  preference("sidebar", $("sidebar").hidden);
+function updateDeckIndex() {
   $("sidebar").hidden = !settings.sidebar;
   $("sidebarButton").setAttribute("aria-expanded", settings.sidebar);
-};
+  $("compactSidebarButton").setAttribute("aria-expanded", settings.sidebar);
+}
+function toggleDeckIndex() {
+  preference("sidebar", $("sidebar").hidden);
+  updateDeckIndex();
+}
+$("sidebarButton").onclick = $("compactSidebarButton").onclick = toggleDeckIndex;
 $("showDecks").onclick = () => showSidebarView("decks");
 $("showBookmarks").onclick = () => showSidebarView("bookmarks");
 for (const id of ["deckList", "bookmarkList"]) {
@@ -1450,12 +1502,13 @@ $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
 
 document.addEventListener("keydown", event => {
   if (document.querySelector?.("dialog[open]")) return;
-  if (event.target.matches?.("input,textarea") || event.altKey || event.metaKey) return;
-  if (event.ctrlKey && ["o","O"].includes(event.key)) {
+  if (event.target.matches?.("input,textarea") || event.altKey) return;
+  const shortcut = event.ctrlKey || event.metaKey;
+  if (shortcut && ["o","O"].includes(event.key)) {
     event.preventDefault();
     void pick(event.shiftKey ? "folder" : "file");
   }
-  if (event.ctrlKey) return;
+  if (shortcut) return;
   if (event.key.toLowerCase() === "f") {
     event.preventDefault();
     void toggleFullscreen();

@@ -42,6 +42,19 @@
   </div>
 </dialog>
 
+<dialog id="renameTabDialog" aria-labelledby="renameTabTitle">
+  <h2 id="renameTabTitle">Rename tab</h2>
+  <form id="renameTabForm">
+    <label class="bookmark-field" for="renameTabName">Display name</label>
+    <input id="renameTabName" type="text" maxlength="120" autocomplete="off">
+    <div class="dialog-actions">
+      <button id="renameTabReset" class="button small" type="button">Use original name</button>
+      <button id="renameTabCancel" class="button small" type="button">Cancel</button>
+      <button id="renameTabSave" class="button primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">Settings</h2>
   <fieldset class="settings-options">
@@ -113,6 +126,7 @@
     <section class="stage" aria-label="Continuous document">
       <div class="toolbar">
         <div class="tool-group">
+          <button id="compactSidebarButton" class="icon" type="button" aria-label="Toggle deck index" title="Toggle deck index" aria-expanded="true" hidden></button>
           <button class="icon" id="previous" type="button" title="Previous page (↑ or ←)" aria-label="Previous page"></button>
           <div class="page-number"><input id="pageInput" aria-label="Page across the open folder or document" title="Jump to an overall page" type="text" inputmode="numeric" autocomplete="off"><span id="pageTotal"></span></div>
           <button class="icon" id="next" type="button" title="Mark read and go to next page (↓ or →)" aria-label="Mark read and go to next page"></button>

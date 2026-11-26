@@ -45,8 +45,8 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .collection-switch { display:flex; align-items:center; gap:6px; padding:6px 7px; height:33px; min-width:0; font-size:12px; }
 .collection-switch span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .collection-switch svg { width:15px; height:15px; color:var(--aux); }
-.collection-close { flex:none; width:25px; height:27px; color:var(--muted); }
-.collection-close svg { width:13px; height:13px; }
+.collection-close,.collection-rename { flex:none; width:25px; height:27px; color:var(--muted); }
+.collection-close svg,.collection-rename svg { width:13px; height:13px; }
 #addCollectionTab { flex:none; }
 .new-tab-actions { justify-content:flex-start; flex-wrap:wrap; }
 .top-actions { flex:none; display:flex; gap:clamp(3px,.6vw,9px); align-items:center; }
@@ -210,7 +210,7 @@ dialog p { color:var(--muted); line-height:1.55; }
 .dialog-actions { display:flex; justify-content:flex-end; gap:7px; margin-top:16px; }
 dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 .bookmark-field { display:block; font-size:12px; margin:0 0 5px; color:var(--muted); }
-#bookmarkName { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--raised); }
+#bookmarkName,#renameTabName { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--raised); }
 .hide-controls .top,.hide-controls .sidebar,.hide-controls .notes,.hide-controls .toolbar,
 .hide-controls .bookmark,.hide-controls .progress-dock,.hide-controls .deck-divider,
 .hide-controls .sheet-caption,.hide-controls .words,.hide-controls .mark,

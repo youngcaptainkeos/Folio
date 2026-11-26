@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -15,11 +14,10 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
+from folio_paths import find_libreoffice, study_directories
+
 SUPPORTED = {".pdf", ".ppt", ".pptx"}
-STATE = Path(os.environ.get("FOLIO_DATA_DIR") or
-             Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "folio-reader")
-CACHE = Path(os.environ.get("FOLIO_CACHE_DIR") or
-             Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "folio-reader")
+STATE, CACHE = study_directories()
 
 
 def command(args, timeout=40):
@@ -75,8 +73,31 @@ def page_words(pdf, number):
     return words
 
 
+def poppler_page_sizes(pdf):
+    info = command(["pdfinfo", str(pdf)]).decode(errors="replace")
+    result = re.search(r"^Pages:\s+(\d+)", info, re.M)
+    if not result or int(result[1]) < 1:
+        return []
+    total = int(result[1])
+    boxes = command(["pdfinfo", "-f", "1", "-l", str(total), "-box", str(pdf)]).decode(errors="replace")
+    default = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+)", info, re.M)
+    sizes = [[float(default[1]), float(default[2])] if default else [960, 540]
+             for _ in range(total)]
+    for match in re.finditer(r"^Page\s+(\d+) CropBox:\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)", boxes, re.M):
+        page, left, bottom, right, top = match.groups()
+        sizes[int(page) - 1] = [max(1, float(right)-float(left)), max(1, float(top)-float(bottom))]
+    for match in re.finditer(r"^Page\s+(\d+) rot:\s+(90|270)\b", boxes, re.M):
+        sizes[int(match[1]) - 1].reverse()
+    return sizes
+
+
 class Study:
-    def __init__(self):
+    def __init__(self, portable=False):
+        if portable:
+            from portable_pdf import page_sizes, render_page as portable_render
+            self.page_sizes, self.render = page_sizes, portable_render
+        else:
+            self.page_sizes, self.render = poppler_page_sizes, render_page
         STATE.mkdir(parents=True, exist_ok=True)
         CACHE.mkdir(parents=True, exist_ok=True)
         self.database = STATE / "study.sqlite"
@@ -89,6 +110,7 @@ class Study:
                 CREATE TABLE IF NOT EXISTS recent (
                     path TEXT PRIMARY KEY, kind TEXT, title TEXT, touched REAL
                 );
+                CREATE TABLE IF NOT EXISTS collection_titles (path TEXT PRIMARY KEY, title TEXT);
                 CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, position INTEGER);
                 CREATE TABLE IF NOT EXISTS pages (
                     id TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
@@ -129,9 +151,25 @@ class Study:
 
     def recent(self):
         with closing(self.connect()) as db:
-            return [{"path": path, "kind": kind, "title": title}
-                    for path, kind, title in db.execute(
-                        "SELECT path, kind, title FROM recent ORDER BY touched DESC LIMIT 10")]
+            return [{"path": path, "kind": kind, "title": title, "originalTitle": original}
+                    for path, kind, title, original in db.execute("""SELECT recent.path, kind,
+                        COALESCE(collection_titles.title, recent.title), recent.title FROM recent
+                        LEFT JOIN collection_titles ON recent.path = collection_titles.path
+                        ORDER BY touched DESC LIMIT 10""")]
+
+    def rename_collection(self, path, name):
+        name = name.strip()
+        if len(name) > 120:
+            raise ValueError("Use a name of up to 120 characters.")
+        with closing(self.connect()) as db, db:
+            original = db.execute("SELECT title FROM recent WHERE path = ?", (path,)).fetchone()
+            if not original:
+                raise ValueError("Open the folder or document before naming it.")
+            if name:
+                db.execute("INSERT OR REPLACE INTO collection_titles VALUES (?, ?)", (path, name))
+            else:
+                db.execute("DELETE FROM collection_titles WHERE path = ?", (path,))
+        return name or original[0]
 
     def collection(self, source, kind, scope=None):
         path = Path(source).expanduser().resolve(strict=True)
@@ -159,6 +197,7 @@ class Study:
             previous = db.execute("SELECT 1 FROM recent WHERE path = ?", (str(path),)).fetchone()
             db.execute("INSERT OR REPLACE INTO recent VALUES (?, ?, ?, ?)",
                        (str(path), kind, title, time.time()))
+            custom = db.execute("SELECT title FROM collection_titles WHERE path = ?", (str(path),)).fetchone()
             if db.execute("INSERT OR IGNORE INTO study_scopes VALUES (?)", (scope,)).rowcount:
                 db.executemany("""INSERT OR IGNORE INTO scoped_pages
                     SELECT ?, id, page, milliseconds, done FROM pages WHERE id = ?""",
@@ -169,7 +208,8 @@ class Study:
                 entry["reached"] = reached.get(entry["id"], 0)
                 entry["bookmarks"] = dict(db.execute(
                     "SELECT page, title FROM bookmarks WHERE doc = ?", (entry["id"],)))
-        return {"path": str(path), "scope": scope, "kind": kind, "title": title, "docs": entries,
+        return {"path": str(path), "scope": scope, "kind": kind, "title": custom[0] if custom else title,
+                "originalTitle": title, "docs": entries,
                 "previouslyOpened": bool(previous),
                 "resume": resume[0] if resume else None}
 
@@ -180,7 +220,7 @@ class Study:
         signature = f"{stat.st_size}-{stat.st_mtime_ns}"
         if path.suffix.lower() == ".pdf":
             return path, signature
-        program = shutil.which("libreoffice") or shutil.which("soffice")
+        program = find_libreoffice()
         if not program:
             raise ValueError("Install LibreOffice Impress to open PowerPoint decks.")
         output = CACHE / f"{doc_id}-{signature}.pdf"
@@ -199,20 +239,10 @@ class Study:
 
     def metadata(self, doc_id, scope=None):
         pdf, _ = self.pdf(doc_id)
-        info = command(["pdfinfo", str(pdf)]).decode(errors="replace")
-        result = re.search(r"^Pages:\s+(\d+)", info, re.M)
-        if not result or int(result[1]) < 1:
+        sizes = self.page_sizes(str(pdf))
+        total = len(sizes)
+        if not total:
             raise ValueError("This document has no readable pages.")
-        total = int(result[1])
-        boxes = command(["pdfinfo", "-f", "1", "-l", str(total), "-box", str(pdf)]).decode(errors="replace")
-        default = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+)", info, re.M)
-        sizes = [[float(default[1]), float(default[2])] if default else [960, 540]
-                 for _ in range(total)]
-        for match in re.finditer(r"^Page\s+(\d+) CropBox:\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)", boxes, re.M):
-            page, left, bottom, right, top = match.groups()
-            sizes[int(page) - 1] = [max(1, float(right)-float(left)), max(1, float(top)-float(bottom))]
-        for match in re.finditer(r"^Page\s+(\d+) rot:\s+(90|270)\b", boxes, re.M):
-            sizes[int(match[1]) - 1].reverse()
         with closing(self.connect()) as db:
             if scope is None:
                 position = db.execute("SELECT position FROM documents WHERE id = ?", (doc_id,)).fetchone()
@@ -227,7 +257,7 @@ class Study:
 
     def page(self, doc_id, number, resolution=1700):
         pdf, signature = self.pdf(doc_id)
-        return render_page(str(pdf), signature, int(number), max(1100, min(int(resolution), 3000)))
+        return self.render(str(pdf), signature, int(number), max(1100, min(int(resolution), 3000)))
 
     def position(self, path, doc, page, scope=None):
         scope = scope or path
