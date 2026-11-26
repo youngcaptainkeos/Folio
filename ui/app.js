@@ -82,6 +82,7 @@ const progressWrites = new Map();
 const readingUpdates = localWindow && typeof BroadcastChannel === "function"
   ? new BroadcastChannel("folio-reading") : null;
 const readingThreshold = 8000;
+const estimateRefreshMs = 60_000;
 let visitMillis = 0, suppressAutoRead = false;
 
 window.folioBridge = {
@@ -819,20 +820,23 @@ function completion() {
   const docs = collection?.docs || [];
   const counts = progressByDeck(docs);
   const done = counts.reduce((sum, count) => sum + count, 0);
-  let total = 0, sample = 0, timed = 0;
-  for (const doc of docs) {
-    total += doc.total || 0;
+  const total = docs.reduce((sum, doc) => sum + (doc.total || 0), 0);
+  return {total, done, counts, left: Math.max(0, total - done),
+          pending: docs.some(doc => !doc.total && !doc.error),
+          unavailable: docs.some(doc => doc.error)};
+}
+
+function readingPace() {
+  let sample = 0, timed = 0;
+  for (const doc of collection.docs) {
     for (const [ms, read] of Object.values(doc.pages || {})) {
-      if (!read) continue;
-      if (ms >= 1000) {
+      if (read && ms >= 1000) {
         sample++;
         timed += ms;
       }
     }
   }
-  return {total, done, counts, sample, timed, left: Math.max(0, total - done),
-          pending: docs.some(doc => !doc.total && !doc.error),
-          unavailable: docs.some(doc => doc.error)};
+  return {sample, timed};
 }
 
 function scheduleReadingSync() {
@@ -878,7 +882,7 @@ async function syncReading() {
 
 function updateProgress() {
   if (!collection) return;
-  const stats = completion();
+  const stats = collection.progressSnapshot = completion();
   const {total, done, counts, left, pending, unavailable} = stats;
   const percent = total ? (left === 0 && !pending && !unavailable ? 100 : Math.min(99, Math.floor(done / total * 100))) : 0;
   const deckNumber = current ? collection.docs.indexOf(current.doc) + 1 : 1;
@@ -896,7 +900,7 @@ function updateProgress() {
     return '<span class="segment' + (current?.doc === doc ? ' current' : '') +
       '" style="flex-grow:' + (doc.total || 3) + '"><i style="width:' + fill + '%"></i></span>';
   }).join("");
-  updateClocks(stats);
+  updateClocks();
 }
 
 function formatTime(ms) {
@@ -907,32 +911,50 @@ function formatTime(ms) {
     minutes ? minutes + "m " + (seconds % 60) + "s" : seconds + "s";
 }
 
-function updateClocks(stats = completion()) {
-  if (!collection) return;
+function setStudyText(id, value) {
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function updateClocks() {
+  if (!collection || document.hidden || $("reader").hidden || $("progressDetails").hidden || controlsHidden) return;
   const elapsed = sessionStart ? Date.now() - sessionStart : 0;
-  $("pageClock").textContent = formatTime(current?.doc.pages?.[current.number]?.[0] || 0) +
-    (focused && ready && !$("reader").hidden ? "" : " · paused");
-  $("focusClock").textContent = formatTime(sessionFocus);
-  $("elapsedClock").textContent = formatTime(elapsed);
-  const {left, sample, timed, pending, unavailable} = stats;
-  const ratio = elapsed ? Math.min(1, sessionFocus / elapsed) : 0;
-  let estimate = "Reading pace needed";
-  let hint = "Time counts while a rendered page is in focus. Spend time on two pages for an estimate.";
+  setStudyText("pageClock", formatTime(current?.doc.pages?.[current.number]?.[0] || 0) +
+    (focused && ready ? "" : " · paused"));
+  setStudyText("focusClock", formatTime(sessionFocus));
+  setStudyText("elapsedClock", formatTime(elapsed));
+  const {left, pending, unavailable} = collection.progressSnapshot || completion();
+  let estimate, hint;
   if (pending) {
     estimate = "Counting pages…";
+    hint = "Folio is loading the page counts.";
   } else if (unavailable) {
     estimate = "A deck is unavailable";
     hint = "Retry the unavailable deck to estimate the entire folder.";
   } else if (left === 0) {
     estimate = "Complete";
     hint = "You’ve reached the end of your study plan.";
-  } else if (sample >= 2 && ratio > 0 && sessionFocus >= 1000) {
+  } else {
+    ({estimate, hint} = getCompletionEstimate(left, elapsed));
+  }
+  setStudyText("estimate", estimate);
+  setStudyText("estimateHint", hint);
+}
+
+function getCompletionEstimate(left, elapsed) {
+  const now = performance.now();
+  const cached = collection.estimate;
+  if (cached && now - cached.updatedAt < estimateRefreshMs) return cached;
+  const {sample, timed} = readingPace();
+  const ratio = elapsed ? Math.min(1, sessionFocus / elapsed) : 0;
+  let estimate = "Reading pace needed";
+  let hint = "Time counts while a rendered page is in focus. Spend time on two pages for an estimate.";
+  if (sample >= 2 && ratio > 0 && sessionFocus >= 1000) {
     const active = timed / sample * left;
     estimate = "≈ " + formatTime(active / ratio);
     hint = "About " + formatTime(active) + " of focused reading at your pace. The estimate includes time away.";
   }
-  $("estimate").textContent = estimate;
-  $("estimateHint").textContent = hint;
+  return (collection.estimate = {estimate, hint, updatedAt:now});
 }
 
 function makeTimeKey(scope, doc, page) {

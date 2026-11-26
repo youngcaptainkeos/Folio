@@ -49,7 +49,7 @@ Extract or clone the new release and launch it using the instructions above. If 
 - Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
 - Minimize, maximize, and close are in the Folio header on macOS and Windows, and on Linux X11 or XWayland when `wmctrl` and `xprop` are installed. Drag an empty area of the header to move the window.
 - Use **− / +** in the toolbar to zoom out or in. Select **Fit** or the zoom percentage to fit the page to the available width again.
-- The estimate uses the average focused time on measured completed pages and adjusts for the share of the current session spent reading. The per-page timer pauses when you switch away from Folio. The elapsed session clock keeps running.
+- The estimate updates at most once per minute while the progress details are visible. It uses the average focused time on completed pages and adjusts for the share of the session spent reading. The per-page timer pauses when you switch away from Folio. The elapsed session clock keeps running.
 - The theme button switches the app between light and dark. The half-filled circle beside the zoom controls switches the slide content independently. Dark content applies a display filter that can change the appearance of diagrams and photos.
 
 ## Data and troubleshooting
