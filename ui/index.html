@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark" data-palette="vscode-2026">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data:; connect-src 'self'; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data: https://i.scdn.co/image/; connect-src 'self'; base-uri 'none'; form-action 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folio — Study reader</title>
 <link rel="stylesheet" href="style.css">
@@ -25,7 +25,25 @@
     <button id="hideUiButton" class="icon" type="button" aria-label="Hide reader controls" title="Hide controls (H). Press Esc to restore." hidden></button>
     <button id="fullscreenButton" class="icon" type="button" aria-label="Full screen" title="Full screen (F)" aria-pressed="false"></button>
     <button id="settingsButton" class="icon" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog"></button>
-    <button id="spotifyButton" class="icon" type="button" aria-label="Spotify" title="Spotify" aria-controls="spotifyPanel" aria-expanded="false"></button>
+    <div id="spotifyHeaderSlot" class="spotify-slot">
+      <div id="spotifyWidget" class="spotify-widget">
+        <button id="spotifyIdle" class="icon" type="button" aria-label="Spotify" title="Spotify" aria-controls="spotifyIdlePanel" aria-expanded="false"></button>
+        <div id="spotifyIdlePanel" class="spotify-idle-panel" aria-label="Spotify status" hidden>
+          <strong>No music playing</strong>
+          <span id="spotifyIdleMessage"></span>
+          <button id="spotifyResume" class="button small" type="button" hidden>Resume Spotify</button>
+        </div>
+        <section id="spotifyPlayer" class="spotify-player" aria-label="Spotify playback" hidden>
+          <span class="spotify-art"><span id="spotifyArtworkIcon" aria-hidden="true"></span><img id="spotifyArtwork" alt="" referrerpolicy="no-referrer" hidden></span>
+          <div class="spotify-track"><strong id="spotifyTrack">Spotify</strong><span id="spotifyArtist"></span></div>
+          <div class="spotify-actions">
+            <button id="spotifyPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
+            <button id="spotifyToggle" class="icon" type="button" aria-label="Pause" title="Pause" disabled></button>
+            <button id="spotifyNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
+          </div>
+        </section>
+      </div>
+    </div>
     <button id="theme" class="button small theme-toggle" type="button" aria-pressed="true">Dark mode</button>
     <button id="homeButton" class="button small" type="button" hidden>Home</button>
     <div id="windowControls" class="window-controls" role="group" aria-label="Window controls" hidden>
@@ -35,17 +53,6 @@
     </div>
   </div>
 </header>
-
-<section id="spotifyPanel" class="spotify-panel" aria-label="Spotify playback" hidden>
-  <div class="spotify-heading"><strong>Spotify</strong><button id="spotifyClose" class="icon" type="button" aria-label="Close Spotify controls" title="Close"></button></div>
-  <p id="spotifyTrack" role="status"></p>
-  <p id="spotifyArtist"></p>
-  <div class="spotify-actions">
-    <button id="spotifyPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
-    <button id="spotifyToggle" class="icon" type="button" aria-label="Play" title="Play" disabled></button>
-    <button id="spotifyNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
-  </div>
-</section>
 
 <dialog id="newTabDialog" aria-labelledby="newTabTitle">
   <h2 id="newTabTitle">Open in a new tab</h2>
@@ -179,7 +186,7 @@
         </div>
         <div class="tool-group tools-right">
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
-          <button id="compactSpotifyButton" class="icon" type="button" aria-label="Spotify" title="Spotify" aria-controls="spotifyPanel" aria-expanded="false" hidden></button>
+          <div id="spotifyToolbarSlot" class="spotify-slot" hidden></div>
           <button class="icon optional" id="markRead" type="button" title="Mark page read or unread" aria-label="Mark page read" aria-pressed="false"></button>
           <button class="icon" id="bookmarkPage" type="button" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false"></button>
           <button class="icon" id="findButton" type="button" title="Find in slides" aria-label="Find in slides" aria-expanded="false" aria-controls="findBar"></button>

@@ -1,9 +1,12 @@
 """Control the running Spotify desktop app through the local operating system."""
 import asyncio
+import base64
+from io import BytesIO
 import json
 import re
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 
 COMMANDS = {"status", "toggle", "previous", "next"}
@@ -12,9 +15,21 @@ MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 MPRIS_PATH = "/org/mpris/MediaPlayer2"
 
 
-def controls(title="", artist="", playing=False, toggle=True, previous=True, next_track=True):
+def controls(title="", artist="", playing=False, toggle=True, previous=True, next_track=True, artwork=None):
     return {"connected": True, "title": title or "", "artist": artist or "", "playing": playing,
-            "canToggle": toggle, "canPrevious": previous, "canNext": next_track}
+            "canToggle": toggle, "canPrevious": previous, "canNext": next_track, "artwork": artwork}
+
+
+def spotify_art_url(value):
+    try:
+        uri = urlsplit(value or "")
+    except ValueError:
+        return None
+    if uri.scheme != "https" or not re.fullmatch(r"/image/[a-zA-Z0-9]+", uri.path):
+        return None
+    if uri.netloc not in {"i.scdn.co", "open.spotify.com"}:
+        return None
+    return "https://i.scdn.co" + uri.path
 
 
 def linux_spotify(action):
@@ -49,7 +64,8 @@ def linux_spotify(action):
     enabled = props.get("CanControl", False)
     return controls(track.get("xesam:title"), ", ".join(track.get("xesam:artist", [])), playing,
                     enabled and props.get("CanPause" if playing else "CanPlay", False),
-                    enabled and props.get("CanGoPrevious", False), enabled and props.get("CanGoNext", False))
+                    enabled and props.get("CanGoPrevious", False), enabled and props.get("CanGoNext", False),
+                    spotify_art_url(track.get("mpris:artUrl")))
 
 
 MAC_SCRIPT = """
@@ -69,7 +85,9 @@ function run(argv) {
     } catch (error) {
         if (state === "playing") throw error;
     }
-    return JSON.stringify({connected:true, title, artist, playing:state === "playing",
+    let artwork = "";
+    try { artwork = spotify.currentTrack.artworkUrl(); } catch (_) {}
+    return JSON.stringify({connected:true, title, artist, artwork, playing:state === "playing",
                            canToggle:true, canPrevious:true, canNext:true});
 }
 """
@@ -84,12 +102,46 @@ def mac_spotify(action):
         if any(code in result.stderr for code in ("-600", "-10814")) or "can't find application" in result.stderr.lower():
             return {"connected": False}
         raise RuntimeError("Folio couldn’t reach the Spotify desktop app.")
-    return json.loads(result.stdout)
+    state = json.loads(result.stdout)
+    if state.get("connected"):
+        state["artwork"] = spotify_art_url(state.get("artwork"))
+    return state
 
 
 def is_spotify_session(app_id):
     name = re.split(r"[/\\]", app_id.casefold())[-1]
     return bool(re.fullmatch(r"spotify(?:\.exe)?|spotifyab\.spotifymusic_[a-z0-9]+(?:![a-z0-9]+)?", name))
+
+
+async def windows_artwork(thumbnail):
+    if not thumbnail:
+        return None
+    try:
+        from PIL import Image
+        from winrt.windows.storage.streams import DataReader
+
+        stream = await thumbnail.open_read_async()
+        try:
+            if not 0 < stream.size <= 2 * 1024 * 1024:
+                return None
+            reader = DataReader(stream)
+            try:
+                data = bytearray(await reader.load_async(stream.size))
+                reader.read_bytes(data)
+                with Image.open(BytesIO(data)) as image:
+                    if max(image.size) > 4096:
+                        return None
+                    image.thumbnail((64, 64))
+                    output = BytesIO()
+                    image.convert("RGB").save(output, format="JPEG", quality=82)
+                return "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+            finally:
+                reader.detach_stream()
+                reader.close()
+        finally:
+            stream.close()
+    except Exception:
+        return None
 
 
 async def windows_spotify(action):
@@ -119,8 +171,9 @@ async def windows_spotify(action):
     media = await session.try_get_media_properties_async()
     can_toggle = buttons.is_play_pause_toggle_enabled or (
         buttons.is_pause_enabled if playing else buttons.is_play_enabled)
+    artwork = await windows_artwork(getattr(media, "thumbnail", None))
     return controls(media.title if media else "", media.artist if media else "", playing,
-                    can_toggle, buttons.is_previous_enabled, buttons.is_next_enabled)
+                    can_toggle, buttons.is_previous_enabled, buttons.is_next_enabled, artwork)
 
 
 def spotify(action="status"):
