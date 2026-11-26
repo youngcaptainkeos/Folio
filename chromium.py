@@ -1,7 +1,6 @@
 """Run Folio in a standalone Chromium window backed by its local study database."""
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -210,17 +209,13 @@ def initial_selection(source):
     return {"path": str(path), "kind": "folder" if path.is_dir() else "file"}
 
 
-def use_webkit(engine, platform):
-    return engine == "webkit" or (
-        not engine and platform == "wayland" and find_spec("gi") is not None)
-
-
 def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
         return 0
-    engine = os.environ.get("FOLIO_ENGINE") or ("chromium" if os.environ.get("FOLIO_BROWSER") else None)
-    executable = None if use_webkit(engine, ozone_platform()) else find_browser()
+    # Prefer the installed browser even on Wayland. A working GTK window
+    # does not guarantee its WebKit subprocess can start on this system.
+    executable = None if os.environ.get("FOLIO_ENGINE") == "webkit" else find_browser()
     if not executable:
         os.execv(sys.executable, [sys.executable, "-B", str(UI.parent / "desktop.py"), *sys.argv[1:]])
     if not shutil.which("zenity"):
