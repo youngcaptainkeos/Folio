@@ -171,6 +171,9 @@ class DesktopWindows(QObject):
     def window_action(self, key, action):
         self.windows[key].action(action)
 
+    def copy_text(self, text):
+        QApplication.clipboard().setText(text)
+
 
 class QtReader(LocalReader):
     def __init__(self, desktop):
@@ -179,6 +182,11 @@ class QtReader(LocalReader):
 
     def dispatch(self, window, method, args):
         desktop = self.desktop
+        if method == "boot":
+            return {**super().dispatch(window, method, args), "nativeClipboard": True}
+        if method == "copy_text":
+            desktop.invoke(desktop.copy_text, *args)
+            return True
         if method == "booted":
             desktop.invoke(desktop.mark_started, window)
             return super().dispatch(window, method, args)

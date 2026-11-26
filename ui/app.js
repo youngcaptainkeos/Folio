@@ -64,6 +64,7 @@ const hotkeys = {
 let token = 0;
 const waiting = new Map();
 const localWindow = window.location?.hostname === "127.0.0.1" && window.location.protocol === "http:";
+let nativeClipboard = false;
 
 function call(method, ...args) {
   if (localWindow) {
@@ -161,7 +162,7 @@ function appearance() {
   root.dataset.theme = mode;
   root.dataset.palette = theme;
   for (const [token, color] of Object.entries(themes[theme][mode])) root.style.setProperty("--" + token, color);
-  $("themeSelect").value = theme;
+  renderThemePicker(theme, mode);
   $("themeModeSelect").value = mode;
   $("theme").innerHTML = icon(dark ? "moon" : "sun") + "<span>" + (dark ? "Dark mode" : "Light mode") + "</span>";
   $("theme").title = dark ? "Switch to light mode" : "Switch to dark mode";
@@ -169,6 +170,21 @@ function appearance() {
   const darkPaper = settings.paper ?? dark;
   $("pages").classList.toggle("dark-paper", darkPaper);
   $("paper").setAttribute("aria-pressed", darkPaper);
+}
+
+function themeSwatches(palette) {
+  return '<span class="theme-swatches" aria-hidden="true">' +
+    [palette.bg, palette.surface, palette.accent].map(color =>
+      '<i style="background-color:' + html(color) + '"></i>').join("") + '</span>';
+}
+
+function renderThemePicker(selected, mode) {
+  const currentTheme = themes[selected];
+  $("themeSummary").innerHTML = themeSwatches(currentTheme[mode]) +
+    '<span id="currentThemeName" class="theme-option-label">' + html(currentTheme.label) + '</span>';
+  $("themeOptions").innerHTML = Object.entries(themes).map(([id, theme]) =>
+    '<button type="button" data-theme-choice="' + html(id) + '" aria-pressed="' + (id === selected) + '">' +
+    themeSwatches(theme[mode]) + '<span class="theme-option-label">' + html(theme.label) + '</span></button>').join("");
 }
 
 let themeTransition, themeRequest = 0, requestedMode;
@@ -1569,6 +1585,7 @@ function wordSelection(word) {
 }
 
 document.addEventListener("pointerdown", event => {
+  if (event.button === 2 && event.target.closest?.("#pages .sheet")) return;
   if (selection && !$("selectionToolbar").contains(event.target)) clearSelection();
 }, true);
 
@@ -1596,11 +1613,59 @@ function updateWordDrag(event) {
 
 function showWordSelection(state, event) {
   selection = selectWords(state);
+  positionSelectionToolbar(event);
+}
+
+function positionSelectionToolbar(event) {
   const tools = $("selectionToolbar");
   const stage = tools.parentElement.getBoundingClientRect();
   tools.hidden = false;
   tools.style.left = between(event.clientX - stage.left - 30, 5, stage.width - tools.offsetWidth - 5) + "px";
   tools.style.top = between(event.clientY - stage.top - 45, 47, stage.height - tools.offsetHeight - 5) + "px";
+}
+
+$("pages").addEventListener("contextmenu", event => {
+  const word = event.target.closest(".word");
+  const sheet = event.target.closest(".sheet");
+  if (!word && (!selection || selection.sheet !== sheet)) return;
+  event.preventDefault();
+  if (selection?.sheet === sheet && (!word || word.classList.contains("chosen"))) {
+    positionSelectionToolbar(event);
+  } else {
+    clearSelection();
+    showWordSelection(wordSelection(word), event);
+  }
+  $("copySelection").focus({preventScroll:true});
+});
+
+async function copySelectedText() {
+  const text = selection?.quote;
+  if (!text) return;
+  let copied = false;
+  const copy = event => {
+    if (!event.clipboardData) return;
+    event.clipboardData.setData("text/plain", text);
+    event.preventDefault();
+    copied = true;
+  };
+  try {
+    if (nativeClipboard) {
+      await call("copy_text", text);
+    } else {
+      document.addEventListener("copy", copy, {once:true});
+      try {
+        document.execCommand?.("copy");
+      } catch {
+        // Some browser engines only support the async clipboard API.
+      } finally {
+        document.removeEventListener("copy", copy);
+      }
+      if (!copied) await navigator.clipboard.writeText(text);
+    }
+    tell("Text copied");
+  } catch {
+    tell("Couldn’t copy the selected text.");
+  }
 }
 
 document.addEventListener("pointermove", updateWordDrag);
@@ -1987,13 +2052,10 @@ $("exportNotes").insertAdjacentHTML("afterbegin",icon("export"));
 
 $("openFolder").onclick = () => pick("folder");
 $("openFile").onclick = () => pick("file");
-$("addCollectionTab").onclick = () => $("newTabDialog").showModal();
-for (const [id, kind] of [["tabOpenFolder", "folder"], ["tabOpenFile", "file"]]) {
-  $(id).onclick = () => {
-    $("newTabDialog").close();
-    void pick(kind);
-  };
-}
+$("addCollectionTab").onclick = () => {
+  if ($("home").hidden) showHome();
+  $("openFolder").focus({preventScroll:true});
+};
 $("collectionTabs").onclick = event => {
   const close = event.target.closest("[data-close-tab]");
   if (close) {
@@ -2029,6 +2091,7 @@ $("theme").onclick = () => {
   switchThemeMode((requestedMode ?? settings.theme) === "dark" ? "light" : "dark");
 };
 $("settingsButton").onclick = () => {
+  $("themePicker").open = false;
   $("pageLayout").value = settings.pageLayout;
   $("cumulativeProgress").checked = settings.progressMode === "cumulative";
   $("readProgress").checked = settings.progressMode === "read";
@@ -2042,11 +2105,13 @@ $("pageLayout").onchange = event => {
 function applyPageLayout() {
   anchorLayout(() => $("pages").classList.toggle("dual-pages", settings.pageLayout === "dual"));
 }
-$("themeSelect").innerHTML = Object.entries(themes).map(([id, theme]) =>
-  '<option value="' + html(id) + '">' + html(theme.label) + "</option>").join("");
-$("themeSelect").onchange = event => {
-  preference("colorTheme", event.target.value);
+$("themeOptions").onclick = event => {
+  const choice = event.target.closest("[data-theme-choice]");
+  if (!choice || !Object.hasOwn(themes, choice.dataset.themeChoice)) return;
+  preference("colorTheme", choice.dataset.themeChoice);
   appearance();
+  $("themePicker").open = false;
+  $("themeSummary").focus();
 };
 $("themeModeSelect").onchange = event => {
   switchThemeMode(event.target.value);
@@ -2200,6 +2265,7 @@ $("addPageNote").onclick = () => addNote(true, true);
 $("highlight").onclick = () => addNote(false);
 $("annotate").onclick = () => addNote(true);
 $("cancelSelection").onclick = clearSelection;
+$("copySelection").onclick = () => { void copySelectedText(); };
 $("exportNotes").onclick = exportNotes;
 $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
 $("resetClock").onclick = () => $("resetClockDialog").showModal();
@@ -2304,6 +2370,11 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (editing) return;
+  if (selection && (key === "Ctrl+c" || key === "Meta+c")) {
+    event.preventDefault();
+    void copySelectedText();
+    return;
+  }
   if (controlsHidden && event.key === "Escape") {
     event.preventDefault();
     setControlsHidden(false);
@@ -2349,6 +2420,7 @@ setInterval(flushTime, 2000);
 async function boot() {
   try {
     const data = await call("boot");
+    nativeClipboard = Boolean(data.nativeClipboard);
     settings = {...settings,...data.settings};
     if (!Object.hasOwn(themes, settings.colorTheme)) {
       preference("colorTheme", settings.theme === "light" ? "paper-ink" : "vscode-2026");

@@ -53,7 +53,6 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .collection-close,.collection-rename { flex:none; width:25px; height:27px; color:var(--muted); }
 .collection-close svg,.collection-rename svg { width:13px; height:13px; }
 #addCollectionTab { flex:none; }
-.new-tab-actions { justify-content:flex-start; flex-wrap:wrap; }
 .top-actions { flex:none; display:flex; gap:clamp(3px,.6vw,9px); align-items:center; }
 .window-controls { display:flex; align-items:center; gap:2px; border-left:1px solid var(--line); padding-left:7px; margin-left:2px; }
 .window-controls .icon { width:32px; }
@@ -266,6 +265,18 @@ dialog p { color:var(--muted); line-height:1.55; }
 .settings-card h3 { margin:0 0 6px; font-size:12px; font-weight:670; }
 .settings-card .settings-row { display:grid; grid-template-columns:minmax(65px,1fr) minmax(0,1.6fr); min-height:36px; }
 .settings-card .settings-row select { width:100%; height:31px; padding:4px 7px; }
+.theme-picker { min-width:0; }
+.theme-picker summary { display:flex; gap:6px; align-items:center; cursor:pointer; min-height:31px; padding:4px 7px; border:1px solid var(--line); border-radius:8px; background:var(--bg); list-style:none; }
+.theme-picker summary::-webkit-details-marker { display:none; }
+.theme-picker summary::after { content:""; width:5px; height:5px; border:solid var(--muted); border-width:0 1px 1px 0; transform:rotate(45deg); margin:-3px 2px 0 2px; flex:none; }
+.theme-picker[open] summary::after { transform:rotate(225deg); margin-top:3px; }
+.theme-option-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.theme-options { display:grid; gap:2px; max-height:215px; overflow:auto; margin-top:4px; padding:3px; background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+.theme-options button { display:flex; gap:6px; align-items:center; width:100%; min-height:27px; padding:3px 5px; border:1px solid transparent; border-radius:5px; background:transparent; text-align:left; font-size:12px; }
+.theme-options button:hover,.theme-options button[aria-pressed="true"] { background:var(--raised); border-color:var(--line); }
+.theme-options button:focus-visible { outline-offset:-2px; }
+.theme-swatches { display:inline-flex; gap:2px; flex:none; }
+.theme-swatches i { width:9px; height:9px; border:1px solid var(--muted); border-radius:3px; }
 .settings-card .settings-option { background:var(--bg); }
 .settings-card .settings-option:has(input:checked) { border-color:var(--focus); }
 #settingsDialog .settings-footer { justify-content:space-between; padding-top:11px; margin-top:12px; border-top:1px solid var(--line); }
@@ -304,6 +315,7 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 @media(max-width:800px) { .sidebar { flex-basis:174px; }.toolbar .icon { width:28px; }.tool-group { gap:0; } }
 @media(max-width:580px) { .settings-grid { grid-template-columns:minmax(0,1fr); } }
 @media(prefers-reduced-motion:no-preference) {
+  .theme-picker[open] .theme-options { animation:menu-in 160ms ease-out both; }
   .spotify-idle-panel:not([hidden]),.bookmark:not([hidden]),.find-bar:not([hidden]),dialog[open] {
     animation:menu-in 180ms cubic-bezier(.2,.7,.3,1) both;
   }

@@ -17,7 +17,7 @@
   </div>
   <div class="collection-bar">
     <nav id="collectionTabs" aria-label="Open folders and documents"></nav>
-    <button id="addCollectionTab" class="icon" type="button" aria-label="Open a new tab" title="Open a new tab" aria-haspopup="dialog"></button>
+    <button id="addCollectionTab" class="icon" type="button" aria-label="Open Home to add a tab" title="Open Home to add a tab"></button>
   </div>
   <div class="top-actions">
     <button id="collapseHeader" class="icon" type="button" aria-label="Collapse header" title="Collapse header" hidden></button>
@@ -65,14 +65,6 @@
   </div>
 </header>
 
-<dialog id="newTabDialog" aria-labelledby="newTabTitle">
-  <h2 id="newTabTitle">Open in a new tab</h2>
-  <div class="dialog-actions new-tab-actions">
-    <button id="tabOpenFolder" class="button small" type="button">Open a folder</button>
-    <button id="tabOpenFile" class="button small" type="button">Open a document</button>
-  </div>
-</dialog>
-
 <dialog id="renameTabDialog" aria-labelledby="renameTabTitle">
   <h2 id="renameTabTitle">Rename tab</h2>
   <form id="renameTabForm">
@@ -92,10 +84,13 @@
     <div class="settings-stack">
       <section class="settings-card" aria-labelledby="appearanceTitle">
         <h3 id="appearanceTitle">Appearance</h3>
-        <label class="settings-row" for="themeSelect">
-          <span>Theme</span>
-          <select id="themeSelect"></select>
-        </label>
+        <div class="settings-row">
+          <span id="themePickerLabel">Theme</span>
+          <details id="themePicker" class="theme-picker">
+            <summary id="themeSummary" aria-labelledby="themePickerLabel currentThemeName"></summary>
+            <div id="themeOptions" class="theme-options" role="group" aria-labelledby="themePickerLabel"></div>
+          </details>
+        </div>
         <label class="settings-row" for="themeModeSelect">
           <span>Mode</span>
           <select id="themeModeSelect"><option value="light">Light</option><option value="dark">Dark</option></select>
@@ -239,6 +234,7 @@
       <div class="bookmark" id="selectionToolbar" aria-label="Selected text actions" hidden>
         <button id="highlight" type="button">Highlight</button>
         <button id="annotate" type="button">Add note</button>
+        <button id="copySelection" type="button">Copy</button>
         <button id="cancelSelection" class="icon" type="button" aria-label="Cancel selection">×</button>
       </div>
       <div id="progressDock" class="progress-dock">

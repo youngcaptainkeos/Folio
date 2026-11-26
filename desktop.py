@@ -218,7 +218,7 @@ class ReaderWindow(Gtk.ApplicationWindow):
             try:
                 self.call_js("resolve", token, {"settings": self.app.study.settings(),
                              "recent": self.app.study.recent(), "initial": self.initial,
-                             "focused": self.is_active()})
+                             "focused": self.is_active(), "nativeClipboard": True})
             except (OSError, ValueError) as error:
                 self.call_js("reject", token, str(error))
         elif method == "booted":
@@ -242,6 +242,11 @@ class ReaderWindow(Gtk.ApplicationWindow):
                 self.call_js("reject", token, str(error))
         elif method == "closeReady":
             self.finish_close()
+        elif method == "copy_text":
+            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            clipboard.set_text(args[0], -1)
+            clipboard.store()
+            self.call_js("resolve", token, True)
         elif method == "spotify":
             worker = self.app.pool.submit(spotify, *args)
             worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
