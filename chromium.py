@@ -57,6 +57,15 @@ def ozone_platform(environment):
     return None
 
 
+def use_webkit(environment):
+    engine = environment.get("FOLIO_ENGINE")
+    if engine == "webkit":
+        return True
+    if engine == "chromium" or environment.get("FOLIO_BROWSER") or environment.get("FOLIO_OZONE_PLATFORM"):
+        return False
+    return ozone_platform(environment) == "wayland"
+
+
 class LocalReader(ThreadingHTTPServer):
     def __init__(self, browser=None, profile=None, study=None):
         self.study = study if study is not None else Study()
@@ -238,16 +247,14 @@ def dropped_uri(uri):
 
 
 def main():
-    if os.environ.get("FOLIO_ENGINE") == "webkit":
-        os.execv(sys.executable, [sys.executable, "-B", str(UI.parent / "desktop.py"), *sys.argv[1:]])
-    executable = find_browser()
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
+        return 0
+    executable = None if use_webkit(os.environ) else find_browser()
     if not executable:
         os.execv(sys.executable, [sys.executable, "-B", str(UI.parent / "desktop.py"), *sys.argv[1:]])
     if not shutil.which("zenity"):
         raise ValueError("Folio needs Zenity for the system file picker.")
-    if sys.argv[1:] in (["-h"], ["--help"]):
-        print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
-        return 0
     with tempfile.TemporaryDirectory(prefix="folio-chromium-") as profile, LocalReader(executable, profile) as app:
         service = threading.Thread(target=app.serve_forever, daemon=True)
         service.start()

@@ -2551,7 +2551,6 @@ for (const [id, action] of [["spotifyToggle", "toggle"], ["spotifyResume", "togg
 }
 
 async function setupWindowControls() {
-  if (!localWindow) return;
   try {
     $("windowControls").hidden = !await call("enableWindowControls");
   } catch {

@@ -2,6 +2,7 @@
 """GTK desktop shell and asynchronous bridge for the reader."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -58,6 +59,9 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.ready = False
         self.startup_timeout = 0
         self.startup_phase = ""
+        self.window_press = None
+        self.pinch_scale = 1.0
+        self.set_decorated(False)
         self.set_default_size(1360, 900)
         self.set_size_request(740, 530)
         self.set_icon_from_file(str(HERE / "ui/icon.svg"))
@@ -66,6 +70,9 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.manager.connect("script-message-received::folio", self.on_message)
         context = WebKit2.WebContext.new_ephemeral()
         self.view = WebKit2.WebView(web_context=context, user_content_manager=self.manager)
+        self.view.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                             Gdk.EventMask.TOUCHPAD_GESTURE_MASK)
+        self.view.connect("event", self.on_view_event)
         settings = self.view.get_settings()
         settings.set_enable_html5_local_storage(False)
         settings.set_enable_write_console_messages_to_stdout(bool(os.environ.get("FOLIO_DEBUG")))
@@ -101,6 +108,10 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.startup.add(self.spinner)
         self.startup.add(self.status)
         self.startup.add(self.retry)
+        self.startup_close = Gtk.Button(label="Close")
+        self.startup_close.set_halign(Gtk.Align.CENTER)
+        self.startup_close.connect("clicked", lambda _: self.close())
+        self.startup.add(self.startup_close)
         overlay.add_overlay(self.startup)
         self.add(overlay)
         self.connect("notify::is-active", self.on_focus)
@@ -166,6 +177,44 @@ class ReaderWindow(Gtk.ApplicationWindow):
     def call_js(self, name, *args):
         code = f"window.folioBridge.{name}({','.join(json.dumps(arg) for arg in args)})"
         self.view.evaluate_javascript(code, -1, None, None, None, None)
+
+    def on_view_event(self, _view, event):
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.button.button == 1:
+            valid, x, y = event.get_root_coords()
+            device = event.get_device()
+            self.window_press = (device, int(x), int(y), event.get_time()) if valid and device else None
+        elif event.type == Gdk.EventType.BUTTON_RELEASE and event.button.button == 1:
+            self.window_press = None
+        elif event.type == Gdk.EventType.TOUCHPAD_PINCH:
+            pinch = event.touchpad_pinch
+            if not self.ready or pinch.n_fingers != 2:
+                return False
+            if pinch.phase == Gdk.TouchpadGesturePhase.UPDATE:
+                if math.isfinite(pinch.scale) and pinch.scale > 0:
+                    self.call_js("pinchZoom", pinch.scale / self.pinch_scale, pinch.x, pinch.y)
+                    self.pinch_scale = pinch.scale
+            else:
+                self.pinch_scale = 1.0
+            return True
+        return False
+
+    def window_action(self, action):
+        if action == "minimize":
+            self.iconify()
+        elif action == "maximize":
+            if self.is_maximized():
+                self.unmaximize()
+            else:
+                self.maximize()
+        elif action == "close":
+            self.close()
+        elif action == "move":
+            press, self.window_press = self.window_press, None
+            if press is not None:
+                device, x, y, timestamp = press
+                self.get_window().begin_move_drag_for_device(device, 1, x, y, timestamp)
+        else:
+            raise ValueError("Unknown window action.")
 
     def on_drop_motion(self, _widget, context, _x, _y, timestamp):
         if not self.ready or URI_LIST not in context.list_targets():
@@ -284,6 +333,14 @@ class ReaderWindow(Gtk.ApplicationWindow):
             try:
                 self.call_js("resolve", token, self.export(*args))
             except OSError as error:
+                self.call_js("reject", token, str(error))
+        elif method == "enableWindowControls":
+            self.call_js("resolve", token, True)
+        elif method == "windowAction":
+            try:
+                self.window_action(*args)
+                self.call_js("resolve", token, True)
+            except ValueError as error:
                 self.call_js("reject", token, str(error))
         elif method == "closeReady":
             self.finish_close()
