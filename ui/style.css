@@ -244,6 +244,7 @@ h1,h2,p { margin:0; }
 .note-head-actions .icon { width:29px; min-height:29px; font-size:20px; }
 .note-list { padding:0 5px 8px; }
 .empty-notes { color:var(--muted); font-size:12px; line-height:1.55; padding:9px 1px; }
+.notes-action-label { margin:0 5px 4px; color:var(--muted); font-size:12px; font-weight:650; }
 .note-actions { display:flex; align-items:center; gap:4px; margin:0 5px 10px; padding-bottom:8px; border-bottom:1px solid var(--line); }
 #captureDiagram[aria-pressed="true"] { border-color:var(--aux); color:var(--aux); }
 .capturing-diagram .sheet-face, .capturing-diagram .sheet-face * { cursor:crosshair; touch-action:none; }
@@ -445,12 +446,15 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
 .note-compilation { flex:1; min-height:0; overflow:auto; padding:16px; }
 .compilation-deck + .compilation-deck { margin-top:24px; }
 .compilation-deck h3 { margin:0 0 10px; }
-.note-split { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.note-split { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px; border:1px solid var(--line); border-radius:10px; overflow:clip; }
 .note-source,.note-detail { min-width:0; padding:12px; }
 .note-source { background:var(--bg); }
-.note-source h4 { margin:0 0 8px; }
+.compilation-source-view { position:sticky; top:12px; }
+.compilation-source-view header { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:8px; }
+.compilation-source-view h4 { margin:0; }
+.compilation-source-view .button { min-height:28px; padding-inline:9px; font-size:12px; }
 .compilation-slide { min-height:96px; color:var(--muted); }
-.note-source img { display:block; width:100%; height:auto; border-radius:6px; }
+.note-source img { display:block; max-width:100%; max-height:calc(100vh - 155px); width:auto; height:auto; margin-inline:auto; border-radius:6px; }
 .note-detail { border-inline-start:1px solid var(--line); background:var(--surface); }
 .note-detail blockquote { margin-inline:0; padding-inline-start:10px; border-inline-start:2px solid var(--line); white-space:pre-wrap; overflow-wrap:anywhere; }
 .diagram-thumbnail { display:block; width:100%; margin:8px 0; padding:0; border:0; border-radius:5px; background:transparent; cursor:zoom-in; }

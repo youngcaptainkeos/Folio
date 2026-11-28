@@ -331,9 +331,10 @@
         <button id="moveNotes" class="icon" type="button" title="Move notes to other side" aria-label="Move notes to other side"></button>
         <button id="closeNotes" class="icon" type="button" title="Close notes" aria-label="Close notes">×</button>
       </div></div>
-      <div class="note-actions">
+      <div class="notes-action-label" id="notesActionLabel">All notes</div>
+      <div class="note-actions" role="group" aria-labelledby="notesActionLabel">
         <button id="allNotesFromMargin" class="button small" type="button" aria-haspopup="dialog" aria-label="Open all notes">Open</button>
-        <button id="openNotesTab" class="button small" type="button">Open in new tab</button>
+        <button id="openNotesTab" class="button small" type="button" aria-label="Open all notes in new tab">Open in new tab</button>
         <button id="addPageNote" class="icon" type="button" aria-label="Add page note" title="Add page note"></button>
         <button id="captureDiagram" class="icon" type="button" aria-label="Capture diagram" title="Capture diagram" aria-pressed="false"></button>
       </div>

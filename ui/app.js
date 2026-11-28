@@ -477,7 +477,7 @@ async function switchCollectionTab(tab) {
     $("homeButton").textContent = "Home";
     for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
     $("noteTabTitle").textContent = "Notes · " + displayTitle(tab.notesCollection);
-    void renderNoteCompilation(tab.notesCollection);
+    void renderNoteCompilation(tab);
     drawCollectionTabs();
     return;
   }
@@ -2147,7 +2147,7 @@ $("openNotesTab").onclick = () => {
   if (!collection) return;
   let tab = collectionTabs.find(item => item.notesCollection === collection);
   if (!tab) {
-    tab = {notesCollection:collection};
+    tab = {notesCollection:collection, sourceTab:activeTab};
     collectionTabs.push(tab);
   }
   void switchCollectionTab(tab);
@@ -2155,7 +2155,8 @@ $("openNotesTab").onclick = () => {
 
 let compilationRequest = 0;
 let compilationPages;
-async function renderNoteCompilation(sourceCollection) {
+async function renderNoteCompilation(tab) {
+  const sourceCollection = tab.notesCollection;
   const content = $("noteTabContent");
   const request = ++compilationRequest;
   compilationPages?.disconnect();
@@ -2180,8 +2181,10 @@ async function renderNoteCompilation(sourceCollection) {
           '<strong>' + noteKind(note) + '</strong>' +
           (noteDetailBody(note) || '<p>No text in this note.</p>') + '</article>').join("");
         return '<div class="note-split" data-compilation-page="' + index + '">' +
-          '<section class="note-source" aria-label="Source page"><h4>Page ' + html(number) +
-          '</h4><div class="compilation-slide"></div></section>' +
+          '<section class="note-source" aria-label="Source slide"><div class="compilation-source-view">' +
+          '<header><h4>Slide ' + html(number) + '</h4>' +
+          '<button class="button small" type="button" data-open-source>Open slide</button></header>' +
+          '<div class="compilation-slide"></div></div></section>' +
           '<section class="note-detail" aria-label="Notes for page ' + html(number) + '">' + cards + '</section></div>';
       }).join("");
       return '<section class="compilation-deck"><h3>' + html(nice(doc.title)) + '</h3>' + rows + '</section>';
@@ -2198,14 +2201,25 @@ async function renderNoteCompilation(sourceCollection) {
     }, {root:content, rootMargin:"250px"});
     content.querySelectorAll(".compilation-slide").forEach(slide => compilationPages.observe(slide));
     content.onclick = event => {
-      if (!event.target.closest("[data-expand-diagram]")) return;
       const row = event.target.closest("[data-compilation-page]");
-      const card = event.target.closest("[data-compilation-note]");
-      if (row && card) showDiagram(pages[Number(row.dataset.compilationPage)].entries[Number(card.dataset.compilationNote)].image);
+      if (!row || activeTab !== tab) return;
+      const page = pages[Number(row.dataset.compilationPage)];
+      if (event.target.closest("[data-open-source]")) {
+        void openCompilationSource(tab.sourceTab, page);
+      } else if (event.target.closest("[data-expand-diagram]")) {
+        const card = event.target.closest("[data-compilation-note]");
+        if (card) showDiagram(page.entries[Number(card.dataset.compilationNote)].image);
+      }
     };
   } catch (error) {
     if (request === compilationRequest) content.textContent = "Couldn’t load notes. " + error.message;
   }
+}
+
+async function openCompilationSource(sourceTab, {doc, number}) {
+  if (!collectionTabs.includes(sourceTab)) collectionTabs.push(sourceTab);
+  await switchCollectionTab(sourceTab);
+  if (activeTab === sourceTab && !$("reader").hidden) await openDeck(doc, number, true);
 }
 
 async function loadCompilationSlide(slot, doc, number) {
