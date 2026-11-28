@@ -28,7 +28,7 @@ ASSETS = {
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "find_text", "position", "bookmark", "reset_progress", "reading_status",
                  "write_clock", "reset_clock",
-                 "progress", "note", "delete_note", "setting"}
+                 "progress", "collection_notes", "note", "delete_note", "setting"}
 
 
 def picker(*args):

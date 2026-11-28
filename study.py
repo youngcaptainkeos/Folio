@@ -411,6 +411,14 @@ class Study:
             db.execute("DELETE FROM resume WHERE path = ?", (scope,))
             return self.clear_clock(db, scope)
 
+    def collection_notes(self, doc_ids):
+        with closing(self.connect()) as db:
+            return {
+                doc_id: [json.loads(data) for (data,) in db.execute(
+                    "SELECT data FROM notes WHERE doc = ? ORDER BY page, rowid", (doc_id,))]
+                for doc_id in doc_ids
+            }
+
     def note(self, doc, value):
         with closing(self.connect()) as db, db:
             db.execute("""INSERT INTO notes VALUES (?, ?, ?, ?) ON CONFLICT(id)

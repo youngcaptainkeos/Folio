@@ -2092,6 +2092,58 @@ $("pages").addEventListener("click", event => {
   }
 });
 
+let allNotesRequest = 0;
+
+async function openAllNotes() {
+  if (!collection) return;
+  const {docs, title} = collection;
+  const dialog = $("allNotesDialog");
+  const content = $("allNotesContent");
+  const request = ++allNotesRequest;
+  $("allNotesCollection").textContent = nice(title);
+  content.innerHTML = '<p role="status">Loading notes…</p>';
+  content.setAttribute("aria-busy", "true");
+  dialog.showModal();
+  content.scrollTop = 0;
+  try {
+    await writes;
+    const notes = await call("collection_notes", docs.map(doc => doc.id));
+    if (!dialog.open || request !== allNotesRequest) return;
+    const sections = docs.map((doc, deck) => {
+      const cards = (notes[doc.id] || []).map(note => {
+        const title = note.image ? "Diagram capture" : note.annotate || note.body ? "Note" : "Highlight";
+        const image = validDiagramImage(note.image)
+          ? '<img class="all-notes-image" loading="lazy" alt="Captured diagram from page ' +
+            html(note.page) + '" src="' + note.image + '">' : "";
+        return '<article class="note-card"><header><strong>' + title +
+          '</strong><button type="button" class="button small" data-note-deck="' + deck +
+          '" data-note-page="' + html(note.page) + '">Open page ' + html(note.page) + '</button></header>' +
+          (note.quote ? '<blockquote>' + html(note.quote) + '</blockquote>' : "") + image +
+          (note.body ? '<p class="all-notes-body">' + html(note.body) + '</p>' : "") + '</article>';
+      }).join("");
+      return cards ? '<section><h3>' + html(nice(doc.title)) + '</h3><div class="all-notes-grid">' +
+        cards + '</div></section>' : "";
+    }).join("");
+    content.innerHTML = sections || '<p role="status">No notes, highlights, or diagrams in this collection yet.</p>';
+  } catch (error) {
+    if (dialog.open && request === allNotesRequest) {
+      content.innerHTML = '<p role="alert">Couldn’t load notes. ' + html(error.message) + '</p>';
+    }
+  } finally {
+    if (request === allNotesRequest) content.setAttribute("aria-busy", "false");
+  }
+}
+
+$("allNotes").onclick = $("allNotesFromMargin").onclick = openAllNotes;
+$("allNotesContent").addEventListener("click", event => {
+  const button = event.target.closest("[data-note-deck]");
+  if (!button) return;
+  const doc = collection?.docs[Number(button.dataset.noteDeck)];
+  if (!doc) return;
+  $("allNotesDialog").close();
+  void openDeck(doc, Number(button.dataset.notePage), true);
+});
+
 async function exportNotes() {
   if (!collection) return;
   const blocks = ["# " + nice(collection.title)];

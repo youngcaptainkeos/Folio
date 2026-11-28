@@ -208,6 +208,14 @@
   </div>
 </dialog>
 
+<dialog id="allNotesDialog" aria-labelledby="allNotesTitle">
+  <header class="all-notes-header">
+    <div><h2 id="allNotesTitle">All notes</h2><p id="allNotesCollection"></p></div>
+    <form method="dialog"><button class="button small" autofocus>Back to reader</button></form>
+  </header>
+  <div id="allNotesContent" class="all-notes-content" aria-busy="false" tabindex="0" aria-label="Collection notes"></div>
+</dialog>
+
 <main id="home" class="home">
   <section class="hero">
     <div class="hero-content">
@@ -236,6 +244,7 @@
       <div id="deckList" class="deck-list"></div>
       <div id="bookmarkList" class="deck-list" hidden></div>
       <button id="resetSidebarProgress" class="button export" type="button">Reset progress</button>
+      <button id="allNotes" class="button export" type="button" aria-haspopup="dialog">All notes</button>
       <button id="exportNotes" class="button export" type="button">Export notes</button>
     </aside>
     <section class="stage" aria-label="Continuous document">
@@ -302,6 +311,7 @@
         <button id="closeNotes" class="icon" type="button" title="Close notes" aria-label="Close notes">×</button>
       </div></div>
       <div class="note-actions">
+        <button id="allNotesFromMargin" class="button small" type="button" aria-haspopup="dialog">All notes</button>
         <button id="addPageNote" class="button small" type="button">+ Page note</button>
         <button id="captureDiagram" class="button small" type="button" aria-pressed="false">Capture diagram</button>
       </div>
