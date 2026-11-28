@@ -29,7 +29,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-ut
 ./Folio --install
 ```
 
-On Wayland, the Linux launcher uses the native GTK window with WebKitGTK. On X11 it uses Chrome, Brave, or Chromium when available and falls back to GTK otherwise. For troubleshooting, use `FOLIO_ENGINE=chromium ./Folio` to open a Chromium window with its system title bar on Wayland, or `FOLIO_ENGINE=webkit ./Folio` to choose GTK explicitly. To select a browser, use `FOLIO_BROWSER=brave-browser ./Folio`. Install `libreoffice-impress` for PowerPoint conversion. On other Linux distributions with the Qt runtime available, try the same desktop edition used on macOS and Windows with `python3 bootstrap.py`.
+The Linux launcher uses Chrome, Brave, or Chromium when available. It matches the desktop session for file-manager drag and drop, and on Wayland Chromium uses the system title bar. GTK is the fallback when there is no compatible browser. Use `FOLIO_ENGINE=webkit ./Folio` to try GTK explicitly or `FOLIO_BROWSER=brave-browser ./Folio` to choose a browser. Install `libreoffice-impress` for PowerPoint conversion. On Linux systems with the Qt runtime available, `python3 bootstrap.py` starts the same edition used on macOS and Windows.
 
 ### Updating
 

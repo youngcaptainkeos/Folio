@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from chromium import LocalReader, ozone_platform, use_webkit
+from chromium import LocalReader, main, ozone_platform
 
 
 class TestLauncher(unittest.TestCase):
@@ -12,14 +12,31 @@ class TestLauncher(unittest.TestCase):
         self.assertEqual(ozone_platform({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}), "x11")
         self.assertEqual(ozone_platform({**environment, "FOLIO_OZONE_PLATFORM": "x11"}), "x11")
 
-    def test_wayland_prefers_native_shell_with_explicit_engine_overrides(self):
+    @patch("chromium.os.execv", side_effect=SystemExit(0))
+    @patch("chromium.find_browser", return_value=None)
+    def test_gtk_requires_an_explicit_override_or_a_missing_browser(self, find_browser, execv):
         wayland = {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
-        self.assertTrue(use_webkit(wayland))
-        self.assertFalse(use_webkit({**wayland, "FOLIO_ENGINE": "chromium"}))
-        self.assertFalse(use_webkit({**wayland, "FOLIO_BROWSER": "brave-browser"}))
-        self.assertFalse(use_webkit({**wayland, "FOLIO_OZONE_PLATFORM": "x11"}))
-        self.assertFalse(use_webkit({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}))
-        self.assertTrue(use_webkit({"FOLIO_ENGINE": "webkit", "FOLIO_BROWSER": "brave-browser"}))
+        with patch.dict(os.environ, wayland, clear=True), patch("chromium.sys.argv", ["Folio"]):
+            with self.assertRaises(SystemExit):
+                main()
+            find_browser.assert_called_once_with()
+            execv.assert_called_once()
+            self.assertTrue(execv.call_args.args[1][2].endswith("desktop.py"))
+            find_browser.reset_mock()
+            with patch.dict(os.environ, {"FOLIO_ENGINE": "webkit"}), self.assertRaises(SystemExit):
+                main()
+            find_browser.assert_not_called()
+
+    @patch("chromium.os.execv")
+    @patch("chromium.shutil.which", return_value=None)
+    @patch("chromium.find_browser", return_value="/usr/bin/chromium")
+    def test_wayland_uses_available_browser(self, find_browser, which, execv):
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}, clear=True), patch("chromium.sys.argv", ["Folio"]):
+            with self.assertRaisesRegex(ValueError, "Zenity"):
+                main()
+        find_browser.assert_called_once_with()
+        which.assert_called_once_with("zenity")
+        execv.assert_not_called()
 
     @patch("chromium.ThreadingHTTPServer.__init__", autospec=True)
     def test_portable_desktop_server_ignores_linux_browser_environment(self, init_server):
