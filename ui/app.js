@@ -303,8 +303,8 @@ function drawCollectionTabs() {
   const nav = $("collectionTabs");
   const restoreFocus = nav.contains(document.activeElement);
   nav.innerHTML = collectionTabs.map((tab, index) => {
-    if (tab.noteTarget) {
-      const label = noteLocation(tab.noteTarget);
+    if (tab.notesCollection) {
+      const label = "Notes · " + displayTitle(tab.notesCollection);
       const selected = activeTab === tab && !$("noteTabView").hidden;
       return '<div class="collection-tab' + (selected ? ' active' : '') + '">' +
         '<button class="collection-switch" type="button" data-switch-tab="' + index +
@@ -461,7 +461,7 @@ function clearTabView() {
 }
 
 async function switchCollectionTab(tab) {
-  if (tab.noteTarget) {
+  if (tab.notesCollection) {
     if (activeTab !== tab) {
       rememberTab();
       if (controlsHidden) setControlsHidden(false);
@@ -476,8 +476,8 @@ async function switchCollectionTab(tab) {
     $("homeButton").hidden = false;
     $("homeButton").textContent = "Home";
     for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
-    $("noteTabTitle").textContent = noteLocation(tab.noteTarget);
-    void renderNoteDetail($("noteTabContent"), tab.noteTarget);
+    $("noteTabTitle").textContent = "Notes · " + displayTitle(tab.notesCollection);
+    void renderNoteCompilation(tab.notesCollection);
     drawCollectionTabs();
     return;
   }
@@ -2047,7 +2047,7 @@ function updateNotes() {
       diagramThumbnail(note.image) +
       (note.annotate || note.body ? '<textarea aria-label="Annotation" placeholder="Write a note…">' +
         html(note.body) + '</textarea>' : '<button type="button" class="button small add-body">Add note</button>') +
-      noteOpenActions() + '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
+      '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
       icon("trash") + "</button></div></article>";
   }).join("") : '<p class="empty-notes">Click or drag across slide text to link a note. Use Capture diagram to save part of a page.</p>';
 }
@@ -2070,10 +2070,6 @@ $("noteList").addEventListener("click", event => {
   if (!note) return;
   if (button.matches("[data-expand-diagram]")) {
     showDiagram(note.image);
-    return;
-  }
-  if (button.dataset.openNote) {
-    openNote({doc, note}, button.dataset.openNote);
     return;
   }
   if (button.classList.contains("delete-note")) {
@@ -2136,11 +2132,6 @@ function noteLocation({doc, note}) {
   return nice(doc.title) + " · Page " + note.page;
 }
 
-function noteOpenActions() {
-  return '<div class="note-view-actions"><button class="button small" type="button" data-open-note="preview">Open</button>' +
-    '<button class="button small" type="button" data-open-note="tab">Open in new tab</button></div>';
-}
-
 function diagramThumbnail(image) {
   return validDiagramImage(image)
     ? '<button class="diagram-thumbnail" type="button" data-expand-diagram aria-label="Zoom captured diagram">' +
@@ -2152,51 +2143,88 @@ function noteDetailBody(note) {
     (note.body ? '<p class="all-notes-body">' + html(note.body) + '</p>' : "");
 }
 
-let previewTarget;
-function openNote(target, mode) {
-  if (mode === "tab") {
-    $("notePreview").close();
-    $("allNotesDialog").close();
-    let tab = collectionTabs.find(item =>
-      item.noteTarget?.doc.id === target.doc.id && item.noteTarget.note.id === target.note.id);
-    if (!tab) {
-      tab = {noteTarget:target};
-      collectionTabs.push(tab);
-    } else tab.noteTarget = target;
-    void switchCollectionTab(tab);
-    return;
+$("openNotesTab").onclick = () => {
+  if (!collection) return;
+  let tab = collectionTabs.find(item => item.notesCollection === collection);
+  if (!tab) {
+    tab = {notesCollection:collection};
+    collectionTabs.push(tab);
   }
-  previewTarget = target;
-  $("notePreviewTitle").textContent = noteLocation(target);
-  $("notePreview").showModal();
-  void renderNoteDetail($("notePreviewContent"), target);
-}
+  void switchCollectionTab(tab);
+};
 
-const noteDetailRequests = new WeakMap();
-async function renderNoteDetail(content, target) {
-  const {doc, note} = target;
-  const request = {};
-  noteDetailRequests.set(content, request);
-  content.innerHTML = '<section class="note-source" aria-label="Source page"><p role="status">Loading page…</p></section>' +
-    '<section class="note-detail" aria-label="Note"><h3>' + (note.image ? "Diagram capture" : "Note") + '</h3>' +
-    (noteDetailBody(note) || '<p>No text in this note.</p>') + '</section>';
-  const source = content.firstElementChild;
-  content.querySelector("[data-expand-diagram]")?.addEventListener("click", () => showDiagram(note.image));
+let compilationRequest = 0;
+let compilationPages;
+async function renderNoteCompilation(sourceCollection) {
+  const content = $("noteTabContent");
+  const request = ++compilationRequest;
+  compilationPages?.disconnect();
+  content.innerHTML = '<p role="status">Loading notes…</p>';
+  content.scrollTop = 0;
   try {
-    const page = await call("page", doc.id, note.page, 1750);
-    if (noteDetailRequests.get(content) !== request) return;
-    const image = document.createElement("img");
-    image.alt = noteLocation(target);
-    image.src = page.image;
-    source.replaceChildren(image);
+    await writes;
+    const notes = await call("collection_notes", sourceCollection.docs.map(doc => doc.id));
+    if (request !== compilationRequest || $("noteTabView").hidden) return;
+    const pages = [];
+    const sections = sourceCollection.docs.map(doc => {
+      const grouped = new Map();
+      for (const note of notes[doc.id] || []) {
+        if (!grouped.has(note.page)) grouped.set(note.page, []);
+        grouped.get(note.page).push(note);
+      }
+      if (!grouped.size) return "";
+      const rows = [...grouped].map(([number, entries]) => {
+        const index = pages.push({doc, number, entries}) - 1;
+        const cards = entries.map((note, noteIndex) =>
+          '<article class="note-card" data-compilation-note="' + noteIndex + '">' +
+          '<strong>' + noteKind(note) + '</strong>' +
+          (noteDetailBody(note) || '<p>No text in this note.</p>') + '</article>').join("");
+        return '<div class="note-split" data-compilation-page="' + index + '">' +
+          '<section class="note-source" aria-label="Source page"><h4>Page ' + html(number) +
+          '</h4><div class="compilation-slide"></div></section>' +
+          '<section class="note-detail" aria-label="Notes for page ' + html(number) + '">' + cards + '</section></div>';
+      }).join("");
+      return '<section class="compilation-deck"><h3>' + html(nice(doc.title)) + '</h3>' + rows + '</section>';
+    }).join("");
+    content.innerHTML = sections || '<p role="status">No notes, highlights, or diagrams in this collection yet.</p>';
+    compilationPages = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        const row = entry.target.closest("[data-compilation-page]");
+        const {doc, number} = pages[Number(row.dataset.compilationPage)];
+        void loadCompilationSlide(entry.target, doc, number);
+      }
+    }, {root:content, rootMargin:"250px"});
+    content.querySelectorAll(".compilation-slide").forEach(slide => compilationPages.observe(slide));
+    content.onclick = event => {
+      if (!event.target.closest("[data-expand-diagram]")) return;
+      const row = event.target.closest("[data-compilation-page]");
+      const card = event.target.closest("[data-compilation-note]");
+      if (row && card) showDiagram(pages[Number(row.dataset.compilationPage)].entries[Number(card.dataset.compilationNote)].image);
+    };
   } catch (error) {
-    if (noteDetailRequests.get(content) === request) source.textContent = "Couldn’t load the source page. " + error.message;
+    if (request === compilationRequest) content.textContent = "Couldn’t load notes. " + error.message;
   }
 }
 
-$("closeNotePreview").onclick = () => $("notePreview").close();
-$("closeDiagramViewer").onclick = () => $("diagramViewer").close();
-$("previewNewTab").onclick = () => openNote(previewTarget, "tab");
+async function loadCompilationSlide(slot, doc, number) {
+  slot.textContent = "Loading page…";
+  try {
+    const page = await call("page", doc.id, number, 1750);
+    if (!slot.isConnected) return;
+    const image = document.createElement("img");
+    image.alt = noteLocation({doc, note:{page:number}});
+    image.src = page.image;
+    slot.replaceChildren(image);
+  } catch (error) {
+    slot.textContent = "Couldn’t load the source page. " + error.message;
+  }
+}
+
+function noteKind(note) {
+  return note.image ? "Diagram capture" : note.annotate || note.body ? "Note" : "Highlight";
+}
 
 let diagramZoom = 1;
 function sizeDiagram() {
@@ -2271,11 +2299,11 @@ async function openAllNotes() {
     allNotesRows = [];
     const sections = docs.map(doc => {
       const cards = (notes[doc.id] || []).map(note => {
-        const title = note.image ? "Diagram capture" : note.annotate || note.body ? "Note" : "Highlight";
+        const title = noteKind(note);
         const index = allNotesRows.push({doc, note}) - 1;
         return '<article class="note-card" data-note-row="' + index + '"><header><strong>' + title +
           '</strong><button type="button" class="button small" data-source-page>Page ' + html(note.page) + '</button></header>' +
-          noteDetailBody(note) + noteOpenActions() + '</article>';
+          noteDetailBody(note) + '</article>';
       }).join("");
       return cards ? '<section><h3>' + html(nice(doc.title)) + '</h3><div class="all-notes-grid">' +
         cards + '</div></section>' : "";
@@ -2298,7 +2326,6 @@ $("allNotesContent").addEventListener("click", event => {
   const target = allNotesRows[Number(card.dataset.noteRow)];
   if (!target) return;
   if (button.matches("[data-expand-diagram]")) showDiagram(target.note.image);
-  else if (button.dataset.openNote) openNote(target, button.dataset.openNote);
   else if (button.matches("[data-source-page]")) {
     $("allNotesDialog").close();
     void openDeck(target.doc, target.note.page, true);

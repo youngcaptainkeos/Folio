@@ -208,16 +208,6 @@
   </div>
 </dialog>
 
-<dialog id="notePreview" aria-labelledby="notePreviewTitle">
-  <header class="all-notes-header">
-    <h2 id="notePreviewTitle">Note</h2>
-    <div class="note-view-actions">
-      <button id="previewNewTab" class="button small" type="button">Open in new tab</button>
-      <button id="closeNotePreview" class="button small" type="button" autofocus>Close</button>
-    </div>
-  </header>
-  <div id="notePreviewContent" class="note-split"></div>
-</dialog>
 <dialog id="diagramViewer" aria-label="Diagram viewer">
   <div id="diagramViewerFrame">
     <header class="all-notes-header">
@@ -261,7 +251,7 @@
 
 <main id="noteTabView" class="note-tab-view" hidden>
   <header class="all-notes-header"><h2 id="noteTabTitle"></h2></header>
-  <div id="noteTabContent" class="note-split"></div>
+  <div id="noteTabContent" class="note-compilation"></div>
 </main>
 
 <main id="reader" class="reader" hidden>
@@ -342,7 +332,8 @@
         <button id="closeNotes" class="icon" type="button" title="Close notes" aria-label="Close notes">×</button>
       </div></div>
       <div class="note-actions">
-        <button id="allNotesFromMargin" class="button small" type="button" aria-haspopup="dialog">All notes</button>
+        <button id="allNotesFromMargin" class="button small" type="button" aria-haspopup="dialog" aria-label="Open all notes">Open</button>
+        <button id="openNotesTab" class="button small" type="button">Open in new tab</button>
         <button id="addPageNote" class="icon" type="button" aria-label="Add page note" title="Add page note"></button>
         <button id="captureDiagram" class="icon" type="button" aria-label="Capture diagram" title="Capture diagram" aria-pressed="false"></button>
       </div>
