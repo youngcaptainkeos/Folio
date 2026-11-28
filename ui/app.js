@@ -10,6 +10,7 @@ const icons = {
   new: '<path d="M13 4h7v7m0-7-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   left: '<path d="m15 5-7 7 7 7"/>',
   right: '<path d="m9 5 7 7-7 7"/>',
+  readingBack: '<path d="M9 6 3 12l6 6M3 12h12a5 5 0 0 1 5 5v2"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   minus: '<path d="M5 12h14"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
@@ -369,11 +370,62 @@ function rememberTab() {
   };
 }
 
+function readingLocation() {
+  if (!activeTab || $("reader").hidden || !current) return null;
+  const {doc, number} = current;
+  const sheet = doc.sheets[number - 1];
+  if (!sheet?.isConnected) return null;
+  const scroll = $("scroll");
+  return {
+    doc, number, zoom, suppressAutoRead, pageLayout:settings.pageLayout,
+    offset:scroll.getBoundingClientRect().top - sheet.getBoundingClientRect().top,
+    scrollLeft:scroll.scrollLeft
+  };
+}
+
+function sameReadingLocation(a, b) {
+  return b && a.doc === b.doc && a.number === b.number && a.zoom === b.zoom &&
+    a.pageLayout === b.pageLayout && Math.abs(a.offset - b.offset) < 1 &&
+    Math.abs(a.scrollLeft - b.scrollLeft) < 1;
+}
+
+function rememberReadingLocation(location) {
+  if (!location) return;
+  const history = activeTab.readingHistory;
+  if (!sameReadingLocation(location, history.at(-1))) {
+    history.push(location);
+    if (history.length > 30) history.shift();
+  }
+  $("readingBack").disabled = false;
+}
+
+function goBackInReading() {
+  const history = activeTab?.readingHistory;
+  if (!history?.length || $("reader").hidden) return;
+  const here = readingLocation();
+  while (history.length && sameReadingLocation(history.at(-1), here)) history.pop();
+  const location = history.pop();
+  $("readingBack").disabled = !history.length;
+  if (!location) return;
+
+  deckIntention += 1;
+  closeFind(false);
+  const {doc, number, zoom:previousZoom, offset, scrollLeft, pageLayout, suppressAutoRead:wasSuppressed} = location;
+  changeZoom(previousZoom);
+  activate(doc, number, !wasSuppressed);
+  suppressAutoRead = wasSuppressed;
+  const sameLayout = pageLayout === settings.pageLayout;
+  placePage(doc, number, sameLayout ? offset : undefined);
+  if (sameLayout) $("scroll").scrollLeft = scrollLeft;
+  $("scroll").focus({preventScroll:true});
+}
+
 function clearTabView() {
   hideFinishCelebration();
   closeFind(false);
   clearSelection();
   generation += 1;
+  deckIntention += 1;
   nearPages.disconnect();
   loaded.clear();
   chunks.clear();
@@ -489,7 +541,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       result.docs.forEach(doc => { doc.reached = 0; });
     }
     if (ticket !== request) return;
-    const tab = {collection:result, requestedPage};
+    const tab = {collection:result, requestedPage, readingHistory:[]};
     collectionTabs.push(tab);
     await switchCollectionTab(tab);
   } catch (error) {
@@ -591,14 +643,21 @@ function revealSection(doc) {
   $("scroll").scrollTop += doc.section.getBoundingClientRect().top - $("scroll").getBoundingClientRect().top - 12;
 }
 
-async function openDeck(doc, page) {
+async function openDeck(doc, page, recordJump = false) {
   if (!doc) return;
   const batch = generation;
   const intention = ++deckIntention;
+  const origin = recordJump ? readingLocation() : null;
   if (!doc.total) {
     revealSection(doc);
     activate(doc, 1);
+    findReveal = null;
+    if (origin) findReturnSaved = false;
+    rememberReadingLocation(origin);
     await ensureMetadata(doc);
+  } else if (recordJump) {
+    jumpToReference(doc, page || doc.position || 1);
+    return;
   }
   if (batch === generation && intention === deckIntention && doc.total) jumpTo(doc, page || doc.position || 1);
 }
@@ -637,6 +696,16 @@ function jumpTo(doc, number, countProgress = true) {
   number = between(Number(number) || 1, 1, doc.total);
   if (current?.doc !== doc || current.number !== number || !ready) activate(doc, number, countProgress);
   placePage(doc, number);
+}
+
+function jumpToReference(doc, number) {
+  const origin = readingLocation();
+  findReveal = null;
+  jumpTo(doc, number);
+  if (origin && !sameReadingLocation(origin, readingLocation())) {
+    findReturnSaved = false;
+    rememberReadingLocation(origin);
+  }
 }
 
 function placePage(doc, number, offset = -14) {
@@ -892,13 +961,13 @@ async function jumpToOverallPage(number) {
     if (open !== collection || intention !== deckIntention) return;
     if (!doc.total) continue;
     if (remaining <= doc.total) {
-      jumpTo(doc, remaining);
+      jumpToReference(doc, remaining);
       return;
     }
     remaining -= doc.total;
     last = doc;
   }
-  if (last) jumpTo(last, last.total);
+  if (last) jumpToReference(last, last.total);
 }
 
 let activePageSheet;
@@ -922,6 +991,7 @@ function updateHeader() {
   const index = collection?.docs.indexOf(doc) ?? 0;
   $("previous").disabled = !current || (index === 0 && current.number <= 1);
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
+  $("readingBack").disabled = !activeTab?.readingHistory.length;
   $("notesButton").disabled = !doc?.total;
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
@@ -1436,7 +1506,7 @@ function setRect(element, [x,y,w,h]) {
 const findLimit = 1000;
 let findTimer, findRequest = 0, findQuery = "", findResults = [], findIndex = -1;
 let finding = false, findPartial = false, findLimited = false;
-let findReveal;
+let findReveal, findReturnSaved = false;
 
 function openFind() {
   if (!collection || $("reader").hidden) return;
@@ -1464,6 +1534,7 @@ function resetFind(query = "") {
   findResults = [];
   findIndex = -1;
   findReveal = null;
+  findReturnSaved = false;
   finding = Boolean(query);
   findPartial = findLimited = false;
   refreshFind();
@@ -1513,10 +1584,15 @@ function selectFind(index) {
   if (!findResults.length) return;
   findIndex = (index + findResults.length) % findResults.length;
   const match = findReveal = findResults[findIndex];
+  const intention = ++deckIntention;
   refreshFind();
   void ensureMetadata(match.doc).then(() => {
-    if (findReveal !== match || !match.doc.total) return;
-    deckIntention += 1;
+    if (intention !== deckIntention || findReveal !== match || !match.doc.total || $("reader").hidden) return;
+    if (!findReturnSaved) {
+      const origin = readingLocation();
+      rememberReadingLocation(origin);
+      findReturnSaved = Boolean(origin);
+    }
     jumpTo(match.doc, match.page);
     revealFindMatch(match.doc.sheets[match.page - 1]);
   });
@@ -1936,7 +2012,7 @@ async function exportNotes() {
 }
 
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
-Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
+Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", readingBack:"readingBack", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
@@ -2434,7 +2510,7 @@ for (const id of ["deckList", "bookmarkList"]) {
     }
     const button = event.target.closest("[data-deck]");
     if (button) void openDeck(collection.docs[button.dataset.deck],
-      Number(button.dataset.bookmarkPage) || undefined);
+      Number(button.dataset.bookmarkPage) || undefined, true);
   };
 }
 $("newWindow").onclick = () => {
@@ -2452,6 +2528,7 @@ $("bookmarkForm").onsubmit = event => {
 };
 $("previous").onclick = () => navigate(-1);
 $("next").onclick = () => navigate(1);
+$("readingBack").onclick = goBackInReading;
 $("markRead").onclick = () => setDone(!pageState(current.doc,current.number)[1], true);
 $("pageInput").addEventListener("focus", event => event.target.select());
 $("pageInput").addEventListener("change", async event => {
