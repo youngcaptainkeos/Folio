@@ -98,6 +98,7 @@ let collection, recent = [], current = null;
 const collectionTabs = [];
 let activeTab = null;
 let focused = false, ready = false, zoom = 1, request = 0, generation = 0;
+let diagramDrag = null;
 let selectedNote = null, selection = null, drag = null, noteSide = "right";
 let sessionStart = null, sessionFocus = 0, lastTick = performance.now();
 let resettingClock = false;
@@ -263,6 +264,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  stopDiagramCapture();
   hideFinishCelebration();
   closeFind(false);
   clearSelection();
@@ -429,6 +431,7 @@ function goBackInReading() {
 }
 
 function clearTabView() {
+  stopDiagramCapture();
   hideFinishCelebration();
   closeFind(false);
   clearSelection();
@@ -817,7 +820,7 @@ const nearPages = new IntersectionObserver(entries => {
 function trimPages() {
   for (const sheet of loaded) {
     if (loaded.size <= 12) break;
-    if (sheet.near || current?.doc.sheets[current.number - 1] === sheet || selection?.sheet === sheet) continue;
+    if (sheet.near || current?.doc.sheets[current.number - 1] === sheet || selection?.sheet === sheet || diagramDrag?.sheet === sheet) continue;
     loaded.delete(sheet);
     sheet.rendered = false;
     sheet.words = null;
@@ -1694,7 +1697,8 @@ function drawMarks(doc, sheet) {
       mark.className = "mark" + (selectedNote === note.id ? " selected" : "");
       mark.dataset.mark = note.id;
       mark.dataset.color = note.color;
-      mark.setAttribute("aria-label", "Open annotation for " + note.quote);
+      mark.classList.toggle("diagram-mark", Boolean(note.image));
+      mark.setAttribute("aria-label", note.image ? "Open diagram note" : "Open annotation for " + note.quote);
       if (index > 0) mark.tabIndex = -1;
       setRect(mark, [x,y,w,h]);
       face.append(mark);
@@ -1872,6 +1876,7 @@ function placeNotes(sheet, rects) {
 }
 
 function showNotes(show) {
+  if (!show) stopDiagramCapture();
   anchorLayout(() => {
     $("notes").hidden = !show;
     $("notes").classList.toggle("left", noteSide === "left");
@@ -1884,14 +1889,14 @@ function saveNote(doc, note) {
   save("note", doc.id, {...note});
 }
 
-function addNote(annotate, pageOnly = false) {
-  if (!current?.doc.total || (!selection && !pageOnly)) return;
-  const anchor = selection;
+function addNote(annotate, pageOnly = false, anchor = selection) {
+  if (!current?.doc.total || (!anchor && !pageOnly)) return;
   const doc = pageOnly ? current.doc : anchor.doc;
   const page = pageOnly ? current.number : Number(anchor.sheet.dataset.page);
   const note = {id:Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8,"0")).join(""),
     page, quote:pageOnly ? "" : anchor.quote, rects:pageOnly ? [] : anchor.rects,
     color:settings.color, body:"", annotate};
+  if (anchor?.image && !pageOnly) note.image = anchor.image;
   doc.notes.push(note);
   saveNote(doc, note);
   clearSelection();
@@ -1907,24 +1912,112 @@ function addNote(annotate, pageOnly = false) {
   if (annotate) $("noteList").querySelector('[data-note="' + note.id + '"] textarea')?.focus();
 }
 
+function stopDiagramCapture() {
+  $("captureDiagram").setAttribute("aria-pressed", "false");
+  $("pages").classList.remove("capturing-diagram");
+  diagramDrag?.box.remove();
+  diagramDrag = null;
+}
+
+$("captureDiagram").onclick = () => {
+  if ($("pages").classList.contains("capturing-diagram")) {
+    stopDiagramCapture();
+    return;
+  }
+  clearSelection();
+  $("captureDiagram").setAttribute("aria-pressed", "true");
+  $("pages").classList.add("capturing-diagram");
+  tell("Drag around a diagram on one page. Press Esc to cancel.");
+};
+
+function diagramRect(state, event) {
+  const {bounds, startX, startY} = state;
+  const x = between(event.clientX - bounds.left, 0, bounds.width);
+  const y = between(event.clientY - bounds.top, 0, bounds.height);
+  return [Math.min(x, startX), Math.min(y, startY), Math.abs(x - startX), Math.abs(y - startY)];
+}
+
+$("pages").addEventListener("pointerdown", event => {
+  const pages = $("pages");
+  if (!pages.classList.contains("capturing-diagram") || event.button !== 0 || !event.isPrimary) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const face = event.target.closest(".sheet-face");
+  const image = face?.querySelector(":scope > img");
+  if (!image?.naturalWidth) return;
+  const bounds = image.getBoundingClientRect();
+  const box = document.createElement("div");
+  box.className = "diagram-selection";
+  box.setAttribute("aria-hidden", "true");
+  face.append(box);
+  diagramDrag = {sheet:face.parentElement, image, bounds, box, pointer:event.pointerId,
+    startX:event.clientX - bounds.left, startY:event.clientY - bounds.top};
+  pages.setPointerCapture(event.pointerId);
+}, true);
+
+$("pages").addEventListener("pointermove", event => {
+  if (diagramDrag?.pointer !== event.pointerId) return;
+  const {bounds, box} = diagramDrag;
+  const [x,y,w,h] = diagramRect(diagramDrag, event);
+  setRect(box, [x/bounds.width,y/bounds.height,w/bounds.width,h/bounds.height]);
+});
+
+$("pages").addEventListener("pointerup", event => {
+  if (diagramDrag?.pointer !== event.pointerId) return;
+  const {bounds, image, sheet, box} = diagramDrag;
+  const [x,y,w,h] = diagramRect(diagramDrag, event);
+  box.remove();
+  diagramDrag = null;
+  if (w < 8 || h < 8) {
+    tell("Drag a rectangle around the diagram.");
+    return;
+  }
+  const rect = [x/bounds.width,y/bounds.height,w/bounds.width,h/bounds.height];
+  const [sx,sy,sw,sh] = rect.map((value, index) => value * (index % 2 ? image.naturalHeight : image.naturalWidth));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(sw));
+  canvas.height = Math.max(1, Math.round(sh));
+  let capture;
+  try {
+    canvas.getContext("2d").drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    capture = canvas.toDataURL("image/jpeg", 0.92);
+  } catch {
+    tell("Couldn’t capture the diagram. Try again.");
+    return;
+  }
+  const doc = chunks.get(sheet.closest(".deck-section"));
+  stopDiagramCapture();
+  activate(doc, Number(sheet.dataset.page));
+  addNote(true, false, {doc, sheet, quote:"", rects:[rect], image:capture});
+});
+
+$("pages").addEventListener("lostpointercapture", event => {
+  if (diagramDrag?.pointer === event.pointerId) stopDiagramCapture();
+});
+
+function validDiagramImage(image) {
+  return typeof image === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image);
+}
+
 function updateNotes() {
   if ($("notes").hidden || !current) return;
   const {doc, number} = current;
   const notes = doc.notes?.filter(note => note.page === number) || [];
   $("notesPage").textContent = "Page " + number + (doc.total ? " of " + doc.total : "");
-  $("addPageNote").disabled = !doc.total;
+  $("addPageNote").disabled = $("captureDiagram").disabled = !doc.total;
   $("noteList").innerHTML = notes.length ? notes.map(note => {
     const swatches = colors.map(color => '<button class="swatch" data-color="' + color +
       '" type="button" aria-label="' + color + '" title="' + color + '" aria-pressed="' +
       (note.color === color) + '"></button>').join("");
     return '<article class="note-card' + (note.id === selectedNote ? ' selected' : '') + '" data-note="' +
       html(note.id) + '" data-color="' + html(note.color) + '"><button class="quote" type="button">' +
-      html(note.quote || "Page note") + "</button>" +
+      html(note.image ? "Diagram capture" : note.quote || "Page note") + "</button>" +
+      (validDiagramImage(note.image) ? '<img class="note-diagram" alt="Captured diagram" src="' + note.image + '">' : "") +
       (note.annotate || note.body ? '<textarea aria-label="Annotation" placeholder="Write a note…">' +
         html(note.body) + '</textarea>' : '<button type="button" class="button small add-body">Add note</button>') +
       '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
       icon("trash") + "</button></div></article>";
-  }).join("") : '<p class="empty-notes">Click or drag across slide text to link a note. Use a page note for diagrams or scanned slides.</p>';
+  }).join("") : '<p class="empty-notes">Click or drag across slide text to link a note. Use Capture diagram to save part of a page.</p>';
 }
 
 $("noteList").addEventListener("input", event => {
@@ -2007,7 +2100,8 @@ async function exportNotes() {
     blocks.push("## " + nice(doc.title));
     for (const note of [...doc.notes].sort((a,b) => a.page-b.page)) {
       const quote = note.quote ? "\n\n> " + note.quote.replace(/\n/g,"\n> ") : "";
-      blocks.push("### Page " + note.page + quote + (note.body ? "\n\n" + note.body : ""));
+      const diagram = validDiagramImage(note.image) ? "\n\n![Captured diagram](" + note.image + ")" : "";
+      blocks.push("### Page " + note.page + quote + diagram + (note.body ? "\n\n" + note.body : ""));
     }
   }
   if (blocks.length === 1) {
@@ -2705,6 +2799,11 @@ $("hotkeysList").onkeydown = event => {
 
 document.addEventListener("keydown", event => {
   if (document.querySelector?.("dialog[open]")) return;
+  if (event.key === "Escape" && $("pages").classList.contains("capturing-diagram")) {
+    event.preventDefault();
+    stopDiagramCapture();
+    return;
+  }
   if (!$("spotifyPlaybackPanel").hidden && $("spotifyDetails").getAttribute?.("aria-expanded") === "true" && event.key === "Escape") {
     event.preventDefault();
     closeSpotifyPlayback(true);

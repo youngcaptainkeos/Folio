@@ -242,9 +242,15 @@ h1,h2,p { margin:0; }
 .bookmark button:hover { background:var(--raised); }
 .note-head-actions { display:flex; }
 .note-head-actions .icon { width:29px; min-height:29px; font-size:20px; }
-#addPageNote { margin:0 5px 10px; justify-content:flex-start; }
+#addPageNote { justify-content:flex-start; }
 .note-list { padding:0 5px 8px; }
 .empty-notes { color:var(--muted); font-size:12px; line-height:1.55; padding:9px 1px; }
+.note-actions { display:flex; flex-wrap:wrap; gap:6px; margin:0 5px 10px; }
+#captureDiagram[aria-pressed="true"] { border-color:var(--aux); color:var(--aux); }
+.capturing-diagram .sheet-face, .capturing-diagram .sheet-face * { cursor:crosshair; touch-action:none; }
+.diagram-selection { position:absolute; z-index:5; border:2px solid #3b82f6; background:#3b82f633; pointer-events:none; }
+.mark.diagram-mark { background:transparent; border:1px dashed var(--mark-line); }
+.note-diagram { display:block; max-width:100%; height:auto; margin:4px auto 8px; border-radius:5px; }
 .note-card { border:1px solid var(--line); border-left:3px solid var(--mark-line); padding:8px; margin-bottom:8px; border-radius:10px; background:var(--soft); }
 .note-card.selected { border-color:var(--aux); }
 .quote { padding:1px 0 6px; cursor:pointer; border:0; background:transparent; color:var(--aux); text-align:left; font-size:11px; line-height:1.4; width:100%; overflow-wrap:anywhere; }
