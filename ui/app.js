@@ -264,6 +264,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  $("noteTabView").hidden = true;
   stopDiagramCapture();
   hideFinishCelebration();
   closeFind(false);
@@ -273,7 +274,7 @@ function showHome() {
   rememberTab();
   $("reader").hidden = true;
   $("home").hidden = false;
-  $("homeButton").hidden = !collection;
+  $("homeButton").hidden = !activeTab;
   $("homeButton").textContent = "Back to reader";
   for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
   drawCollectionTabs();
@@ -282,6 +283,7 @@ function showHome() {
 }
 
 function showReader() {
+  $("noteTabView").hidden = true;
   if ($("reader").hidden && activeTab?.view) {
     sessionStart = Date.now() - activeTab.view.elapsed;
     collection.clockCheckpoint = Date.now();
@@ -301,9 +303,19 @@ function drawCollectionTabs() {
   const nav = $("collectionTabs");
   const restoreFocus = nav.contains(document.activeElement);
   nav.innerHTML = collectionTabs.map((tab, index) => {
+    if (tab.noteTarget) {
+      const label = noteLocation(tab.noteTarget);
+      const selected = activeTab === tab && !$("noteTabView").hidden;
+      return '<div class="collection-tab' + (selected ? ' active' : '') + '">' +
+        '<button class="collection-switch" type="button" data-switch-tab="' + index +
+        '" aria-pressed="' + selected + '" aria-controls="noteTabView" title="' + html(label) + '">' +
+        icon("note") + '<span>' + html(label) + '</span></button>' +
+        '<button class="collection-close" type="button" data-close-tab="' + index +
+        '" aria-label="' + html("Close " + label) + '" title="Close tab">' + icon("close") + '</button></div>';
+    }
     const item = tab.collection;
     const title = displayTitle(item);
-    const peers = collectionTabs.filter(other => other !== tab && displayTitle(other.collection) === title);
+    const peers = collectionTabs.filter(other => other !== tab && other.collection && displayTitle(other.collection) === title);
     const parent = parentParts(item.path);
     let depth = 1;
     while (depth < parent.length && peers.some(other =>
@@ -341,7 +353,7 @@ async function renameTab(name) {
   try {
     const title = await call("rename_collection", item.path, name);
     for (const tab of collectionTabs) {
-      if (tab.collection.path === item.path) tab.collection.title = title;
+      if (tab.collection?.path === item.path) tab.collection.title = title;
     }
     for (const entry of recent) {
       if (entry.path === item.path) entry.title = title;
@@ -449,6 +461,26 @@ function clearTabView() {
 }
 
 async function switchCollectionTab(tab) {
+  if (tab.noteTarget) {
+    if (activeTab !== tab) {
+      rememberTab();
+      if (controlsHidden) setControlsHidden(false);
+      if (headerCollapsed) setHeaderCollapsed(false);
+      clearTabView();
+      activeTab = tab;
+      collection = current = null;
+      ready = false;
+    }
+    $("home").hidden = $("reader").hidden = true;
+    $("noteTabView").hidden = false;
+    $("homeButton").hidden = false;
+    $("homeButton").textContent = "Home";
+    for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
+    $("noteTabTitle").textContent = noteLocation(tab.noteTarget);
+    void renderNoteDetail($("noteTabContent"), tab.noteTarget);
+    drawCollectionTabs();
+    return;
+  }
   if (activeTab === tab) {
     showReader();
     return;
@@ -538,7 +570,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
   try {
     const result = await call("collection", path, kind, scope);
     if (ticket !== request) return;
-    const existing = collectionTabs.find(tab => tab.collection.path === result.path && tab.collection.scope === result.scope);
+    const existing = collectionTabs.find(tab => tab.collection?.path === result.path && tab.collection.scope === result.scope);
     if (existing) {
       await switchCollectionTab(existing);
       return;
@@ -2012,10 +2044,10 @@ function updateNotes() {
     return '<article class="note-card' + (note.id === selectedNote ? ' selected' : '') + '" data-note="' +
       html(note.id) + '" data-color="' + html(note.color) + '"><button class="quote" type="button">' +
       html(note.image ? "Diagram capture" : note.quote || "Page note") + "</button>" +
-      (validDiagramImage(note.image) ? '<img class="note-diagram" alt="Captured diagram" src="' + note.image + '">' : "") +
+      diagramThumbnail(note.image) +
       (note.annotate || note.body ? '<textarea aria-label="Annotation" placeholder="Write a note…">' +
         html(note.body) + '</textarea>' : '<button type="button" class="button small add-body">Add note</button>') +
-      '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
+      noteOpenActions() + '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
       icon("trash") + "</button></div></article>";
   }).join("") : '<p class="empty-notes">Click or drag across slide text to link a note. Use Capture diagram to save part of a page.</p>';
 }
@@ -2036,6 +2068,14 @@ $("noteList").addEventListener("click", event => {
   const {doc, number} = current;
   const note = doc.notes.find(item => item.id === card.dataset.note);
   if (!note) return;
+  if (button.matches("[data-expand-diagram]")) {
+    showDiagram(note.image);
+    return;
+  }
+  if (button.dataset.openNote) {
+    openNote({doc, note}, button.dataset.openNote);
+    return;
+  }
   if (button.classList.contains("delete-note")) {
     doc.notes = doc.notes.filter(item => item !== note);
     selectedNote = null;
@@ -2092,7 +2132,126 @@ $("pages").addEventListener("click", event => {
   }
 });
 
+function noteLocation({doc, note}) {
+  return nice(doc.title) + " · Page " + note.page;
+}
+
+function noteOpenActions() {
+  return '<div class="note-view-actions"><button class="button small" type="button" data-open-note="preview">Open</button>' +
+    '<button class="button small" type="button" data-open-note="tab">Open in new tab</button></div>';
+}
+
+function diagramThumbnail(image) {
+  return validDiagramImage(image)
+    ? '<button class="diagram-thumbnail" type="button" data-expand-diagram aria-label="Zoom captured diagram">' +
+      '<img loading="lazy" alt="Captured diagram" src="' + image + '"></button>' : "";
+}
+
+function noteDetailBody(note) {
+  return (note.quote ? '<blockquote>' + html(note.quote) + '</blockquote>' : "") + diagramThumbnail(note.image) +
+    (note.body ? '<p class="all-notes-body">' + html(note.body) + '</p>' : "");
+}
+
+let previewTarget;
+function openNote(target, mode) {
+  if (mode === "tab") {
+    $("notePreview").close();
+    $("allNotesDialog").close();
+    let tab = collectionTabs.find(item =>
+      item.noteTarget?.doc.id === target.doc.id && item.noteTarget.note.id === target.note.id);
+    if (!tab) {
+      tab = {noteTarget:target};
+      collectionTabs.push(tab);
+    } else tab.noteTarget = target;
+    void switchCollectionTab(tab);
+    return;
+  }
+  previewTarget = target;
+  $("notePreviewTitle").textContent = noteLocation(target);
+  $("notePreview").showModal();
+  void renderNoteDetail($("notePreviewContent"), target);
+}
+
+const noteDetailRequests = new WeakMap();
+async function renderNoteDetail(content, target) {
+  const {doc, note} = target;
+  const request = {};
+  noteDetailRequests.set(content, request);
+  content.innerHTML = '<section class="note-source" aria-label="Source page"><p role="status">Loading page…</p></section>' +
+    '<section class="note-detail" aria-label="Note"><h3>' + (note.image ? "Diagram capture" : "Note") + '</h3>' +
+    (noteDetailBody(note) || '<p>No text in this note.</p>') + '</section>';
+  const source = content.firstElementChild;
+  content.querySelector("[data-expand-diagram]")?.addEventListener("click", () => showDiagram(note.image));
+  try {
+    const page = await call("page", doc.id, note.page, 1750);
+    if (noteDetailRequests.get(content) !== request) return;
+    const image = document.createElement("img");
+    image.alt = noteLocation(target);
+    image.src = page.image;
+    source.replaceChildren(image);
+  } catch (error) {
+    if (noteDetailRequests.get(content) === request) source.textContent = "Couldn’t load the source page. " + error.message;
+  }
+}
+
+$("closeNotePreview").onclick = () => $("notePreview").close();
+$("closeDiagramViewer").onclick = () => $("diagramViewer").close();
+$("previewNewTab").onclick = () => openNote(previewTarget, "tab");
+
+let diagramZoom = 1;
+function sizeDiagram() {
+  const canvas = $("diagramCanvas");
+  const image = $("diagramImage");
+  if (!image.naturalWidth) return;
+  const fit = Math.min(canvas.clientWidth / image.naturalWidth, canvas.clientHeight / image.naturalHeight, 1);
+  image.style.width = Math.floor(image.naturalWidth * fit * diagramZoom) + "px";
+  $("diagramZoomOut").disabled = diagramZoom <= 0.5;
+  $("diagramZoomIn").disabled = diagramZoom >= 8;
+}
+
+function showDiagram(image) {
+  if (!validDiagramImage(image)) return;
+  diagramZoom = 1;
+  $("diagramImage").src = image;
+  $("diagramViewer").showModal();
+  $("diagramCanvas").scrollTo(0, 0);
+  sizeDiagram();
+}
+
+$("diagramImage").onload = sizeDiagram;
+new ResizeObserver(sizeDiagram).observe($("diagramCanvas"));
+$("diagramZoomIn").onclick = () => { diagramZoom = Math.min(8, diagramZoom * 1.5); sizeDiagram(); };
+$("diagramZoomOut").onclick = () => { diagramZoom = Math.max(0.5, diagramZoom / 1.5); sizeDiagram(); };
+$("diagramFit").onclick = () => { diagramZoom = 1; sizeDiagram(); };
+$("diagramFullscreen").onclick = async () => {
+  const frame = $("diagramViewerFrame");
+  if (document.fullscreenElement === frame) {
+    await document.exitFullscreen();
+  } else if ($("diagramViewer").classList.contains("diagram-full-window")) {
+    $("diagramViewer").classList.remove("diagram-full-window");
+  } else {
+    try {
+      await frame.requestFullscreen();
+    } catch {
+      $("diagramViewer").classList.add("diagram-full-window");
+    }
+  }
+  $("diagramFullscreen").textContent = document.fullscreenElement === frame ||
+    $("diagramViewer").classList.contains("diagram-full-window") ? "Exit fullscreen" : "Fullscreen";
+};
+document.addEventListener("fullscreenchange", () => {
+  if (!$("diagramViewer").classList.contains("diagram-full-window")) {
+    $("diagramFullscreen").textContent = document.fullscreenElement === $("diagramViewerFrame") ? "Exit fullscreen" : "Fullscreen";
+  }
+});
+$("diagramViewer").addEventListener("close", () => {
+  if (document.fullscreenElement === $("diagramViewerFrame")) void document.exitFullscreen();
+  $("diagramViewer").classList.remove("diagram-full-window");
+  $("diagramFullscreen").textContent = "Fullscreen";
+});
+
 let allNotesRequest = 0;
+let allNotesRows = [];
 
 async function openAllNotes() {
   if (!collection) return;
@@ -2109,17 +2268,14 @@ async function openAllNotes() {
     await writes;
     const notes = await call("collection_notes", docs.map(doc => doc.id));
     if (!dialog.open || request !== allNotesRequest) return;
-    const sections = docs.map((doc, deck) => {
+    allNotesRows = [];
+    const sections = docs.map(doc => {
       const cards = (notes[doc.id] || []).map(note => {
         const title = note.image ? "Diagram capture" : note.annotate || note.body ? "Note" : "Highlight";
-        const image = validDiagramImage(note.image)
-          ? '<img class="all-notes-image" loading="lazy" alt="Captured diagram from page ' +
-            html(note.page) + '" src="' + note.image + '">' : "";
-        return '<article class="note-card"><header><strong>' + title +
-          '</strong><button type="button" class="button small" data-note-deck="' + deck +
-          '" data-note-page="' + html(note.page) + '">Open page ' + html(note.page) + '</button></header>' +
-          (note.quote ? '<blockquote>' + html(note.quote) + '</blockquote>' : "") + image +
-          (note.body ? '<p class="all-notes-body">' + html(note.body) + '</p>' : "") + '</article>';
+        const index = allNotesRows.push({doc, note}) - 1;
+        return '<article class="note-card" data-note-row="' + index + '"><header><strong>' + title +
+          '</strong><button type="button" class="button small" data-source-page>Page ' + html(note.page) + '</button></header>' +
+          noteDetailBody(note) + noteOpenActions() + '</article>';
       }).join("");
       return cards ? '<section><h3>' + html(nice(doc.title)) + '</h3><div class="all-notes-grid">' +
         cards + '</div></section>' : "";
@@ -2136,12 +2292,17 @@ async function openAllNotes() {
 
 $("allNotes").onclick = $("allNotesFromMargin").onclick = openAllNotes;
 $("allNotesContent").addEventListener("click", event => {
-  const button = event.target.closest("[data-note-deck]");
-  if (!button) return;
-  const doc = collection?.docs[Number(button.dataset.noteDeck)];
-  if (!doc) return;
-  $("allNotesDialog").close();
-  void openDeck(doc, Number(button.dataset.notePage), true);
+  const card = event.target.closest("[data-note-row]");
+  const button = event.target.closest("button");
+  if (!card || !button) return;
+  const target = allNotesRows[Number(card.dataset.noteRow)];
+  if (!target) return;
+  if (button.matches("[data-expand-diagram]")) showDiagram(target.note.image);
+  else if (button.dataset.openNote) openNote(target, button.dataset.openNote);
+  else if (button.matches("[data-source-page]")) {
+    $("allNotesDialog").close();
+    void openDeck(target.doc, target.note.page, true);
+  }
 });
 
 async function exportNotes() {
@@ -2545,6 +2706,8 @@ $("expandHeader").onclick = () => setHeaderCollapsed(false);
 $("focusExit").onclick = () => setControlsHidden(false);
 $("openFolder").insertAdjacentHTML("afterbegin",icon("folder"));
 $("openFile").insertAdjacentHTML("afterbegin",icon("file"));
+buttonIcon("addPageNote", "plus");
+buttonIcon("captureDiagram", "fullscreen");
 $("exportNotes").insertAdjacentHTML("afterbegin",icon("export"));
 
 $("openFolder").onclick = () => pick("folder");
@@ -2574,7 +2737,7 @@ $("renameTabForm").onsubmit = event => {
 $("renameTabReset").onclick = () => { void renameTab(""); };
 $("renameTabCancel").onclick = () => $("renameTabDialog").close();
 $("homeButton").onclick = () => {
-  if ($("reader").hidden && collection) showReader();
+  if (!$("home").hidden && activeTab) void switchCollectionTab(activeTab);
   else showHome();
 };
 $("recentList").onclick = event => {

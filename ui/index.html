@@ -208,6 +208,32 @@
   </div>
 </dialog>
 
+<dialog id="notePreview" aria-labelledby="notePreviewTitle">
+  <header class="all-notes-header">
+    <h2 id="notePreviewTitle">Note</h2>
+    <div class="note-view-actions">
+      <button id="previewNewTab" class="button small" type="button">Open in new tab</button>
+      <button id="closeNotePreview" class="button small" type="button" autofocus>Close</button>
+    </div>
+  </header>
+  <div id="notePreviewContent" class="note-split"></div>
+</dialog>
+<dialog id="diagramViewer" aria-label="Diagram viewer">
+  <div id="diagramViewerFrame">
+    <header class="all-notes-header">
+      <h2>Diagram</h2>
+      <div class="note-view-actions">
+        <button id="diagramZoomOut" class="button small" type="button" aria-label="Zoom out">−</button>
+        <button id="diagramFit" class="button small" type="button" title="Fit diagram">Fit</button>
+        <button id="diagramZoomIn" class="button small" type="button" aria-label="Zoom in">+</button>
+        <button id="diagramFullscreen" class="button small" type="button">Fullscreen</button>
+        <button id="closeDiagramViewer" class="button small" type="button" autofocus>Close</button>
+      </div>
+    </header>
+    <div id="diagramCanvas" tabindex="0" aria-label="Zoomed diagram"><img id="diagramImage" alt="Captured diagram"></div>
+  </div>
+</dialog>
+
 <dialog id="allNotesDialog" aria-labelledby="allNotesTitle">
   <header class="all-notes-header">
     <div><h2 id="allNotesTitle">All notes</h2><p id="allNotesCollection"></p></div>
@@ -231,6 +257,11 @@
     <h2>Pick up where you left off</h2>
     <div id="recentList"></div>
   </section>
+</main>
+
+<main id="noteTabView" class="note-tab-view" hidden>
+  <header class="all-notes-header"><h2 id="noteTabTitle"></h2></header>
+  <div id="noteTabContent" class="note-split"></div>
 </main>
 
 <main id="reader" class="reader" hidden>
@@ -312,8 +343,8 @@
       </div></div>
       <div class="note-actions">
         <button id="allNotesFromMargin" class="button small" type="button" aria-haspopup="dialog">All notes</button>
-        <button id="addPageNote" class="button small" type="button">+ Page note</button>
-        <button id="captureDiagram" class="button small" type="button" aria-pressed="false">Capture diagram</button>
+        <button id="addPageNote" class="icon" type="button" aria-label="Add page note" title="Add page note"></button>
+        <button id="captureDiagram" class="icon" type="button" aria-label="Capture diagram" title="Capture diagram" aria-pressed="false"></button>
       </div>
       <div id="noteList" class="note-list"></div>
     </aside>
