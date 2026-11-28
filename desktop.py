@@ -21,6 +21,7 @@ from spotify import spotify
 HERE = Path(__file__).resolve().parent
 UI = (HERE / "ui/index.html").as_uri()
 APP_ID = "io.folioreader.Folio"
+URI_LIST = Gdk.Atom.intern("text/uri-list", False)
 
 
 class Reader(Gtk.Application):
@@ -75,6 +76,13 @@ class ReaderWindow(Gtk.ApplicationWindow):
         self.view.connect("load-failed", self.on_load_failed)
         self.view.connect("web-process-terminated", self.on_web_process_terminated)
         self.view.connect("context-menu", lambda *_: True)
+        self.dragging_files = False
+        self.view.drag_dest_set(Gtk.DestDefaults(0), [], Gdk.DragAction.COPY | Gdk.DragAction.LINK)
+        self.view.drag_dest_add_uri_targets()
+        self.view.connect("drag-motion", self.on_drop_motion)
+        self.view.connect("drag-drop", self.on_drop)
+        self.view.connect("drag-leave", self.on_drop_leave)
+        self.view.connect("drag-data-received", self.on_dropped_uris)
         overlay = Gtk.Overlay()
         overlay.add(self.view)
         self.startup = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -158,6 +166,43 @@ class ReaderWindow(Gtk.ApplicationWindow):
     def call_js(self, name, *args):
         code = f"window.folioBridge.{name}({','.join(json.dumps(arg) for arg in args)})"
         self.view.evaluate_javascript(code, -1, None, None, None, None)
+
+    def on_drop_motion(self, _widget, context, _x, _y, timestamp):
+        if not self.ready or URI_LIST not in context.list_targets():
+            return False
+        actions = context.get_actions()
+        effect = Gdk.DragAction.COPY if actions & Gdk.DragAction.COPY else actions & Gdk.DragAction.LINK
+        Gdk.drag_status(context, effect, timestamp)
+        if effect and not self.dragging_files:
+            self.dragging_files = True
+            self.call_js("highlightHomeDrop", True)
+        return True
+
+    def on_drop(self, widget, context, _x, _y, timestamp):
+        if not self.ready or URI_LIST not in context.list_targets():
+            return False
+        if context.get_actions() & (Gdk.DragAction.COPY | Gdk.DragAction.LINK):
+            widget.drag_get_data(context, URI_LIST, timestamp)
+        else:
+            Gtk.drag_finish(context, False, False, timestamp)
+        return True
+
+    def on_drop_leave(self, *_):
+        if self.dragging_files:
+            self.dragging_files = False
+            self.call_js("highlightHomeDrop", False)
+
+    def on_dropped_uris(self, widget, context, _x, _y, data, _info, timestamp):
+        self.on_drop_leave()
+        paths = []
+        for uri in data.get_uris() or []:
+            source = Gio.File.new_for_uri(uri).get_path()
+            if source:
+                paths.append({"path": source, "kind": "folder" if Path(source).is_dir() else "file"})
+        if self.ready:
+            self.call_js("openDroppedPaths", paths)
+        widget.stop_emission_by_name("drag-data-received")
+        Gtk.drag_finish(context, self.ready and len(paths) == 1, False, timestamp)
 
     def on_focus(self, *_):
         if self.ready:

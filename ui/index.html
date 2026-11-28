@@ -209,7 +209,7 @@
 </dialog>
 
 <main id="home" class="home">
-  <section class="hero">
+  <section id="homeDrop" class="hero" aria-describedby="homeDropHint">
     <div class="hero-content">
       <h1>Study library</h1>
       <p>Read, annotate, and track your progress across a whole folder of slides.</p>
@@ -217,6 +217,7 @@
         <button id="openFolder" class="button primary" type="button">Open study folder</button>
         <button id="openFile" class="button secondary" type="button">Open a document</button>
       </div>
+      <p id="homeDropHint" class="home-drop-hint" role="status">Drop a study folder, PDF, or PowerPoint here</p>
     </div>
   </section>
   <section id="recentSection" class="recent" hidden>

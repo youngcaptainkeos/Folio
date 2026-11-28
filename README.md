@@ -31,6 +31,8 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-ut
 
 Folio’s Linux launcher uses an installed Chrome, Brave, or Chromium. It falls back to GTK and WebKitGTK when a compatible browser is unavailable. To choose a browser, run `FOLIO_BROWSER=brave-browser ./Folio`. Install `libreoffice-impress` for PowerPoint conversion. On other Linux distributions with the Qt runtime available, try the same desktop edition used on macOS and Windows with `python3 bootstrap.py`.
 
+The Chromium window uses the current Linux desktop session’s display protocol for file-manager drag and drop. On Wayland, use the window frame for minimize, maximize, and close. Set `FOLIO_OZONE_PLATFORM=x11` or `FOLIO_OZONE_PLATFORM=wayland` before launching to override detection when troubleshooting.
+
 ### Updating
 
 Extract or clone the new release and launch it using the instructions above. If you use the Linux user-level launcher, rerun `./Folio --install` from the new version before opening Folio from the menu.
@@ -39,6 +41,7 @@ Extract or clone the new release and launch it using the instructions above. If 
 
 - **Open study folder** loads the PDFs and PowerPoint decks in the selected folder. It sorts numeric components naturally, so 2.9 comes before 2.10. Scroll directly into the next deck or select it in the collapsible index. When you reopen a folder, choose **Continue** or **Reset progress**.
 - **Open a document** opens a standalone PDF or PowerPoint, including an already-merged PDF. Use the pop-out button beside the page counter to open the current deck and page in a separate window. Reading in a folder's pop-out updates the folder's progress.
+- Drop one study folder, PDF, or PowerPoint onto **Home**. Folio opens the original when the file manager provides its local path. If Chromium or Qt supplies only the contents, Folio keeps a local copy and reuses it when you drop identical content again. You can open the original from **Recent** or the file picker to use progress already saved for it.
 - Use **+** in the top bar to open Home, where you can choose a folder, a document, or a recent item. Switch tabs without losing your page or zoom. Use the pencil to save a display name such as **DBMS Unit 4**, or **×** to close the tab.
 - Double-click a word or drag over text to open **Highlight**, **Add note**, and **Copy**. Copy also works via **Ctrl+C** or **⌘C**, or by right-clicking the selection and choosing **Copy**. Click outside the popup to dismiss it. Click an existing highlight to reopen its note. The margin panel can move to either side. **Page note** can reference any page, including an image-only scan. Text selection requires a selectable PDF text layer.
 - Use **↑ / ↓** or **← / →** to move one page at a time across decks, regardless of page size. Advancing by scrolling or pressing **↓ / →** marks the rendered page you leave as read. A page also counts as read after eight focused seconds in one visit. The check button marks or unmarks it manually.

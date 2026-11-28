@@ -11,8 +11,10 @@ import sys
 import tempfile
 import threading
 from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from study import Study
+from drop_import import import_drop
 from spotify import spotify
 from x11_window import find_window, handle_window
 
@@ -41,11 +43,26 @@ def picker(*args):
     raise ValueError(result.stderr.strip() or "Folio couldn’t open the file dialog.")
 
 
+def ozone_platform(environment):
+    override = environment.get("FOLIO_OZONE_PLATFORM")
+    if override:
+        if override not in {"x11", "wayland"}:
+            raise ValueError("FOLIO_OZONE_PLATFORM must be x11 or wayland.")
+        return override
+    session = environment.get("XDG_SESSION_TYPE")
+    if session == "wayland" or (not session and environment.get("WAYLAND_DISPLAY")):
+        return "wayland"
+    if environment.get("DISPLAY"):
+        return "x11"
+    return None
+
+
 class LocalReader(ThreadingHTTPServer):
     def __init__(self, browser=None, profile=None, study=None):
         self.study = study if study is not None else Study()
         self.browser = browser
         self.profile = profile
+        self.platform = ozone_platform(os.environ) if browser else None
         self.secret = secrets.token_urlsafe(32)
         self.windows = {}
         self.native_windows = {}
@@ -63,9 +80,9 @@ class LocalReader(ThreadingHTTPServer):
 
     def open_window(self, initial):
         _, url = self.register_window(initial)
-        # Where X11 or XWayland is available, the dock can match our explicit
-        # window class to StartupWMClass in Folio's desktop entry.
-        platform = ["--ozone-platform=x11"] if os.environ.get("DISPLAY") else []
+        # Wayland sessions commonly also advertise DISPLAY via XWayland.
+        # Match the file manager's native protocol for desktop drops.
+        platform = [f"--ozone-platform={self.platform}"] if self.platform else []
         return subprocess.Popen([
             self.browser, f"--user-data-dir={self.profile}", f"--app={url}",
             f"--class={APP_ID}", *platform, "--window-size=1360,900",
@@ -76,6 +93,8 @@ class LocalReader(ThreadingHTTPServer):
     def dispatch(self, window, method, args):
         if method == "spotify":
             return spotify(*args)
+        if method == "dropped_uri":
+            return dropped_uri(*args)
         if method in STUDY_METHODS:
             return getattr(self.study, method)(*args)
         if method == "boot":
@@ -85,6 +104,8 @@ class LocalReader(ThreadingHTTPServer):
             self.ready.set()
             return True
         if method == "enableWindowControls":
+            if self.platform != "x11":
+                return False
             native = find_window(f"{WINDOW_TITLE} [{window[:8]}]", APP_ID)
             if native:
                 with self.lock:
@@ -156,19 +177,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = self.route()
-        if not route or route[1] != "rpc":
+        if not route or route[1] not in {"rpc", "drop"}:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
+        dropping = route[1] == "drop"
+        media_type = "application/octet-stream" if dropping else "application/json"
         if (self.headers.get("Origin") != self.server.origin
-                or self.headers.get_content_type() != "application/json"):
+                or self.headers.get_content_type() != media_type):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 8 * 1024 * 1024:
-                raise ValueError("Invalid request size.")
-            data = json.loads(self.rfile.read(length))
-            value = self.server.dispatch(route[0], data["method"], data["args"])
+            if dropping:
+                self.connection.settimeout(45)
+                value = import_drop(self.rfile, length)
+            else:
+                if not 0 < length <= 8 * 1024 * 1024:
+                    raise ValueError("Invalid request size.")
+                data = json.loads(self.rfile.read(length))
+                value = self.server.dispatch(route[0], data["method"], data["args"])
             response = {"value": value}
         except (OSError, ValueError, KeyError, TypeError, TimeoutError) as error:
             response = {"error": str(error)}
@@ -197,6 +224,17 @@ def initial_selection(source):
         return None
     path = Path(source).expanduser().resolve(strict=True)
     return {"path": str(path), "kind": "folder" if path.is_dir() else "file"}
+
+
+def dropped_uri(uri):
+    url = urlsplit(uri)
+    if (url.scheme != "file" or url.netloc.lower() not in {"", "localhost"}
+            or url.query or url.fragment or not url.path.startswith("/") or url.path.startswith("//")):
+        raise ValueError("Drop a local study folder or document.")
+    path = Path(url2pathname(url.path))
+    if not path.is_absolute() or (os.name == "nt" and path.drive.startswith("\\")):
+        raise ValueError("Drop a local study folder or document.")
+    return initial_selection(path)
 
 
 def main():
