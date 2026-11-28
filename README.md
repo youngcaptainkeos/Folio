@@ -29,7 +29,16 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-ut
 ./Folio --install
 ```
 
-The Linux launcher uses Chrome, Brave, or Chromium when available. It matches the desktop session for file-manager drag and drop, and on Wayland Chromium uses the system title bar. GTK is the fallback when there is no compatible browser. Use `FOLIO_ENGINE=webkit ./Folio` to try GTK explicitly or `FOLIO_BROWSER=brave-browser ./Folio` to choose a browser. Install `libreoffice-impress` for PowerPoint conversion. On Linux systems with the Qt runtime available, `python3 bootstrap.py` starts the same edition used on macOS and Windows.
+The Linux launcher uses Chrome, Brave, or Chromium when available. It matches the desktop session for file-manager drag and drop, and on Wayland Chromium uses the system title bar. GTK is the fallback when there is no compatible browser. Use `FOLIO_ENGINE=webkit ./Folio` to try GTK explicitly or `FOLIO_BROWSER=brave-browser ./Folio` to choose a browser. Install `libreoffice-impress` for PowerPoint conversion.
+
+To use Folio’s own window buttons on Linux Wayland, use the Qt edition. It uses the same reader and library as the other editions. On Zorin or Ubuntu, install the runtime prerequisites once, then open Folio from the extracted release:
+
+```sh
+sudo apt install python3-venv libegl1 libgl1 libxcb-cursor0
+./Folio --qt
+```
+
+The first Qt launch downloads the Python desktop dependencies. After checking the Qt window, run `./Folio --install --qt` to select it for the applications menu. To switch the menu back to Chromium, run `./Folio --install`.
 
 ### Updating
 

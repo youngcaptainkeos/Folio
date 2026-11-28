@@ -1,5 +1,6 @@
 """Native frameless window shell for the shared Folio reader."""
 from concurrent.futures import Future
+import os
 from pathlib import Path
 import re
 import sys
@@ -213,6 +214,9 @@ def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
         return 0
+    if sys.platform.startswith("linux") and (os.environ.get("XDG_SESSION_TYPE") == "wayland" or
+            (not os.environ.get("XDG_SESSION_TYPE") and os.environ.get("WAYLAND_DISPLAY"))):
+        os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Folio")
     app.setDesktopFileName(APP_ID)
