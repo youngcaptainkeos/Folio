@@ -4,18 +4,13 @@ set -eu
 launcher=$(readlink -f -- "$0")
 app_dir=$(CDPATH= cd -- "$(dirname -- "$launcher")" && pwd -P)
 if [ "${1:-}" = "--install" ]; then
-    case "${2:-}" in
-        "") launch_option="" ;;
-        --qt) launch_option=" --qt" ;;
-        *) printf 'Usage: Folio --install [--qt]\n' >&2; exit 2 ;;
-    esac
     data_root=${XDG_DATA_HOME:-"$HOME/.local/share"}
     install_dir="$data_root/folio-desktop"
     applications="$data_root/applications"
     mkdir -p "$install_dir/ui" "$applications"
     if [ "$app_dir" != "$install_dir" ]; then
         install -m 755 "$app_dir/Folio" "$install_dir/Folio"
-        install -m 644 "$app_dir/"*.py "$app_dir/requirements.txt" "$install_dir/"
+        install -m 644 "$app_dir/"*.py "$install_dir/"
         install -m 644 "$app_dir/ui/"* "$install_dir/ui/"
     fi
     exec_path=$(printf '%s' "$install_dir/Folio" | sed 's/[\\"$`]/\\&/g; s/%/%%/g')
@@ -24,7 +19,7 @@ if [ "${1:-}" = "--install" ]; then
 Type=Application
 Name=Folio
 Comment=Read and annotate study decks
-Exec="$exec_path"$launch_option %F
+Exec="$exec_path" %F
 Icon=$install_dir/ui/icon.svg
 Terminal=false
 Categories=Office;Viewer;
@@ -37,11 +32,6 @@ EOF
     fi
     printf 'Folio is ready in your applications menu.\n'
     exit 0
-fi
-
-if [ "${1:-}" = "--qt" ]; then
-    shift
-    exec /usr/bin/python3 -B "$app_dir/bootstrap.py" "$@"
 fi
 
 exec /usr/bin/python3 -B "$app_dir/chromium.py" "$@"

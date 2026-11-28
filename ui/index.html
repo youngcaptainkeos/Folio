@@ -209,7 +209,7 @@
 </dialog>
 
 <main id="home" class="home">
-  <section id="homeDrop" class="hero" aria-describedby="homeDropHint">
+  <section class="hero">
     <div class="hero-content">
       <h1>Study library</h1>
       <p>Read, annotate, and track your progress across a whole folder of slides.</p>
@@ -217,7 +217,6 @@
         <button id="openFolder" class="button primary" type="button">Open study folder</button>
         <button id="openFile" class="button secondary" type="button">Open a document</button>
       </div>
-      <p id="homeDropHint" class="home-drop-hint" role="status">Drop a study folder, PDF, or PowerPoint here</p>
     </div>
   </section>
   <section id="recentSection" class="recent" hidden>
@@ -246,7 +245,6 @@
           <button class="icon" id="previous" type="button" title="Previous page (↑ or ←)" aria-label="Previous page"></button>
           <div class="page-number"><input id="pageInput" aria-label="Page across the open folder or document" title="Jump to an overall page" type="text" inputmode="numeric" autocomplete="off"><span id="pageTotal"></span></div>
           <button class="icon" id="next" type="button" title="Mark read and go to next page (↓ or →)" aria-label="Mark read and go to next page"></button>
-          <button class="icon" id="readingBack" type="button" title="Back to where I was" aria-label="Back to where I was" disabled></button>
           <button id="newWindow" class="icon" type="button" aria-label="Open deck in a new window" title="Open deck in a new window"></button>
         </div>
         <div class="tool-group tools-right">

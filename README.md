@@ -29,16 +29,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-ut
 ./Folio --install
 ```
 
-The Linux launcher uses Chrome, Brave, or Chromium when available. It matches the desktop session for file-manager drag and drop, and on Wayland Chromium uses the system title bar. GTK is the fallback when there is no compatible browser. Use `FOLIO_ENGINE=webkit ./Folio` to try GTK explicitly or `FOLIO_BROWSER=brave-browser ./Folio` to choose a browser. Install `libreoffice-impress` for PowerPoint conversion.
-
-To use Folio’s own window buttons on Linux Wayland, use the Qt edition. It uses the same reader and library as the other editions. On Zorin or Ubuntu, install the runtime prerequisites once, then open Folio from the extracted release:
-
-```sh
-sudo apt install python3-venv libegl1 libgl1 libxcb-cursor0
-./Folio --qt
-```
-
-The first Qt launch downloads the Python desktop dependencies. After checking the Qt window, run `./Folio --install --qt` to select it for the applications menu. To switch the menu back to Chromium, run `./Folio --install`.
+Folio’s Linux launcher uses an installed Chrome, Brave, or Chromium. It falls back to GTK and WebKitGTK when a compatible browser is unavailable. To choose a browser, run `FOLIO_BROWSER=brave-browser ./Folio`. Install `libreoffice-impress` for PowerPoint conversion. On other Linux distributions with the Qt runtime available, try the same desktop edition used on macOS and Windows with `python3 bootstrap.py`.
 
 ### Updating
 
@@ -48,14 +39,12 @@ Extract or clone the new release and launch it using the instructions above. If 
 
 - **Open study folder** loads the PDFs and PowerPoint decks in the selected folder. It sorts numeric components naturally, so 2.9 comes before 2.10. Scroll directly into the next deck or select it in the collapsible index. When you reopen a folder, choose **Continue** or **Reset progress**.
 - **Open a document** opens a standalone PDF or PowerPoint, including an already-merged PDF. Use the pop-out button beside the page counter to open the current deck and page in a separate window. Reading in a folder's pop-out updates the folder's progress.
-- Drop one study folder, PDF, or PowerPoint onto **Home**. Folio opens the original when the file manager provides its local path. If Chromium or Qt supplies only the contents, Folio keeps a local copy and reuses it when you drop identical content again. You can open the original from **Recent** or the file picker to use progress already saved for it.
 - Use **+** in the top bar to open Home, where you can choose a folder, a document, or a recent item. Switch tabs without losing your page or zoom. Use the pencil to save a display name such as **DBMS Unit 4**, or **×** to close the tab.
 - Double-click a word or drag over text to open **Highlight**, **Add note**, and **Copy**. Copy also works via **Ctrl+C** or **⌘C**, or by right-clicking the selection and choosing **Copy**. Click outside the popup to dismiss it. Click an existing highlight to reopen its note. The margin panel can move to either side. **Page note** can reference any page, including an image-only scan. Text selection requires a selectable PDF text layer.
 - Use **↑ / ↓** or **← / →** to move one page at a time across decks, regardless of page size. Advancing by scrolling or pressing **↓ / →** marks the rendered page you leave as read. A page also counts as read after eight focused seconds in one visit. The check button marks or unmarks it manually.
 - Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
 - Use **Reset progress** in the deck sidebar or expanded progress pill to clear both progress counts for the current collection. Your reading position, study time, bookmarks, and notes are kept.
 - The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
-- Use **Back to where I was** beside the page counter after jumping to a bookmark, deck, slide number, or search result. It restores the prior slide, scroll position, and zoom. Each tab keeps its own history while it is open. Stepping through matches for the same search keeps a single return point.
 - Press **B** or use the bookmark icon to save or edit the active page’s bookmark with an optional title and description. Jump to it or delete it from **Bookmarks** in the sidebar. Change the shortcut under **Settings → Hotkeys**.
 - Choose **Settings → Page layout → Two pages side by side** to read in spreads. Each deck starts a new spread. An odd last page sits alone. Click either page or use the arrow keys to select it. Bookmarks, page notes, and focused reading time follow the selected page. When both pages are unbookmarked, the bookmark dialog can save both as separate entries.
 - Use **Ctrl+F** or **⌘F** to search selectable text across the current PDF or folder, including converted PowerPoint decks. Use **Enter** and **Shift+Enter** to move between matches, or **Esc** to close search. Image-only slides require a text layer to be searchable.
@@ -65,7 +54,7 @@ Extract or clone the new release and launch it using the instructions above. If 
 - While Folio has focus, use **Alt+Shift+J** for previous track, **Alt+Shift+K** for play or pause, and **Alt+Shift+L** for next track. Use **Option** instead of Alt on macOS. Reassign these in **Settings → Hotkeys**.
 - Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
 - Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
-- Minimize, maximize, and close are in the Folio header on macOS, Windows, and Linux with the native GTK window. The Linux Chromium window also supports these controls on X11 with `wmctrl` and `xprop` installed. Drag an empty area of the header to move the window.
+- Minimize, maximize, and close are in the Folio header on macOS and Windows, and on Linux X11 or XWayland when `wmctrl` and `xprop` are installed. Drag an empty area of the header to move the window.
 - Pinch in or out over a slide, press **+ / −**, or use the toolbar zoom buttons. **Alt+0** fits the page to the available width. **Settings → Hotkeys** lets you reassign shortcuts and restore defaults. By default, **Alt+↑ / ↓** navigates pages and **Alt+I** toggles the deck index.
 - The estimate updates once a second while progress details are open and once a minute while they are closed in the visible reader. It uses focused time on completed pages and the share of elapsed time spent reading. The per-page timer pauses when you switch away from Folio. Elapsed time continues while the collection is open in the reader. Folio saves both clocks when you reopen the collection. Use **Reset clock** in the expanded progress pill to clear its timers and restart the estimate while keeping your reading progress, notes, and bookmarks.
 - Choose a theme such as **Cocoa & Parchment**, **Lavender Hush**, or **Moonlit Denim** under **Settings → Appearance**. Switch between light and dark from Settings or the header while keeping your selected theme. Many palettes are adapted from VS Code’s built-in themes, with a Folio-designed counterpart where the source ships only one mode. The half-filled circle beside the zoom controls switches the slide content independently. [VS Code built-in theme source](https://github.com/microsoft/vscode/tree/main/extensions)
