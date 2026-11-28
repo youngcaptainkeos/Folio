@@ -10,7 +10,6 @@ const icons = {
   new: '<path d="M13 4h7v7m0-7-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   left: '<path d="m15 5-7 7 7 7"/>',
   right: '<path d="m9 5 7 7-7 7"/>',
-  readingBack: '<path d="M9 6 3 12l6 6M3 12h12a5 5 0 0 1 5 5v2"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   minus: '<path d="M5 12h14"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
@@ -389,6 +388,12 @@ function sameReadingLocation(a, b) {
     Math.abs(a.scrollLeft - b.scrollLeft) < 1;
 }
 
+function updateReadingBack() {
+  const history = activeTab?.readingHistory;
+  const here = history?.length ? readingLocation() : null;
+  $("readingBack").hidden = $("reader").hidden || !history?.some(location => !sameReadingLocation(location, here));
+}
+
 function rememberReadingLocation(location) {
   if (!location) return;
   const history = activeTab.readingHistory;
@@ -396,7 +401,7 @@ function rememberReadingLocation(location) {
     history.push(location);
     if (history.length > 30) history.shift();
   }
-  $("readingBack").disabled = false;
+  updateReadingBack();
 }
 
 function goBackInReading() {
@@ -405,8 +410,10 @@ function goBackInReading() {
   const here = readingLocation();
   while (history.length && sameReadingLocation(history.at(-1), here)) history.pop();
   const location = history.pop();
-  $("readingBack").disabled = !history.length;
-  if (!location) return;
+  if (!location) {
+    updateReadingBack();
+    return;
+  }
 
   deckIntention += 1;
   closeFind(false);
@@ -417,6 +424,7 @@ function goBackInReading() {
   const sameLayout = pageLayout === settings.pageLayout;
   placePage(doc, number, sameLayout ? offset : undefined);
   if (sameLayout) $("scroll").scrollLeft = scrollLeft;
+  updateReadingBack();
   $("scroll").focus({preventScroll:true});
 }
 
@@ -723,6 +731,7 @@ function placePage(doc, number, offset = -14) {
 
 function assessScroll() {
   scrollFrame = 0;
+  updateReadingBack();
   if (!collection || performance.now() < ignoreScrollUntil || $("reader").hidden || drag) return;
   const bounds = $("scroll").getBoundingClientRect();
   const scroll = $("scroll");
@@ -991,7 +1000,7 @@ function updateHeader() {
   const index = collection?.docs.indexOf(doc) ?? 0;
   $("previous").disabled = !current || (index === 0 && current.number <= 1);
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
-  $("readingBack").disabled = !activeTab?.readingHistory.length;
+  updateReadingBack();
   $("notesButton").disabled = !doc?.total;
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
@@ -1595,6 +1604,7 @@ function selectFind(index) {
     }
     jumpTo(match.doc, match.page);
     revealFindMatch(match.doc.sheets[match.page - 1]);
+    updateReadingBack();
   });
 }
 
@@ -2012,7 +2022,7 @@ async function exportNotes() {
 }
 
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
-Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", readingBack:"readingBack", markRead:"check",
+Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
