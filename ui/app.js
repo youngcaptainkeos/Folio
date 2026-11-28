@@ -391,7 +391,7 @@ function sameReadingLocation(a, b) {
 function updateReadingBack() {
   const history = activeTab?.readingHistory;
   const here = history?.length ? readingLocation() : null;
-  $("readingBack").hidden = $("reader").hidden || !history?.some(location => !sameReadingLocation(location, here));
+  $("readingBack").disabled = $("reader").hidden || !history?.some(location => !sameReadingLocation(location, here));
 }
 
 function rememberReadingLocation(location) {
