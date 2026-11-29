@@ -375,7 +375,7 @@ function rememberTab() {
   const scroll = $("scroll");
   const sheet = current?.doc.sheets?.[current.number - 1];
   activeTab.view = {
-    current, zoom, selectedNote, noteSide, elapsed:Date.now() - sessionStart, sessionFocus, visitMillis, suppressAutoRead,
+    current, zoom, selectedNote, noteSide, elapsed:studyElapsed(), sessionFocus, visitMillis, suppressAutoRead,
     pageLayout:settings.pageLayout,
     bookmarks:!$("bookmarkList").hidden, notes:!$("notes").hidden, progress:!$("progressDetails").hidden,
     offset:sheet ? scroll.getBoundingClientRect().top - sheet.getBoundingClientRect().top : null,
@@ -1016,6 +1016,7 @@ async function jumpToOverallPage(number) {
 
 let activePageSheet;
 function updateHeader() {
+  updateStudyPauseButton();
   const doc = current?.doc;
   const sheet = doc?.sheets?.[current.number - 1];
   if (sheet !== activePageSheet) {
@@ -1291,13 +1292,48 @@ function setStudyText(id, value) {
   if (element.textContent !== value) element.textContent = value;
 }
 
+function studyElapsed() {
+  if (sessionStart === null) return 0;
+  const end = activeTab?.studyPaused ? collection.clockCheckpoint : Date.now();
+  return end - sessionStart;
+}
+
+function updateStudyPauseButton() {
+  const paused = Boolean(activeTab?.studyPaused);
+  const button = $("pauseStudy");
+  button.disabled = !collection;
+  const title = paused ? "Resume study timer" : "Pause study timer";
+  if (button.title === title && button.firstElementChild) return;
+  button.title = title;
+  button.setAttribute("aria-label", button.title);
+  button.classList.toggle("study-paused", paused);
+  buttonIcon("pauseStudy", paused ? "play" : "pause");
+}
+
+$("pauseStudy").onclick = () => {
+  if (!collection || resettingClock) return;
+  if (activeTab.studyPaused) {
+    const elapsed = studyElapsed();
+    collection.clockCheckpoint = Date.now();
+    sessionStart = collection.clockCheckpoint - elapsed;
+    activeTab.studyPaused = false;
+  } else {
+    clock();
+    flushTime(true);
+    activeTab.studyPaused = true;
+  }
+  lastTick = performance.now();
+  updateStudyPauseButton();
+  updateClocks(true);
+};
+
 function updateClocks(forceEstimate = false) {
   if (!collection || document.hidden || $("reader").hidden) return;
   const detailsOpen = !$("progressDetails").hidden && !controlsHidden;
-  const elapsed = sessionStart ? Date.now() - sessionStart : 0;
+  const elapsed = studyElapsed();
   if (detailsOpen) {
     setStudyText("pageClock", formatTime(current?.doc.pages?.[current.number]?.[0] || 0) +
-      (focused && ready ? "" : " · paused"));
+      (focused && ready && !activeTab?.studyPaused ? "" : " · paused"));
     setStudyText("focusClock", formatTime(sessionFocus));
     setStudyText("elapsedClock", formatTime(elapsed));
   }
@@ -1318,7 +1354,7 @@ function updateClocks(forceEstimate = false) {
   }
   if (detailsOpen) {
     setStudyText("estimate", estimate);
-    setStudyText("estimateHint", hint);
+    setStudyText("estimateHint", activeTab?.studyPaused ? "Study timer paused. Break time is excluded." : hint);
   }
 }
 
@@ -1346,7 +1382,7 @@ function clock() {
   const now = performance.now();
   const delta = Math.min(1500, Math.max(0, Math.round(now - lastTick)));
   lastTick = now;
-  if (resettingClock || !focused || document.hidden || $("reader").hidden || !ready || !current?.doc.total ||
+  if (resettingClock || activeTab?.studyPaused || !focused || document.hidden || $("reader").hidden || !ready || !current?.doc.total ||
       document.querySelector?.("dialog[open]")) return;
   const {doc, number} = current;
   const {scope} = collection;
@@ -1364,7 +1400,7 @@ function clock() {
 }
 
 function flushStudyClock(force, send = save) {
-  if (resettingClock || !collection?.clock || $("reader").hidden) return;
+  if (resettingClock || activeTab?.studyPaused || !collection?.clock || $("reader").hidden) return;
   const now = Date.now();
   const start = collection.clockCheckpoint;
   if (now <= start || (!force && now - start < 15000)) return;
@@ -2747,6 +2783,7 @@ $("expandHeader").onclick = () => setHeaderCollapsed(false);
 $("focusExit").onclick = () => setControlsHidden(false);
 $("openFolder").insertAdjacentHTML("afterbegin",icon("folder"));
 $("openFile").insertAdjacentHTML("afterbegin",icon("file"));
+updateStudyPauseButton();
 buttonIcon("addPageNote", "plus");
 buttonIcon("captureDiagram", "fullscreen");
 $("exportNotes").insertAdjacentHTML("afterbegin",icon("export"));

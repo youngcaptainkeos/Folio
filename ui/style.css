@@ -468,3 +468,5 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
   .note-split { grid-template-columns:minmax(0,1fr); }
   .note-detail { border-inline-start:0; border-top:1px solid var(--line); }
 }
+
+#pauseStudy.study-paused { color:var(--aux); background:var(--raised); }
