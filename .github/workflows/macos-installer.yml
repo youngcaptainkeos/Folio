@@ -1,0 +1,111 @@
+name: macOS installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths:
+      - '.github/workflows/macos-installer.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  disk-image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    env:
+      FOLIO_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bundle Folio and its runtime
+        run: |
+          test "$(uname -m)" = "$FOLIO_ARCH"
+          python -m pip install --only-binary=:all: -r requirements.txt "pyinstaller>=6,<7"
+          python -m PyInstaller --noconfirm --name Folio --onedir --windowed \
+            --target-arch "$FOLIO_ARCH" --osx-bundle-identifier io.folioreader.Folio \
+            --add-data "ui:ui" qt_desktop.py
+      - name: Build the disk image
+        run: |
+          version=1.3.44
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          fi
+          mkdir -p dist/disk-image
+          mv dist/Folio.app dist/disk-image/
+          ln -s /Applications dist/disk-image/Applications
+          hdiutil create -volname Folio -srcfolder dist/disk-image -format UDZO \
+            "dist/Folio_${version}_macOS_${FOLIO_ARCH}.dmg"
+      - name: Install from disk image and open a PDF
+        run: |
+          image=(dist/*.dmg)
+          work="$(mktemp -d)"
+          pid=
+          cleanup() {
+            if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi
+            hdiutil detach "$work/mounted" >/dev/null 2>&1 || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          hdiutil attach "${image[0]}" -nobrowse -readonly -mountpoint "$work/mounted"
+          test "$(readlink "$work/mounted/Applications")" = /Applications
+          mkdir "$work/Applications"
+          ditto "$work/mounted/Folio.app" "$work/Applications/Folio.app"
+          export FOLIO_DATA_DIR="$work/state" FOLIO_CACHE_DIR="$work/cache"
+          PYTHONPATH=tests python -c 'from pathlib import Path; from test_study import sample_pdf; import sys; sample_pdf(Path(sys.argv[1]))' "$work/sample.pdf"
+          "$work/Applications/Folio.app/Contents/MacOS/Folio" "$work/sample.pdf" >"$work/launch.log" 2>&1 &
+          pid=$!
+          for attempt in {1..45}; do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            if python -c 'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro", uri=True); assert db.execute("SELECT 1 FROM recent WHERE title = ?", ("sample",)).fetchone()' "$FOLIO_DATA_DIR/study.sqlite" 2>/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$work/launch.log"
+          echo "Folio did not open the sample PDF in time."
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-macOS-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish:
+    needs: disk-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Folio-macOS-*
+          merge-multiple: true
+      - name: Publish verified disk images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          images=(Folio_*_macOS_*.dmg)
+          test "${#images[@]}" -eq 2
+          version="${images[0]#Folio_}"
+          version="${version%%_*}"
+          tag="v$version"
+          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Folio $version" --notes "Desktop installers for Folio. Python is included."
+          fi
+          gh release upload "$tag" "${images[@]}"
