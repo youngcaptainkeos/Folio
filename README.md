@@ -207,6 +207,27 @@ If a PowerPoint file fails to convert, check that LibreOffice Impress can open i
 
 ---
 
+## Build Linux packages locally
+
+On an x86-64 Debian-based build machine, install the system dependencies listed in the [Linux build workflow](.github/workflows/linux-appimage.yml). Create a Python 3.12 virtual environment and install the same packaging dependencies as CI:
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --only-binary=:all: -r requirements.txt 'PySide6==6.10.2' 'pyinstaller>=6,<7'
+```
+
+From the repository root, run both commands with the version you want to keep:
+
+```sh
+FOLIO_BUILD_PYTHON=python bash packaging/build-appimage.sh 1.3.47
+sh packaging/build-deb.sh 1.3.47
+```
+
+Both packages go to `dist/`. Different version numbers produce separate files. The AppImage build downloads LibreOffice and AppImage tooling, and GitHub Actions uses the same scripts. Tagged builds publish the packages to the matching GitHub release.
+
+---
+
 ## Development checks
 
 Run `python -m unittest discover -s tests -v` and `node --check ui/app.js` from the project root. The GitHub Actions workflow runs the shared checks on Linux, macOS, and Windows. To test a packaged change, also launch Folio on the target OS and open a PDF and a PowerPoint deck.
