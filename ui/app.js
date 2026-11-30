@@ -1302,7 +1302,9 @@ function studyElapsed() {
 function updateStudyPauseButton() {
   const paused = Boolean(activeTab?.studyPaused);
   const button = $("pauseStudy");
-  button.disabled = !collection;
+  const progressButton = $("pauseStudyProgress");
+  button.disabled = progressButton.disabled = !collection;
+  setStudyText("pauseStudyProgress", paused ? "Resume timer" : "Pause timer");
   const title = paused ? "Resume study timer" : "Pause study timer";
   if (button.title === title && button.firstElementChild) return;
   button.title = title;
@@ -1311,7 +1313,7 @@ function updateStudyPauseButton() {
   buttonIcon("pauseStudy", paused ? "play" : "pause");
 }
 
-$("pauseStudy").onclick = () => {
+$("pauseStudy").onclick = $("pauseStudyProgress").onclick = () => {
   if (!collection || resettingClock) return;
   if (activeTab.studyPaused) {
     const elapsed = studyElapsed();
