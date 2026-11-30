@@ -12,70 +12,63 @@ Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS
 
 ## Install
 
-Get the installers from [Folio releases on GitHub](https://github.com/youngcaptainkeos/Folio/releases). Starting with Folio 1.3.45, the Windows and macOS installers include Python and LibreOffice for offline PowerPoint conversion.
-
----
+Download Folio from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases). Choose the file for your operating system.
 
 ### Windows
 
-1. Download the Windows `Setup.exe` from the release assets.
-2. Double-click the downloaded file and follow the setup prompts.
-3. Open the **Start menu**, search for **Folio**, and launch it.
+1. Download the Windows `Setup.exe` and double-click it.
+2. Follow the prompts, then open **Start → Folio**.
 
-Windows may show a publisher warning because the installer is unsigned.
+Python and the PowerPoint converter are included in version 1.3.45 and later. Windows may show a publisher warning because Setup is unsigned.
 
 ---
 
 ### macOS
 
-1. Open **Apple menu → About This Mac** and check the chip or processor. Download the `macOS_arm64.dmg` asset for an Apple M-series chip, or the `macOS_x86_64.dmg` asset for an Intel processor.
-2. Open the downloaded `.dmg` and drag **Folio** into **Applications**.
-3. Open **Folio** from **Applications** or Spotlight.
+1. In **Apple menu → About This Mac**, check your chip. Download the `arm64.dmg` for Apple silicon or the `x86_64.dmg` for Intel.
+2. Open the DMG and drag **Folio** into **Applications**. Open Folio from there or from Spotlight.
 
-The app is not Apple-notarized. If macOS blocks the first launch, review [Apple’s guidance on opening apps safely](https://support.apple.com/102445) and confirm that you downloaded it from the Folio GitHub release.
+Python and the PowerPoint converter are included in version 1.3.45 and later. If macOS blocks the first launch, confirm the download came from Folio’s GitHub release and see [Apple’s guidance](https://support.apple.com/102445). The app is not Apple-notarized.
 
 ---
 
 ### Linux
 
-**Choose one method.** Each option below is a complete way to start using Folio on Linux.
+**Choose one.** [Debian package](#debian-package) · [AppImage](#appimage) · [GitHub source](#github-source)
 
-| Method | When to use it |
-| --- | --- |
-| [1. Run the AppImage](#1-run-the-appimage) | Launch Folio from a single downloadable file. |
-| [2. Install the Debian package](#2-install-the-debian-package) | Install on a Debian-based distribution and add Folio to your applications menu. |
-| [3. Install from GitHub source](#3-install-from-github-source) | Install directly from the repository on a Debian-based distribution. |
+#### Debian package
 
-[Find Folio in your applications menu](#find-folio-in-your-applications-menu)
-
-#### 1. Run the AppImage
-
-Download the Linux `AppImage` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). If you downloaded a ZIP from GitHub Actions, extract it and open the folder containing the AppImage. In your file manager, open a terminal **in that folder**. The folder name and location can vary.
-
-```sh
-chmod +x ./Folio_*_Linux_x86_64.AppImage
-./Folio_*_Linux_x86_64.AppImage --install
-```
-
-Keep one Folio AppImage in that folder when using the wildcard. The install command copies it to a stable location and adds **Folio** with its icon to your applications menu. Repeat the same command with a newer download to update. Your study data lives separately.
-
-For the earlier 1.3.47 **test build** without `--install`, download [install-appimage.sh](https://raw.githubusercontent.com/youngcaptainkeos/Folio/main/packaging/install-appimage.sh) into the same folder and run `sh ./install-appimage.sh ./Folio_*_Linux_x86_64.AppImage`.
-
-To run portably, double-click the executable AppImage instead. It includes the desktop runtime and offline PowerPoint converter. If FUSE is unavailable, add `--appimage-extract-and-run` before `--install` for integration, or use that flag alone to launch.
-
-#### 2. Install the Debian package
-
-**On Debian-based distributions**, download the `.deb` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). Open it in your software installer, or open a terminal in the download folder and run:
+On Debian-based distributions, download the `.deb` from the release assets and open it in your software installer. Or open a terminal **in the folder containing the downloaded file** and run:
 
 ```sh
 sudo apt install ./folio-reader_VERSION_all.deb
 ```
 
-Replace `VERSION` with the version shown in your downloaded filename. Installing through `apt` also installs Impress for PowerPoint support.
+Replace `VERSION` with the version in the filename. Setup adds **Folio** and its icon to your applications menu. `apt` also installs Impress for PowerPoint support.
 
-#### 3. Install from GitHub source
+#### AppImage
 
-On Debian-based distributions, install the system dependencies, clone the repository, and register Folio in your applications menu:
+1. Download the Linux x86-64 AppImage. If GitHub gave you a ZIP, extract it and open the resulting folder. In your file manager, go to the folder **where you can see the `.AppImage` file**, then choose **Open in Terminal**.
+2. With one Folio AppImage in that folder, run:
+
+   ```sh
+   chmod +x ./Folio_*_Linux_x86_64.AppImage
+   ./Folio_*_Linux_x86_64.AppImage --install
+   ```
+
+3. Open your **applications menu**, search for **Folio**, and launch it. The install command copies the AppImage to a stable location and registers the Folio icon. Run the same two commands from the new download’s folder when updating.
+
+For an **older test build without `--install`**, save [install-appimage.sh](https://raw.githubusercontent.com/youngcaptainkeos/Folio/main/packaging/install-appimage.sh) beside the AppImage. Open a terminal in that folder and run:
+
+```sh
+sh ./install-appimage.sh ./Folio_*_Linux_x86_64.AppImage
+```
+
+For **portable use**, make the AppImage executable and double-click it. Portable launch skips the applications-menu entry. If your system reports missing FUSE support, add `--appimage-extract-and-run` before `--install`, or use that flag on its own to launch.
+
+#### GitHub source
+
+On Debian-based distributions, install the dependencies and register the launcher:
 
 ```sh
 sudo apt update
@@ -85,41 +78,45 @@ cd Folio
 ./Folio --install
 ```
 
-Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
+Search for **Folio** in your applications menu. The Debian and source launchers use Chrome, Brave, or Chromium when available and fall back to GTK and WebKitGTK.
 
 #### Find Folio in your applications menu
 
-After installing the AppImage, the `.deb`, or the source launcher, open your applications menu and search for **Folio**. All three install a launcher with the Folio icon.
+If **Folio** is missing or has a generic icon after installation, sign out and back in. Unpin an old shortcut and pin the newly installed entry. If you switched from a per-user source or AppImage install to the Debian package, an old shortcut can take priority. Move it aside and sign out and back in:
 
-- **Missing entry or generic icon:** Sign out and back in to refresh your desktop's application and icon caches. If you pinned an older Folio shortcut, unpin it and pin the newly installed **Folio** entry.
-- **Old source install taking priority:** If you used `./Folio --install` before installing the `.deb`, a per-user launcher may take precedence. Move the old launcher out of the applications folder, then sign out and back in. This only moves a shortcut.
-
-  ```sh
-  launcher="${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.folioreader.Folio.desktop"
-  if [ -f "$launcher" ]; then
-    mv -i -- "$launcher" "$HOME/Folio-old-launcher.desktop"
-  fi
-  ```
-
-
+```sh
+launcher="${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.folioreader.Folio.desktop"
+if [ -f "$launcher" ]; then
+  mv -i -- "$launcher" "$HOME/Folio-old-launcher.desktop"
+fi
+```
 
 ---
 
-### Other installation details
+### Updating
 
-[Run from source](#run-from-source-on-windows-or-macos) · [Bundled PowerPoint converter](#bundled-powerpoint-converter)
+| Install method | How to update |
+| --- | --- |
+| Windows | Quit Folio and run the newer Setup executable. |
+| macOS | Quit Folio and replace it in **Applications** with the app from the newer DMG. |
+| Linux AppImage | Run the newer AppImage with `--install`, or replace the old file if you run it portably. |
+| Linux Debian package | Install the newer `.deb` through your software installer or `apt`. |
+| Linux source | Pull the latest changes and run `./Folio --install` again. |
+
+Your notes, bookmarks, and progress are kept in the [study data folder](#data-and-troubleshooting).
+
+<details>
+<summary>Advanced setup and bundled software</summary>
 
 #### Run from source on Windows or macOS
 
-Install Python 3.12, then run `Folio.cmd` on Windows or `python3 bootstrap.py` from the Folio folder on macOS. The first run downloads the desktop dependencies. Install LibreOffice separately if you need PowerPoint support when running from source.
+Install Python 3.12, then run `Folio.cmd` on Windows or `python3 bootstrap.py` on macOS from the source folder. The first run downloads desktop dependencies. Install LibreOffice separately if you need PowerPoint support when running from source.
 
 #### Bundled PowerPoint converter
 
-Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bundle retains LibreOffice’s license notices. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) · [LibreOffice 26.8.3 source archives](https://download.documentfoundation.org/libreoffice/src/26.8.3/)
+Windows, macOS, and Linux AppImage builds bundle LibreOffice 26.8.3 for offline PowerPoint conversion and retain its license notices. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) · [Source archives](https://download.documentfoundation.org/libreoffice/src/26.8.3/)
 
-### Updating
-
-On Windows, close Folio and run the newer installer. Setup upgrades the existing installation and keeps your notes, bookmarks, and progress. On Linux, replace the older AppImage with the new one or install the newer `.deb`. On macOS, quit Folio and replace it in **Applications** with the app from the newer disk image. If you installed from Linux source, pull the latest changes and rerun `./Folio --install`.
+</details>
 
 ---
 
