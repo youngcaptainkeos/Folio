@@ -38,7 +38,7 @@ The app is not Apple-notarized. If macOS blocks the first launch, review [Apple�
 
 ### Linux
 
-[AppImage](#appimage) · [Debian package and source](#debian-package-and-source)
+[AppImage](#appimage) · [Debian package and source](#debian-package-and-source) · [Find Folio in your applications menu](#find-folio-in-your-applications-menu)
 
 #### AppImage
 
@@ -53,11 +53,13 @@ The AppImage includes the desktop runtime and the offline PowerPoint converter. 
 
 #### Debian package and source
 
-**If you have the Folio `.deb` package**, open a terminal in the folder containing the package and run:
+**On Debian-based distributions**, download the `.deb` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). Open it in your software installer, or open a terminal in the download folder and run:
 
 ```sh
-sudo apt install ./folio-reader_1.3.44_all.deb
+sudo apt install ./folio-reader_VERSION_all.deb
 ```
+
+Replace `VERSION` with the version shown in your downloaded filename. Installing through `apt` also installs Impress for PowerPoint support.
 
 **To install from GitHub on Debian-based distributions**, install the system dependencies, clone the repository, and register Folio in your applications menu:
 
@@ -69,7 +71,23 @@ cd Folio
 ./Folio --install
 ```
 
-After either installation, open **Folio** from your applications menu. Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
+Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
+
+#### Find Folio in your applications menu
+
+After installing the `.deb` or running `./Folio --install`, open your applications menu and search for **Folio**. Both methods install a launcher with the Folio icon.
+
+- **Missing entry or generic icon:** Sign out and back in to refresh your desktop's application and icon caches. If you pinned an older Folio shortcut, unpin it and pin the newly installed **Folio** entry.
+- **Old source install taking priority:** If you used `./Folio --install` before installing the `.deb`, a per-user launcher may take precedence. Move the old launcher out of the applications folder, then sign out and back in. This only moves a shortcut.
+
+  ```sh
+  launcher="${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.folioreader.Folio.desktop"
+  if [ -f "$launcher" ]; then
+    mv -i -- "$launcher" "$HOME/Folio-old-launcher.desktop"
+  fi
+  ```
+
+- **AppImage:** Double-click the executable file to launch. For an applications-menu entry, use your desktop's AppImage integration if available. On Debian-based distributions, the `.deb` registers Folio and its icon during installation.
 
 ---
 
