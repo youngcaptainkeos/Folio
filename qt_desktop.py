@@ -44,7 +44,9 @@ class ReaderWindow(QMainWindow):
         self.view.setPage(page)
         self.view.loadFinished.connect(self.on_load)
         self.setCentralWidget(self.view)
-        QApplication.instance().installEventFilter(self)
+        # A Python application-wide event filter can crash Qt WebEngine on macOS.
+        if sys.platform != "darwin":
+            QApplication.instance().installEventFilter(self)
         self.view.setUrl(QUrl(url))
 
     def eventFilter(self, receiver, event):
