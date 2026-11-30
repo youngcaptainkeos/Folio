@@ -46,7 +46,10 @@ class ReaderWindow(QMainWindow):
         self.view.loadFinished.connect(self.on_load)
         self.setCentralWidget(self.view)
         # A Python application-wide event filter can crash Qt WebEngine on macOS.
-        if sys.platform != "darwin":
+        self.scoped_gestures = sys.platform == "linux" and getattr(sys, "frozen", False)
+        if self.scoped_gestures:
+            self.view.installEventFilter(self)
+        elif sys.platform != "darwin":
             QApplication.instance().installEventFilter(self)
         self.view.setUrl(QUrl(url))
 
@@ -63,6 +66,9 @@ class ReaderWindow(QMainWindow):
         return super().eventFilter(receiver, event)
 
     def on_load(self, ok):
+        if ok and self.scoped_gestures:
+            if proxy := self.view.focusProxy():
+                proxy.installEventFilter(self)
         if not ok and not self.closing:
             QMessageBox.critical(self, "Folio", "Folio couldn’t open the local reader.")
             self.finish_close()
