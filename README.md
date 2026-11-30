@@ -66,7 +66,7 @@ Replace `VERSION` with the version in the filename. Installing the package adds 
    ./Folio_*_Linux_x86_64.AppImage --install
    ```
 
-The install command copies the AppImage to a stable location and registers the Folio icon. Run the same two commands from the new download’s folder when updating.
+The install command copies the AppImage to `~/.local/share/folio-appimage/Folio.AppImage` (or under `$XDG_DATA_HOME` if set) and registers the Folio icon. Once **Folio** launches from your applications menu, you can delete the downloaded AppImage and ZIP. If you run Folio portably, keep the file you launch. Run the same two commands from the new download’s folder when updating.
 
 For an **older test build without `--install`**, save [install-appimage.sh](https://raw.githubusercontent.com/youngcaptainkeos/Folio/main/packaging/install-appimage.sh) beside the AppImage. Open a terminal in that folder and run:
 
