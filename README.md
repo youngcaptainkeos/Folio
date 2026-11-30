@@ -38,7 +38,7 @@ The app is not Apple-notarized. If macOS blocks the first launch, review [Apple�
 
 ### Linux
 
-[AppImage](#appimage) · [Ubuntu or Zorin OS packages and source](#ubuntu-or-zorin-os-packages-and-source)
+[AppImage](#appimage) · [Debian package and source](#debian-package-and-source)
 
 #### AppImage
 
@@ -51,7 +51,7 @@ chmod +x Folio_*_Linux_x86_64.AppImage
 
 The AppImage includes the desktop runtime and the offline PowerPoint converter. If your system reports that FUSE is unavailable, launch with `./Folio_*_Linux_x86_64.AppImage --appimage-extract-and-run`.
 
-#### Ubuntu or Zorin OS packages and source
+#### Debian package and source
 
 **If you have the Folio `.deb` package**, open a terminal in the folder containing the package and run:
 
@@ -59,7 +59,7 @@ The AppImage includes the desktop runtime and the offline PowerPoint converter. 
 sudo apt install ./folio-reader_1.3.44_all.deb
 ```
 
-**To install from GitHub**, install the system dependencies, clone the repository, and register Folio in your applications menu:
+**To install from GitHub on Debian-based distributions**, install the system dependencies, clone the repository, and register Folio in your applications menu:
 
 ```sh
 sudo apt update
