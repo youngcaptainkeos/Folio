@@ -4,7 +4,7 @@ Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS
 
 **Install** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Updating](#updating) · [Uninstall](#uninstall)
 
-**Features** · [Reading and navigation](#reading-and-navigation) · [Notes and diagrams](#notes-and-diagrams) · [Progress and timers](#progress-and-timers) · [Spotify](#spotify) · [Appearance and controls](#appearance-and-controls)
+[Features](#features)
 
 [Data and troubleshooting](#data-and-troubleshooting) · [Development checks](#development-checks)
 
@@ -157,53 +157,24 @@ If you ran Folio directly from an extracted source folder on Windows or macOS, r
 
 ## Features
 
-### Reading and navigation
+| | |
+| --- | --- |
+| **Read** | Open PDFs, PowerPoint decks, or entire study folders. Switch tabs, search text, bookmark pages, and rewind to your previous spot. |
+| **Annotate** | Highlight text, write margin notes, and capture diagrams. Review all notes alongside their source slides. |
+| **Track progress** | See pages read, study time, and an estimated finish time. Pause from the toolbar or progress panel. |
+| **Customize** | Choose a theme, read in two-page spreads, zoom, or hide the controls for slide-only reading. |
+| **Play music** | Control the Spotify desktop app from the toolbar or slide-only view. |
 
-- **Open study folder** loads the PDFs and PowerPoint decks in the selected folder. It sorts numeric components naturally, so 2.9 comes before 2.10. Scroll directly into the next deck or select it in the collapsible index. When you reopen a folder, choose **Continue** or **Reset progress**.
-- **Open a document** opens a standalone PDF or PowerPoint, including an already-merged PDF. Use the pop-out button beside the page counter to open the current deck and page in a separate window. Reading in a folder's pop-out updates the folder's progress.
-- Use **+** in the top bar to open Home, where you can choose a folder, a document, or a recent item. Switch tabs without losing your page or zoom. Use the pencil to save a display name such as **DBMS Unit 4**, or **×** to close the tab.
-- Use **↑ / ↓** or **← / →** to move one page at a time across decks, regardless of page size. Advancing by scrolling or pressing **↓ / →** marks the rendered page you leave as read. A page also counts as read after eight focused seconds in one visit. The check button marks or unmarks it manually.
-- The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
-- The rewind arrow sits beside the page counter. It becomes a clickable **Rewind me** button when you have an earlier reading position to return to, such as after jumping to a bookmark, deck, slide number, or search result. It restores the prior slide, scroll position, and zoom. Each tab keeps its own history while it is open. Stepping through matches for the same search keeps a single return point.
-- Press **B** or use the bookmark icon to save or edit the active page’s bookmark with an optional title and description. Jump to it or delete it from **Bookmarks** in the sidebar. Change the shortcut under **Settings → Hotkeys**.
-- Choose **Settings → Page layout → Two pages side by side** to read in spreads. Each deck starts a new spread. An odd last page sits alone. Click either page or use the arrow keys to select it. Bookmarks, page notes, and focused reading time follow the selected page. When both pages are unbookmarked, the bookmark dialog can save both as separate entries.
-- Use **Ctrl+F** or **⌘F** to search selectable text across the current PDF or folder, including converted PowerPoint decks. Use **Enter** and **Shift+Enter** to move between matches, or **Esc** to close search. Image-only slides require a text layer to be searchable.
+<details>
+<summary>Shortcuts and feature details</summary>
 
----
+- **Navigation:** Arrow keys move through pages, **B** bookmarks, and **Ctrl+F** or **⌘F** searches selectable text. The page field jumps across decks, and **Rewind me** restores your earlier page, scroll position, and zoom.
+- **Notes:** Select text for **Highlight**, **Add note**, or **Copy**. Use **Page note** on scans. **Capture diagram** saves part of a slide, and **All notes → Open in new tab** shows slides beside their notes. Click a captured diagram to zoom or go full screen.
+- **Timers:** **Cumulative** counts through the furthest page reached. **Pages read only** counts recorded reads. The finish estimate uses time on completed pages and the share of elapsed time spent reading. **Reset clock** clears the timers, while **Reset progress** clears reading counts.
+- **View:** **H** hides controls, **F** toggles full screen, **+ / −** zoom, and **Alt+0** fits the page. Use **Settings → Hotkeys** to reassign shortcuts. The half-filled circle changes slide brightness independently of the app theme. [Theme sources](https://github.com/microsoft/vscode/tree/main/extensions)
+- **Spotify:** Start playback in the Spotify desktop app, then click its artwork in Folio for playback, seek, and volume controls. **Alt+Shift+J / K / L** control previous, play or pause, and next. Use **Option** on macOS. macOS may prompt for Automation access. On Debian-based systems, the AppImage needs `python3-gi` for Spotify integration.
 
-### Notes and diagrams
-
-- Double-click a word or drag over text to open **Highlight**, **Add note**, and **Copy**. Copy also works via **Ctrl+C** or **⌘C**, or by right-clicking the selection and choosing **Copy**. Click outside the popup to dismiss it. Click an existing highlight to reopen its note. The margin panel can move to either side. **Page note** can reference any page, including an image-only scan. Text selection requires a selectable PDF text layer.
-- Open **All notes** from the deck sidebar or **Margin notes** to review the collection’s notes, highlights, and diagram captures by deck and page. Choose the page number to jump back to the source. In **Margin notes**, choose **Open** for the collection overview or **Open in new tab** for the complete collection with each source slide alongside its notes. **Open slide** returns to that slide in the original reader tab. Click a captured diagram in any notes view to zoom or enter fullscreen.
-- In **Margin notes**, choose the **Capture diagram** button and drag a rectangle around a diagram on one page. Folio saves the crop in a note with space for your comments. Press **Esc** to cancel.
-
----
-
-### Progress and timers
-
-- Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
-- Use **Pause timer** in the expanded progress pill or the pause icon in the header to take a break. Both controls stay in sync, and paused time is excluded from the estimate. Click outside the expanded pill to collapse it.
-- Use **Reset progress** in the deck sidebar or expanded progress pill to clear both progress counts for the current collection. Your reading position, study time, bookmarks, and notes are kept.
-- The estimate updates once a second while progress details are open and once a minute while they are closed in the visible reader. It uses focused time on completed pages and the share of elapsed time spent reading. The per-page timer pauses when you switch away from Folio. Elapsed time continues while the collection is open in the reader. Folio saves both clocks when you reopen the collection. Use **Reset clock** in the expanded progress pill to clear its timers and restart the estimate while keeping your reading progress, notes, and bookmarks.
-
----
-
-### Spotify
-
-- Play music in the Spotify desktop app to see the album art, track, artist, and controls between **Settings** and the theme toggle. When playback stops, the music icon opens a small status menu with **Resume Spotify** when available. The player moves beside **Expand header** when the header is collapsed. On Linux this uses the Spotify desktop app’s MPRIS session. The AppImage uses the system Python’s PyGObject bindings for Spotify controls. If those bindings are missing on a Debian-based distribution, install them with `sudo apt install python3-gi`. On macOS, allow Spotify control if macOS prompts for Automation access. Windows 10 (version 1809 or later) and Windows 11 use Spotify’s system media session.
-- Click the playing track or album art to open the expanded player with a larger cover, an animated ECG-style seek bar, playback controls, and volume. Drag the playhead or focus the seek bar and use the arrow keys to skip five seconds when the session supports seeking. On Windows the volume slider uses Spotify’s app volume in the Windows mixer.
-- With Spotify connected in slide-only view, use the bottom-right pill to go back a track, play or pause, or skip.
-- While Folio has focus, use **Alt+Shift+J** for previous track, **Alt+Shift+K** for play or pause, and **Alt+Shift+L** for next track. Use **Option** instead of Alt on macOS. Reassign these in **Settings → Hotkeys**.
-
----
-
-### Appearance and controls
-
-- Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
-- Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
-- On macOS, use the native window controls to minimize, maximize, and close Folio. On Windows and in the Linux AppImage, use the Folio header controls and drag an empty area of the header to move the window. The Linux source and Debian launchers also offer header controls on X11 or XWayland when `wmctrl` and `xprop` are installed.
-- Press **+ / −** or use the toolbar zoom buttons. You can also pinch over a slide on builds with gesture support. **Alt+0** fits the page to the available width. **Settings → Hotkeys** lets you reassign shortcuts and restore defaults. By default, **Alt+↑ / ↓** navigates pages and **Alt+I** toggles the deck index.
-- Choose a theme such as **Cocoa & Parchment**, **Lavender Hush**, or **Moonlit Denim** under **Settings → Appearance**. Switch between light and dark from Settings or the header while keeping your selected theme. Many palettes are adapted from VS Code’s built-in themes, with a Folio-designed counterpart where the source ships only one mode. The half-filled circle beside the zoom controls switches the slide content independently. [VS Code built-in theme source](https://github.com/microsoft/vscode/tree/main/extensions)
+</details>
 
 ---
 
