@@ -1,5 +1,6 @@
 """Native frameless window shell for the shared Folio reader."""
 from concurrent.futures import Future
+import os
 from pathlib import Path
 import re
 import sys
@@ -172,6 +173,11 @@ class DesktopWindows(QObject):
 
     def mark_started(self, key):
         self.windows[key].started = True
+        if marker := os.environ.get("FOLIO_STARTUP_MARKER"):
+            try:
+                Path(marker).touch()
+            except OSError:
+                pass
 
     def window_action(self, key, action):
         self.windows[key].action(action)
@@ -218,10 +224,14 @@ def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print("Usage: Folio [path to a PDF, PowerPoint, or study folder]")
         return 0
+    if sys.platform == "win32":
+        from ctypes import windll
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Folio")
     app.setDesktopFileName(APP_ID)
-    app.setWindowIcon(QIcon(str(UI / "icon.svg")))
+    packaged_icon = UI / "folio.png"
+    app.setWindowIcon(QIcon(str(packaged_icon if packaged_icon.is_file() else UI / "icon.svg")))
     desktop = DesktopWindows(app)
     try:
         selections = [initial_selection(source) for source in sys.argv[1:] or [None]]

@@ -5,20 +5,24 @@ from functools import lru_cache
 from io import BytesIO
 import threading
 
-import pypdfium2 as pdfium
+@lru_cache(maxsize=1)
+def pdfium():
+    # Loading the native renderer can wait until the first document is opened.
+    import pypdfium2
+    return pypdfium2
 
 # PDFium does not allow concurrent use, even for different documents.
 pdf_lock = threading.Lock()
 
 
 def page_sizes(source):
-    with pdf_lock, closing(pdfium.PdfDocument(source)) as pdf:
+    with pdf_lock, closing(pdfium().PdfDocument(source)) as pdf:
         return [pdf.get_page_size(index) for index in range(len(pdf))]
 
 
 def page_texts(source):
     with pdf_lock:
-        pdf = pdfium.PdfDocument(source)
+        pdf = pdfium().PdfDocument(source)
     try:
         with pdf_lock:
             total = len(pdf)
@@ -61,7 +65,7 @@ def page_words(page, bitmap):
             elif char:
                 try:
                     boxes.append(text.get_charbox(index))
-                except pdfium.PdfiumError:
+                except pdfium().PdfiumError:
                     continue
                 letters.append(char)
         finish_word()
@@ -70,7 +74,7 @@ def page_words(page, bitmap):
 
 @lru_cache(maxsize=12)
 def render_page(source, signature, number, resolution):
-    with pdf_lock, closing(pdfium.PdfDocument(source)) as pdf, closing(pdf[number - 1]) as page:
+    with pdf_lock, closing(pdfium().PdfDocument(source)) as pdf, closing(pdf[number - 1]) as page:
         scale = resolution / max(page.get_size())
         with closing(page.render(scale=scale)) as bitmap:
             buffer = BytesIO()
