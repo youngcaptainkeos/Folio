@@ -2,9 +2,19 @@
 
 Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS, and Windows. Open a folder to read its decks in order, or open individual documents in separate tabs. Your reading progress, bookmarks, and notes are saved on your computer.
 
+**Install** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Updating](#updating)
+
+**Features** · [Reading and navigation](#reading-and-navigation) · [Notes and diagrams](#notes-and-diagrams) · [Progress and timers](#progress-and-timers) · [Spotify](#spotify) · [Appearance and controls](#appearance-and-controls)
+
+[Data and troubleshooting](#data-and-troubleshooting) · [Development checks](#development-checks)
+
+---
+
 ## Install
 
 Get the installers from [Folio releases on GitHub](https://github.com/youngcaptainkeos/Folio/releases). Starting with Folio 1.3.45, the Windows and macOS installers include Python and LibreOffice for offline PowerPoint conversion.
+
+---
 
 ### Windows
 
@@ -14,6 +24,8 @@ Get the installers from [Folio releases on GitHub](https://github.com/youngcapta
 
 Windows may show a publisher warning because the installer is unsigned.
 
+---
+
 ### macOS
 
 1. Open **Apple menu → About This Mac** and check the chip or processor. Download the `macOS_arm64.dmg` asset for an Apple M-series chip, or the `macOS_x86_64.dmg` asset for an Intel processor.
@@ -22,7 +34,13 @@ Windows may show a publisher warning because the installer is unsigned.
 
 The app is not Apple-notarized. If macOS blocks the first launch, review [Apple’s guidance on opening apps safely](https://support.apple.com/102445) and confirm that you downloaded it from the Folio GitHub release.
 
-### Linux (x86-64 AppImage)
+---
+
+### Linux
+
+[AppImage](#appimage) · [Ubuntu or Zorin OS packages and source](#ubuntu-or-zorin-os-packages-and-source)
+
+#### AppImage
 
 Download the Linux `AppImage` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). In the file manager, allow the downloaded file to run as a program, then double-click it. From a terminal in the download folder:
 
@@ -33,7 +51,7 @@ chmod +x Folio_*_Linux_x86_64.AppImage
 
 The AppImage includes the desktop runtime and the offline PowerPoint converter. If your system reports that FUSE is unavailable, launch with `./Folio_*_Linux_x86_64.AppImage --appimage-extract-and-run`.
 
-### Linux (Ubuntu or Zorin OS packages and source)
+#### Ubuntu or Zorin OS packages and source
 
 **If you have the Folio `.deb` package**, open a terminal in the folder containing the package and run:
 
@@ -53,11 +71,17 @@ cd Folio
 
 After either installation, open **Folio** from your applications menu. Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
 
-### Run from source on Windows or macOS
+---
+
+### Other installation details
+
+[Run from source](#run-from-source-on-windows-or-macos) · [Bundled PowerPoint converter](#bundled-powerpoint-converter)
+
+#### Run from source on Windows or macOS
 
 Install Python 3.12, then run `Folio.cmd` on Windows or `python3 bootstrap.py` from the Folio folder on macOS. The first run downloads the desktop dependencies. Install LibreOffice separately if you need PowerPoint support when running from source.
 
-### Bundled PowerPoint converter
+#### Bundled PowerPoint converter
 
 Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bundle retains LibreOffice’s license notices. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) · [LibreOffice 26.8.3 source archives](https://download.documentfoundation.org/libreoffice/src/26.8.3/)
 
@@ -65,32 +89,59 @@ Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bund
 
 On Windows, close Folio and run the newer installer. Setup upgrades the existing installation and keeps your notes, bookmarks, and progress. On Linux, replace the older AppImage with the new one or install the newer `.deb`. On macOS, quit Folio and replace it in **Applications** with the app from the newer disk image. If you installed from Linux source, pull the latest changes and rerun `./Folio --install`.
 
-## Study a folder
+---
+
+## Features
+
+### Reading and navigation
 
 - **Open study folder** loads the PDFs and PowerPoint decks in the selected folder. It sorts numeric components naturally, so 2.9 comes before 2.10. Scroll directly into the next deck or select it in the collapsible index. When you reopen a folder, choose **Continue** or **Reset progress**.
 - **Open a document** opens a standalone PDF or PowerPoint, including an already-merged PDF. Use the pop-out button beside the page counter to open the current deck and page in a separate window. Reading in a folder's pop-out updates the folder's progress.
 - Use **+** in the top bar to open Home, where you can choose a folder, a document, or a recent item. Switch tabs without losing your page or zoom. Use the pencil to save a display name such as **DBMS Unit 4**, or **×** to close the tab.
-- Double-click a word or drag over text to open **Highlight**, **Add note**, and **Copy**. Copy also works via **Ctrl+C** or **⌘C**, or by right-clicking the selection and choosing **Copy**. Click outside the popup to dismiss it. Click an existing highlight to reopen its note. The margin panel can move to either side. **Page note** can reference any page, including an image-only scan. Text selection requires a selectable PDF text layer.
 - Use **↑ / ↓** or **← / →** to move one page at a time across decks, regardless of page size. Advancing by scrolling or pressing **↓ / →** marks the rendered page you leave as read. A page also counts as read after eight focused seconds in one visit. The check button marks or unmarks it manually.
-- Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
-- Use **Reset progress** in the deck sidebar or expanded progress pill to clear both progress counts for the current collection. Your reading position, study time, bookmarks, and notes are kept.
 - The upper-left page field shows your position out of all pages in the open folder or document. Enter a page number there to jump across decks.
-- Open **All notes** from the deck sidebar or **Margin notes** to review the collection’s notes, highlights, and diagram captures by deck and page. Choose the page number to jump back to the source. In **Margin notes**, choose **Open** for the collection overview or **Open in new tab** for the complete collection with each source slide alongside its notes. **Open slide** returns to that slide in the original reader tab. Click a captured diagram in any notes view to zoom or enter fullscreen.
-- In **Margin notes**, choose the **Capture diagram** button and drag a rectangle around a diagram on one page. Folio saves the crop in a note with space for your comments. Press **Esc** to cancel.
 - The rewind arrow sits beside the page counter. It becomes a clickable **Rewind me** button when you have an earlier reading position to return to, such as after jumping to a bookmark, deck, slide number, or search result. It restores the prior slide, scroll position, and zoom. Each tab keeps its own history while it is open. Stepping through matches for the same search keeps a single return point.
 - Press **B** or use the bookmark icon to save or edit the active page’s bookmark with an optional title and description. Jump to it or delete it from **Bookmarks** in the sidebar. Change the shortcut under **Settings → Hotkeys**.
 - Choose **Settings → Page layout → Two pages side by side** to read in spreads. Each deck starts a new spread. An odd last page sits alone. Click either page or use the arrow keys to select it. Bookmarks, page notes, and focused reading time follow the selected page. When both pages are unbookmarked, the bookmark dialog can save both as separate entries.
 - Use **Ctrl+F** or **⌘F** to search selectable text across the current PDF or folder, including converted PowerPoint decks. Use **Enter** and **Shift+Enter** to move between matches, or **Esc** to close search. Image-only slides require a text layer to be searchable.
+
+---
+
+### Notes and diagrams
+
+- Double-click a word or drag over text to open **Highlight**, **Add note**, and **Copy**. Copy also works via **Ctrl+C** or **⌘C**, or by right-clicking the selection and choosing **Copy**. Click outside the popup to dismiss it. Click an existing highlight to reopen its note. The margin panel can move to either side. **Page note** can reference any page, including an image-only scan. Text selection requires a selectable PDF text layer.
+- Open **All notes** from the deck sidebar or **Margin notes** to review the collection’s notes, highlights, and diagram captures by deck and page. Choose the page number to jump back to the source. In **Margin notes**, choose **Open** for the collection overview or **Open in new tab** for the complete collection with each source slide alongside its notes. **Open slide** returns to that slide in the original reader tab. Click a captured diagram in any notes view to zoom or enter fullscreen.
+- In **Margin notes**, choose the **Capture diagram** button and drag a rectangle around a diagram on one page. Folio saves the crop in a note with space for your comments. Press **Esc** to cancel.
+
+---
+
+### Progress and timers
+
+- Under **Settings**, choose **Cumulative** to count through the furthest page reached across decks or **Pages read only** to count recorded reads. The progress pill opens your study timers and estimated time to completion.
+- Use **Pause timer** in the expanded progress pill or the pause icon in the header to take a break. Both controls stay in sync, and paused time is excluded from the estimate. Click outside the expanded pill to collapse it.
+- Use **Reset progress** in the deck sidebar or expanded progress pill to clear both progress counts for the current collection. Your reading position, study time, bookmarks, and notes are kept.
+- The estimate updates once a second while progress details are open and once a minute while they are closed in the visible reader. It uses focused time on completed pages and the share of elapsed time spent reading. The per-page timer pauses when you switch away from Folio. Elapsed time continues while the collection is open in the reader. Folio saves both clocks when you reopen the collection. Use **Reset clock** in the expanded progress pill to clear its timers and restart the estimate while keeping your reading progress, notes, and bookmarks.
+
+---
+
+### Spotify
+
 - Play music in the Spotify desktop app to see the album art, track, artist, and controls between **Settings** and the theme toggle. When playback stops, the music icon opens a small status menu with **Resume Spotify** when available. The player moves beside **Expand header** when the header is collapsed. On Linux this uses Spotify’s MPRIS session. On macOS, allow Spotify control if macOS prompts for Automation access. Windows 10 (version 1809 or later) and Windows 11 use Spotify’s system media session.
 - Click the playing track or album art to open the expanded player with a larger cover, an animated ECG-style seek bar, playback controls, and volume. Drag the playhead or focus the seek bar and use the arrow keys to skip five seconds when the session supports seeking. On Windows the volume slider uses Spotify’s app volume in the Windows mixer.
 - With Spotify connected in slide-only view, use the bottom-right pill to go back a track, play or pause, or skip.
 - While Folio has focus, use **Alt+Shift+J** for previous track, **Alt+Shift+K** for play or pause, and **Alt+Shift+L** for next track. Use **Option** instead of Alt on macOS. Reassign these in **Settings → Hotkeys**.
+
+---
+
+### Appearance and controls
+
 - Use the eye icon or **H** to hide the controls and keep scrolling through slides. Press **Esc** or **H** to show them again. The full-screen button or **F** switches full screen independently.
 - Collapse the header from the top bar and restore it with **Expand header** beside **Mark read**. The deck-index toggle moves next to the page counter while the header is collapsed. In slide-only view, use the corner **×** to return to the controls.
-- Minimize, maximize, and close are in the Folio header on macOS and Windows, and on Linux X11 or XWayland when `wmctrl` and `xprop` are installed. Drag an empty area of the header to move the window.
-- Pinch in or out over a slide, press **+ / −**, or use the toolbar zoom buttons. **Alt+0** fits the page to the available width. **Settings → Hotkeys** lets you reassign shortcuts and restore defaults. By default, **Alt+↑ / ↓** navigates pages and **Alt+I** toggles the deck index.
-- The estimate updates once a second while progress details are open and once a minute while they are closed in the visible reader. It uses focused time on completed pages and the share of elapsed time spent reading. The per-page timer pauses when you switch away from Folio. Elapsed time continues while the collection is open in the reader. Folio saves both clocks when you reopen the collection. Use **Reset clock** in the expanded progress pill to clear its timers and restart the estimate while keeping your reading progress, notes, and bookmarks.
+- On macOS, use the native window controls to minimize, maximize, and close Folio. On Windows and in the Linux AppImage, use the Folio header controls and drag an empty area of the header to move the window. The Linux source and Debian launchers also offer header controls on X11 or XWayland when `wmctrl` and `xprop` are installed.
+- Press **+ / −** or use the toolbar zoom buttons. You can also pinch over a slide on builds with gesture support. **Alt+0** fits the page to the available width. **Settings → Hotkeys** lets you reassign shortcuts and restore defaults. By default, **Alt+↑ / ↓** navigates pages and **Alt+I** toggles the deck index.
 - Choose a theme such as **Cocoa & Parchment**, **Lavender Hush**, or **Moonlit Denim** under **Settings → Appearance**. Switch between light and dark from Settings or the header while keeping your selected theme. Many palettes are adapted from VS Code’s built-in themes, with a Folio-designed counterpart where the source ships only one mode. The half-filled circle beside the zoom controls switches the slide content independently. [VS Code built-in theme source](https://github.com/microsoft/vscode/tree/main/extensions)
+
+---
 
 ## Data and troubleshooting
 
@@ -105,6 +156,8 @@ Folio autosaves notes, highlights, bookmarks, tab display names, reading time, p
 Use **Export notes** for a Markdown copy of your notes. To back up the entire database, close Folio and copy `study.sqlite` from the data folder.
 
 If a PowerPoint file fails to convert, check that LibreOffice Impress can open it. Folio detects standard LibreOffice installations. For a custom installation, set `FOLIO_LIBREOFFICE` to the full path of the `soffice` executable, or `soffice.com` on Windows. [LibreOffice command-line guide](https://help.libreoffice.org/latest/en-GB/text/shared/guide/start_parameters.html)
+
+---
 
 ## Development checks
 
