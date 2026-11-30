@@ -28,9 +28,8 @@
       <div id="spotifyWidget" class="spotify-widget">
         <button id="spotifyIdle" class="icon" type="button" aria-label="Spotify" title="Spotify" aria-controls="spotifyIdlePanel" aria-expanded="false"></button>
         <div id="spotifyIdlePanel" class="spotify-idle-panel" aria-label="Spotify status" hidden>
-          <strong>No music playing</strong>
-          <span id="spotifyIdleMessage"></span>
-          <button id="spotifyResume" class="button small" type="button" hidden>Resume Spotify</button>
+          <strong>Spotify</strong>
+          <span id="spotifyIdleMessage" role="status"></span>
         </div>
         <section id="spotifyPlayer" class="spotify-player" aria-label="Spotify playback" hidden>
           <button id="spotifyDetails" class="spotify-details" type="button" title="Spotify playback settings" aria-controls="spotifyPlaybackPanel" aria-expanded="false">
@@ -39,7 +38,7 @@
           </button>
           <div class="spotify-actions">
             <button id="spotifyPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
-            <button id="spotifyToggle" class="icon" type="button" aria-label="Pause" title="Pause" disabled></button>
+            <button id="spotifyToggle" class="icon" type="button" aria-label="Play" title="Play" disabled></button>
             <button id="spotifyNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
           </div>
         </section>
@@ -68,7 +67,7 @@
           </div>
           <div class="spotify-panel-actions">
             <button id="spotifyPanelPrevious" class="icon" type="button" aria-label="Previous track" title="Previous track" disabled></button>
-            <button id="spotifyPanelToggle" class="icon" type="button" aria-label="Pause" title="Pause" disabled></button>
+            <button id="spotifyPanelToggle" class="icon" type="button" aria-label="Play" title="Play" disabled></button>
             <button id="spotifyPanelNext" class="icon" type="button" aria-label="Next track" title="Next track" disabled></button>
           </div>
           <div class="spotify-volume-heading"><label for="spotifyVolume">Volume</label><span id="spotifyVolumeLabel">—</span></div>
