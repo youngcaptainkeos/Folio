@@ -29,6 +29,7 @@ const icons = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-1 3-3 1-3 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 3-3-2-2 1-3-2-3-3 1-2-3Z"/>',
   bookmark: '<path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4Z"/>',
   hideUi: '<path d="M3 12s3-5 9-5c2 0 4 .6 5.5 1.5M21 12s-3 5-9 5c-2 0-4-.6-5.5-1.5M4 20 20 4"/><path d="M10 14a3 3 0 0 0 4-4"/>',
+  camera: '<path d="M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/>',
   fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   exitFullscreen: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -2785,7 +2786,7 @@ $("openFolder").insertAdjacentHTML("afterbegin",icon("folder"));
 $("openFile").insertAdjacentHTML("afterbegin",icon("file"));
 updateStudyPauseButton();
 buttonIcon("addPageNote", "plus");
-buttonIcon("captureDiagram", "fullscreen");
+buttonIcon("captureDiagram", "camera");
 $("exportNotes").insertAdjacentHTML("afterbegin",icon("export"));
 
 $("openFolder").onclick = () => pick("folder");
