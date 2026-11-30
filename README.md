@@ -22,7 +22,18 @@ Windows may show a publisher warning because the installer is unsigned.
 
 The app is not Apple-notarized. If macOS blocks the first launch, review [Apple’s guidance on opening apps safely](https://support.apple.com/102445) and confirm that you downloaded it from the Folio GitHub release.
 
-### Linux (Ubuntu or Zorin OS)
+### Linux (x86-64 AppImage)
+
+Download the Linux `AppImage` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). In the file manager, allow the downloaded file to run as a program, then double-click it. From a terminal in the download folder:
+
+```sh
+chmod +x Folio_*_Linux_x86_64.AppImage
+./Folio_*_Linux_x86_64.AppImage
+```
+
+The AppImage includes the desktop runtime and the offline PowerPoint converter. If your system reports that FUSE is unavailable, launch with `./Folio_*_Linux_x86_64.AppImage --appimage-extract-and-run`.
+
+### Linux (Ubuntu or Zorin OS packages and source)
 
 **If you have the Folio `.deb` package**, open a terminal in the folder containing the package and run:
 
@@ -48,7 +59,7 @@ Install Python 3.12, then run `Folio.cmd` on Windows or `python3 bootstrap.py` f
 
 ### Bundled PowerPoint converter
 
-Windows and macOS releases include LibreOffice 26.8.3. The bundle retains LibreOffice’s license notices. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) · [LibreOffice 26.8.3 source archives](https://download.documentfoundation.org/libreoffice/src/26.8.3/)
+Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bundle retains LibreOffice’s license notices. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) · [LibreOffice 26.8.3 source archives](https://download.documentfoundation.org/libreoffice/src/26.8.3/)
 
 ### Updating
 

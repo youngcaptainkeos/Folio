@@ -27,6 +27,7 @@ def find_libreoffice():
     if getattr(sys, "frozen", False):
         app_dir = Path(sys.executable).resolve().parent
         bundled = {
+            "linux": app_dir / "LibreOffice" / "program" / "soffice",
             "win32": app_dir / "LibreOffice" / "program" / "soffice.com",
             "darwin": app_dir.parent / "Helpers" / "LibreOffice.app" / "Contents" / "MacOS" / "soffice",
         }.get(sys.platform)
