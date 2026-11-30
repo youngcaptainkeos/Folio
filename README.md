@@ -63,7 +63,7 @@ Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bund
 
 ### Updating
 
-Run the newer Windows installer or install the newer Linux `.deb`. On macOS, quit Folio and replace it in **Applications** with the app from the newer disk image. If you installed from Linux source, pull the latest changes and rerun `./Folio --install`.
+On Windows, close Folio and run the newer installer. Setup upgrades the existing installation and keeps your notes, bookmarks, and progress. On Linux, replace the older AppImage with the new one or install the newer `.deb`. On macOS, quit Folio and replace it in **Applications** with the app from the newer disk image. If you installed from Linux source, pull the latest changes and rerun `./Folio --install`.
 
 ## Study a folder
 
