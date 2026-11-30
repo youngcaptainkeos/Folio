@@ -9,6 +9,7 @@ on:
       - 'v*'
     paths:
       - '.github/workflows/macos-installer.yml'
+      - 'qt_desktop.py'
 
 permissions:
   contents: read
