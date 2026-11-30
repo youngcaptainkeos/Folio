@@ -2323,6 +2323,7 @@ document.addEventListener("fullscreenchange", () => {
     $("diagramFullscreen").textContent = document.fullscreenElement === $("diagramViewerFrame") ? "Exit fullscreen" : "Fullscreen";
   }
 });
+$("closeDiagramViewer").onclick = () => $("diagramViewer").close();
 $("diagramViewer").addEventListener("close", () => {
   if (document.fullscreenElement === $("diagramViewerFrame")) void document.exitFullscreen();
   $("diagramViewer").classList.remove("diagram-full-window");
