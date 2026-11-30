@@ -50,14 +50,18 @@ The app is not Apple-notarized. If macOS blocks the first launch, review [Apple�
 
 #### 1. Run the AppImage
 
-Download the Linux `AppImage` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). In the file manager, allow the downloaded file to run as a program, then double-click it. From a terminal in the download folder:
+Download the Linux `AppImage` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). If you downloaded a ZIP from GitHub Actions, extract it and open the folder containing the AppImage. In your file manager, open a terminal **in that folder**. The folder name and location can vary.
 
 ```sh
-chmod +x Folio_*_Linux_x86_64.AppImage
-./Folio_*_Linux_x86_64.AppImage
+chmod +x ./Folio_*_Linux_x86_64.AppImage
+./Folio_*_Linux_x86_64.AppImage --install
 ```
 
-The AppImage includes the desktop runtime and the offline PowerPoint converter. If your system reports that FUSE is unavailable, launch with `./Folio_*_Linux_x86_64.AppImage --appimage-extract-and-run`.
+Keep one Folio AppImage in that folder when using the wildcard. The install command copies it to a stable location and adds **Folio** with its icon to your applications menu. Repeat the same command with a newer download to update. Your study data lives separately.
+
+For the earlier 1.3.47 **test build** without `--install`, download [install-appimage.sh](https://raw.githubusercontent.com/youngcaptainkeos/Folio/main/packaging/install-appimage.sh) into the same folder and run `sh ./install-appimage.sh ./Folio_*_Linux_x86_64.AppImage`.
+
+To run portably, double-click the executable AppImage instead. It includes the desktop runtime and offline PowerPoint converter. If FUSE is unavailable, add `--appimage-extract-and-run` before `--install` for integration, or use that flag alone to launch.
 
 #### 2. Install the Debian package
 
@@ -85,7 +89,7 @@ Folio uses an installed Chrome, Brave, or Chromium when available and falls back
 
 #### Find Folio in your applications menu
 
-After installing the `.deb` or running `./Folio --install`, open your applications menu and search for **Folio**. Both methods install a launcher with the Folio icon.
+After installing the AppImage, the `.deb`, or the source launcher, open your applications menu and search for **Folio**. All three install a launcher with the Folio icon.
 
 - **Missing entry or generic icon:** Sign out and back in to refresh your desktop's application and icon caches. If you pinned an older Folio shortcut, unpin it and pin the newly installed **Folio** entry.
 - **Old source install taking priority:** If you used `./Folio --install` before installing the `.deb`, a per-user launcher may take precedence. Move the old launcher out of the applications folder, then sign out and back in. This only moves a shortcut.
@@ -97,7 +101,7 @@ After installing the `.deb` or running `./Folio --install`, open your applicatio
   fi
   ```
 
-- **AppImage:** Double-click the executable file to launch. For an applications-menu entry, use your desktop's AppImage integration if available. On Debian-based distributions, the `.deb` registers Folio and its icon during installation.
+
 
 ---
 
@@ -128,7 +132,7 @@ Quit Folio before uninstalling. These steps remove the app and keep your notes, 
 | Windows | Open **Settings → Apps → Installed apps**, find **Folio**, and choose **Uninstall**. On Windows 10, use **Apps & features**. This runs the uninstaller included with Folio Setup. |
 | macOS | In **Finder → Applications**, move **Folio** to the Trash. |
 | Linux .deb | Run `sudo apt remove folio-reader`. |
-| Linux AppImage | Delete the downloaded `.AppImage`. If your AppImage integration added an applications-menu entry, remove it through that same integration. |
+| Linux AppImage | For an integrated AppImage, remove `folio-appimage` and `applications/io.folioreader.Folio.desktop` under `${XDG_DATA_HOME:-~/.local/share}`. For portable use, delete the downloaded AppImage. |
 | Linux source install | Delete `folio-desktop` and `applications/io.folioreader.Folio.desktop` from `${XDG_DATA_HOME:-~/.local/share}`. |
 
 If you ran Folio directly from an extracted source folder on Windows or macOS, remove that folder and any shortcut you created. To also remove your study history, back up anything you want to keep, then remove the [study data folder](#data-and-troubleshooting).
