@@ -8,6 +8,8 @@ Download and extract the Folio release ZIP, or clone this repository into a fold
 
 ### Windows
 
+If you have **Folio Windows Setup**, run the setup executable and open **Folio** from the Start menu. Setup includes Python and the desktop runtime. For the Windows ZIP, use the steps below.
+
 1. Install 64-bit Python 3.12 and select **Add Python to PATH** during setup. [Python downloads for Windows](https://www.python.org/downloads/windows/)
 2. Double-click **Folio.cmd**. Use the same launcher next time. From Command Prompt, you can also run `Folio.cmd "C:\path\to\Slides"`.
 3. For PowerPoint files, install LibreOffice. PDFs open without it. [LibreOffice download](https://www.libreoffice.org/download/download-libreoffice/)
