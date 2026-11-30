@@ -35,9 +35,16 @@ jobs:
         run: |
           test "$(uname -m)" = "$FOLIO_ARCH"
           python -m pip install --only-binary=:all: -r requirements.txt "PySide6==6.10.2" "pyinstaller>=6,<7"
+          cat > "$RUNNER_TEMP/folio_macos_runtime.py" <<'PYTHON'
+          import faulthandler
+          import os
+
+          faulthandler.enable()
+          os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+          PYTHON
           python -m PyInstaller --noconfirm --name Folio --onedir --windowed \
             --target-arch "$FOLIO_ARCH" --osx-bundle-identifier io.folioreader.Folio \
-            --add-data "ui:ui" qt_desktop.py
+            --runtime-hook "$RUNNER_TEMP/folio_macos_runtime.py" --add-data "ui:ui" qt_desktop.py
       - name: Build the disk image
         run: |
           version=1.3.44
