@@ -28,7 +28,15 @@ Python and the PowerPoint converter are included in version 1.3.45 and later. Wi
 1. In **Apple menu → About This Mac**, check your chip. Download the `arm64.dmg` for Apple silicon or the `x86_64.dmg` for Intel.
 2. Open the DMG and drag **Folio** into **Applications**. Open Folio from there or from Spotlight.
 
-Python and the PowerPoint converter are included in version 1.3.45 and later. If macOS blocks the first launch, confirm the download came from Folio’s GitHub release and see [Apple’s guidance](https://support.apple.com/102445). The app is not Apple-notarized.
+**If macOS blocks the first launch**
+
+Folio’s macOS build is distributed without Apple notarization, so macOS may show a **“Folio.app” Not Opened** warning. If Folio opens normally, you can skip these steps.
+
+1. Confirm you downloaded the DMG from [Folio’s GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases). Click **Done** on the warning.
+2. Open **System Settings → Privacy & Security**. Scroll down and click **Open Anyway** for Folio. If the button is missing, try opening Folio from **Applications** again, then return to **Privacy & Security**.
+3. Click **Open** to confirm. You can then launch this copy of Folio from **Applications** or Spotlight. [Apple’s instructions](https://support.apple.com/102445)
+
+Python and the PowerPoint converter are included in version 1.3.45 and later.
 
 ---
 
