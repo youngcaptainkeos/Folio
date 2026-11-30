@@ -53,6 +53,7 @@ Description: Local study reader for PDFs and PowerPoint decks
 CONTROL
 
 desktop_file="$stage/usr/share/applications/$icon.desktop"
+chmod 644 "$desktop_file" "$stage/DEBIAN/control"
 if command -v desktop-file-validate >/dev/null 2>&1; then
     desktop-file-validate "$desktop_file"
 fi

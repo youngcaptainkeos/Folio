@@ -2,7 +2,7 @@
 
 Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS, and Windows. Open a folder to read its decks in order, or open individual documents in separate tabs. Your reading progress, bookmarks, and notes are saved on your computer.
 
-**Install** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Updating](#updating)
+**Install** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Updating](#updating) · [Uninstall](#uninstall)
 
 **Features** · [Reading and navigation](#reading-and-navigation) · [Notes and diagrams](#notes-and-diagrams) · [Progress and timers](#progress-and-timers) · [Spotify](#spotify) · [Appearance and controls](#appearance-and-controls)
 
@@ -106,6 +106,22 @@ Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bund
 ### Updating
 
 On Windows, close Folio and run the newer installer. Setup upgrades the existing installation and keeps your notes, bookmarks, and progress. On Linux, replace the older AppImage with the new one or install the newer `.deb`. On macOS, quit Folio and replace it in **Applications** with the app from the newer disk image. If you installed from Linux source, pull the latest changes and rerun `./Folio --install`.
+
+---
+
+## Uninstall
+
+Quit Folio before uninstalling. These steps remove the app and keep your notes, bookmarks, and progress in the [study data folder](#data-and-troubleshooting).
+
+| Platform | Remove Folio |
+| --- | --- |
+| Windows | Open **Settings → Apps → Installed apps**, find **Folio**, and choose **Uninstall**. On Windows 10, use **Apps & features**. This runs the uninstaller included with Folio Setup. |
+| macOS | In **Finder → Applications**, move **Folio** to the Trash. |
+| Linux .deb | Run `sudo apt remove folio-reader`. |
+| Linux AppImage | Delete the downloaded `.AppImage`. If your AppImage integration added an applications-menu entry, remove it through that same integration. |
+| Linux source install | Delete `folio-desktop` and `applications/io.folioreader.Folio.desktop` from `${XDG_DATA_HOME:-~/.local/share}`. |
+
+If you ran Folio directly from an extracted source folder on Windows or macOS, remove that folder and any shortcut you created. To also remove your study history, back up anything you want to keep, then remove the [study data folder](#data-and-troubleshooting).
 
 ---
 
