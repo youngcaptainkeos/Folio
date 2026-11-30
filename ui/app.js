@@ -3011,6 +3011,11 @@ $("cancelSelection").onclick = clearSelection;
 $("copySelection").onclick = () => { void copySelectedText(); };
 $("exportNotes").onclick = exportNotes;
 $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
+document.addEventListener("click", event => {
+  if (!$("progressDetails").hidden && !$("progressDock").contains(event.target)) {
+    setProgressOpen(false);
+  }
+}, true);
 $("resetClock").onclick = () => $("resetClockDialog").showModal();
 $("cancelResetClock").onclick = () => $("resetClockDialog").close();
 $("confirmResetClock").onclick = () => { void resetStudyClock(); };
