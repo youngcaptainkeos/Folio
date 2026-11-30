@@ -38,9 +38,17 @@ The app is not Apple-notarized. If macOS blocks the first launch, review [Apple�
 
 ### Linux
 
-[AppImage](#appimage) · [Debian package and source](#debian-package-and-source) · [Find Folio in your applications menu](#find-folio-in-your-applications-menu)
+**Choose one method.** Each option below is a complete way to start using Folio on Linux.
 
-#### AppImage
+| Method | When to use it |
+| --- | --- |
+| [1. Run the AppImage](#1-run-the-appimage) | Launch Folio from a single downloadable file. |
+| [2. Install the Debian package](#2-install-the-debian-package) | Install on a Debian-based distribution and add Folio to your applications menu. |
+| [3. Install from GitHub source](#3-install-from-github-source) | Install directly from the repository on a Debian-based distribution. |
+
+[Find Folio in your applications menu](#find-folio-in-your-applications-menu)
+
+#### 1. Run the AppImage
 
 Download the Linux `AppImage` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). In the file manager, allow the downloaded file to run as a program, then double-click it. From a terminal in the download folder:
 
@@ -51,7 +59,7 @@ chmod +x Folio_*_Linux_x86_64.AppImage
 
 The AppImage includes the desktop runtime and the offline PowerPoint converter. If your system reports that FUSE is unavailable, launch with `./Folio_*_Linux_x86_64.AppImage --appimage-extract-and-run`.
 
-#### Debian package and source
+#### 2. Install the Debian package
 
 **On Debian-based distributions**, download the `.deb` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). Open it in your software installer, or open a terminal in the download folder and run:
 
@@ -61,7 +69,9 @@ sudo apt install ./folio-reader_VERSION_all.deb
 
 Replace `VERSION` with the version shown in your downloaded filename. Installing through `apt` also installs Impress for PowerPoint support.
 
-**To install from GitHub on Debian-based distributions**, install the system dependencies, clone the repository, and register Folio in your applications menu:
+#### 3. Install from GitHub source
+
+On Debian-based distributions, install the system dependencies, clone the repository, and register Folio in your applications menu:
 
 ```sh
 sudo apt update
