@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -47,8 +48,15 @@ def linux_spotify(action, level=None):
         # The portable Linux edition runs in a virtual environment. Use the
         # distro Python to reach the same GI bindings as the system launcher.
         args = [action] if level is None else [action, str(level)]
+        env = os.environ.copy()
+        if getattr(sys, "frozen", False):
+            # Use the system Python and GI with the system dynamic libraries.
+            original_path = env.pop("LD_LIBRARY_PATH_ORIG", None)
+            env.pop("LD_LIBRARY_PATH", None)
+            if original_path:
+                env["LD_LIBRARY_PATH"] = original_path
         result = subprocess.run(["/usr/bin/python3", "-B", __file__, *args],
-                                capture_output=True, text=True, encoding="utf-8", timeout=5)
+                                capture_output=True, text=True, encoding="utf-8", timeout=5, env=env)
         if result.returncode:
             raise RuntimeError("Spotify controls require PyGObject on Linux.")
         return json.loads(result.stdout)

@@ -27,12 +27,12 @@ jobs:
       - name: Bundle the desktop app
         run: |
           sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1 libxcb-xinput0 libxcb-shape0 libxcb-util1 libxkbcommon-x11-0 libx11-xcb1 libnss3 libxinerama1 libdbus-1-3 libasound2 xvfb xauth openbox wmctrl x11-utils fontconfig fonts-dejavu-core
+          sudo apt-get install -y python3-gi dbus-x11 libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1 libxcb-xinput0 libxcb-shape0 libxcb-util1 libxkbcommon-x11-0 libx11-xcb1 libnss3 libxinerama1 libdbus-1-3 libasound2 xvfb xauth openbox wmctrl x11-utils fontconfig fonts-dejavu-core
           python -m pip install --only-binary=:all: -r requirements.txt 'PySide6==6.10.2' 'pyinstaller>=6,<7'
           python packaging/make_icons.py
           printf 'import faulthandler\nfaulthandler.enable()\n' > "$RUNNER_TEMP/folio_diagnostics.py"
           python -m PyInstaller --noconfirm --name Folio --onedir \
-            --runtime-hook "$RUNNER_TEMP/folio_diagnostics.py" --add-data 'ui:ui' --add-data 'build/icons/folio.png:ui' qt_desktop.py
+            --runtime-hook "$RUNNER_TEMP/folio_diagnostics.py" --add-data 'spotify.py:.' --add-data 'ui:ui' --add-data 'build/icons/folio.png:ui' qt_desktop.py
       - name: Bundle LibreOffice and assemble the AppImage
         run: |
           archive=libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz
@@ -111,6 +111,8 @@ jobs:
           image=(dist/*.AppImage)
           XDG_DATA_HOME="$work/desktop data" "${image[0]}" --appimage-extract-and-run --install
           test -x "$work/desktop data/folio-appimage/Folio.AppImage"
+          test -s AppDir/usr/folio/_internal/spotify.py
+          test "$(dbus-run-session -- /usr/bin/python3 AppDir/usr/folio/_internal/spotify.py status)" = '{"connected": false}'
           test -s "$work/desktop data/folio-appimage/folio.png"
           grep -F 'StartupWMClass=Folio' "$work/desktop data/applications/io.folioreader.Folio.desktop"
           timeout 240 xvfb-run -a bash -e -s -- "${image[0]}" "$work" <<'CHECK'
