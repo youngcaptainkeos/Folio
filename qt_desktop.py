@@ -26,7 +26,10 @@ class ReaderPage(QWebEnginePage):
 
 class ReaderWindow(QMainWindow):
     def __init__(self, profile, url):
-        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+        flags = Qt.WindowType.Window
+        if sys.platform != "darwin":
+            flags |= Qt.WindowType.FramelessWindowHint
+        super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle(WINDOW_TITLE)
         self.setMinimumSize(620, 440)
@@ -191,7 +194,7 @@ class QtReader(LocalReader):
             desktop.invoke(desktop.mark_started, window)
             return super().dispatch(window, method, args)
         if method == "enableWindowControls":
-            return True
+            return sys.platform != "darwin"
         if method in {"windowAction", "closeReady"}:
             desktop.invoke(desktop.window_action, window, "close" if method == "closeReady" else args[0])
             return True
