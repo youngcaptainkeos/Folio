@@ -34,21 +34,30 @@ Python and the PowerPoint converter are included in version 1.3.45 and later. If
 
 ### Linux
 
-**Choose one.** [Debian package](#debian-package) · [AppImage](#appimage) · [GitHub source](#github-source)
+#### Step 1 — Choose one download
 
-#### Debian package
+- **Alternative way 1 — Debian package:** On Debian-based distributions, download the `.deb` from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases).
+- **Alternative way 2 — AppImage:** Download the Linux x86-64 `.AppImage`. If GitHub gave you a ZIP, extract it first.
 
-On Debian-based distributions, download the `.deb` from the release assets and open it in your software installer. Or open a terminal **in the folder containing the downloaded file** and run:
+Choose either download, then follow the matching option in Step 2.
+
+#### Step 2 — Add Folio to your applications menu
+
+##### Alternative way 1 — Install the Debian package
+
+Open the downloaded `.deb` in your software installer. You can also open a terminal **in the folder containing the file** and run:
 
 ```sh
 sudo apt install ./folio-reader_VERSION_all.deb
 ```
 
-Replace `VERSION` with the version in the filename. Setup adds **Folio** and its icon to your applications menu. `apt` also installs Impress for PowerPoint support.
+Replace `VERSION` with the version in the filename. Installing the package adds **Folio** and its icon to your applications menu. `apt` also installs Impress for PowerPoint support.
 
-#### AppImage
+##### AppImage
 
-1. Download the Linux x86-64 AppImage. If GitHub gave you a ZIP, extract it and open the resulting folder. In your file manager, go to the folder **where you can see the `.AppImage` file**, then choose **Open in Terminal**.
+**Alternative way 2 — Install the AppImage.**
+
+1. In your file manager, go to the folder **where you can see the `.AppImage` file**, then choose **Open in Terminal**.
 2. With one Folio AppImage in that folder, run:
 
    ```sh
@@ -66,7 +75,7 @@ sh ./install-appimage.sh ./Folio_*_Linux_x86_64.AppImage
 
 For **portable use**, make the AppImage executable and double-click it. Portable launch skips the applications-menu entry. If your system reports missing FUSE support, add `--appimage-extract-and-run` before `--install`, or use that flag on its own to launch.
 
-#### GitHub source
+#### Install from GitHub source (advanced)
 
 On Debian-based distributions, install the dependencies and register the launcher:
 
