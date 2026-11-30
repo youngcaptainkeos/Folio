@@ -34,7 +34,7 @@ jobs:
       - name: Bundle Folio and its runtime
         run: |
           test "$(uname -m)" = "$FOLIO_ARCH"
-          python -m pip install --only-binary=:all: -r requirements.txt "pyinstaller>=6,<7"
+          python -m pip install --only-binary=:all: -r requirements.txt "PySide6==6.10.2" "pyinstaller>=6,<7"
           python -m PyInstaller --noconfirm --name Folio --onedir --windowed \
             --target-arch "$FOLIO_ARCH" --osx-bundle-identifier io.folioreader.Folio \
             --add-data "ui:ui" qt_desktop.py
@@ -77,6 +77,8 @@ jobs:
             sleep 1
           done
           cat "$work/launch.log"
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'Folio*.ips' -mmin -5 \
+            -exec head -c 20000 {} \; 2>/dev/null || true
           echo "Folio did not open the sample PDF in time."
           exit 1
       - uses: actions/upload-artifact@v4
