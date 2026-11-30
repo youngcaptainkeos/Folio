@@ -41,7 +41,9 @@ Python and the PowerPoint converter are included in version 1.3.45 and later. If
 
 Choose either download, then follow the matching option in Step 2.
 
-#### Step 2 — Add Folio to your applications menu
+#### Step 2 — Find Folio in your applications menu
+
+Follow the same alternative you selected in Step 1. Each install method places Folio in the right location and creates the menu entry automatically. Then search for **Folio** in your applications menu.
 
 ##### Alternative way 1 — Install the Debian package
 
@@ -89,7 +91,7 @@ cd Folio
 
 Search for **Folio** in your applications menu. The Debian and source launchers use Chrome, Brave, or Chromium when available and fall back to GTK and WebKitGTK.
 
-#### Find Folio in your applications menu
+##### If Folio does not appear in your applications menu
 
 If **Folio** is missing or has a generic icon after installation, sign out and back in. Unpin an old shortcut and pin the newly installed entry. If you switched from a per-user source or AppImage install to the Debian package, an old shortcut can take priority. Move it aside and sign out and back in:
 
