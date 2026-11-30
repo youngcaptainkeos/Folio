@@ -2,7 +2,7 @@
 
 Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS, and Windows. Open a folder to read its decks in order, or open individual documents in separate tabs. Your reading progress, bookmarks, and notes are saved on your computer.
 
-**Install** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Updating](#updating)
+**Install** · [Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [Updating](#updating) · [Uninstall](#uninstall)
 
 **Features** · [Reading and navigation](#reading-and-navigation) · [Notes and diagrams](#notes-and-diagrams) · [Progress and timers](#progress-and-timers) · [Spotify](#spotify) · [Appearance and controls](#appearance-and-controls)
 
@@ -38,7 +38,7 @@ The app is not Apple-notarized. If macOS blocks the first launch, review [Apple�
 
 ### Linux
 
-[AppImage](#appimage) · [Debian package and source](#debian-package-and-source)
+[AppImage](#appimage) · [Debian package and source](#debian-package-and-source) · [Find Folio in your applications menu](#find-folio-in-your-applications-menu)
 
 #### AppImage
 
@@ -53,11 +53,13 @@ The AppImage includes the desktop runtime and the offline PowerPoint converter. 
 
 #### Debian package and source
 
-**If you have the Folio `.deb` package**, open a terminal in the folder containing the package and run:
+**On Debian-based distributions**, download the `.deb` from the [release assets](https://github.com/youngcaptainkeos/Folio/releases). Open it in your software installer, or open a terminal in the download folder and run:
 
 ```sh
-sudo apt install ./folio-reader_1.3.44_all.deb
+sudo apt install ./folio-reader_VERSION_all.deb
 ```
+
+Replace `VERSION` with the version shown in your downloaded filename. Installing through `apt` also installs Impress for PowerPoint support.
 
 **To install from GitHub on Debian-based distributions**, install the system dependencies, clone the repository, and register Folio in your applications menu:
 
@@ -69,7 +71,23 @@ cd Folio
 ./Folio --install
 ```
 
-After either installation, open **Folio** from your applications menu. Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
+Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
+
+#### Find Folio in your applications menu
+
+After installing the `.deb` or running `./Folio --install`, open your applications menu and search for **Folio**. Both methods install a launcher with the Folio icon.
+
+- **Missing entry or generic icon:** Sign out and back in to refresh your desktop's application and icon caches. If you pinned an older Folio shortcut, unpin it and pin the newly installed **Folio** entry.
+- **Old source install taking priority:** If you used `./Folio --install` before installing the `.deb`, a per-user launcher may take precedence. Move the old launcher out of the applications folder, then sign out and back in. This only moves a shortcut.
+
+  ```sh
+  launcher="${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.folioreader.Folio.desktop"
+  if [ -f "$launcher" ]; then
+    mv -i -- "$launcher" "$HOME/Folio-old-launcher.desktop"
+  fi
+  ```
+
+- **AppImage:** Double-click the executable file to launch. For an applications-menu entry, use your desktop's AppImage integration if available. On Debian-based distributions, the `.deb` registers Folio and its icon during installation.
 
 ---
 
@@ -88,6 +106,22 @@ Windows, macOS, and Linux AppImage releases include LibreOffice 26.8.3. The bund
 ### Updating
 
 On Windows, close Folio and run the newer installer. Setup upgrades the existing installation and keeps your notes, bookmarks, and progress. On Linux, replace the older AppImage with the new one or install the newer `.deb`. On macOS, quit Folio and replace it in **Applications** with the app from the newer disk image. If you installed from Linux source, pull the latest changes and rerun `./Folio --install`.
+
+---
+
+## Uninstall
+
+Quit Folio before uninstalling. These steps remove the app and keep your notes, bookmarks, and progress in the [study data folder](#data-and-troubleshooting).
+
+| Platform | Remove Folio |
+| --- | --- |
+| Windows | Open **Settings → Apps → Installed apps**, find **Folio**, and choose **Uninstall**. On Windows 10, use **Apps & features**. This runs the uninstaller included with Folio Setup. |
+| macOS | In **Finder → Applications**, move **Folio** to the Trash. |
+| Linux .deb | Run `sudo apt remove folio-reader`. |
+| Linux AppImage | Delete the downloaded `.AppImage`. If your AppImage integration added an applications-menu entry, remove it through that same integration. |
+| Linux source install | Delete `folio-desktop` and `applications/io.folioreader.Folio.desktop` from `${XDG_DATA_HOME:-~/.local/share}`. |
+
+If you ran Folio directly from an extracted source folder on Windows or macOS, remove that folder and any shortcut you created. To also remove your study history, back up anything you want to keep, then remove the [study data folder](#data-and-troubleshooting).
 
 ---
 
