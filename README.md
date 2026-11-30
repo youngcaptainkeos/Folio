@@ -34,18 +34,14 @@ Python and the PowerPoint converter are included in version 1.3.45 and later. If
 
 ### Linux
 
-#### Step 1 — Choose one download
+#### Step 1 — Choose one installation method
 
-- **Alternative way 1 — Debian package:** On Debian-based distributions, download the `.deb` from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases).
-- **Alternative way 2 — AppImage:** Download the Linux x86-64 `.AppImage`. If GitHub gave you a ZIP, extract it first.
+Expand one option and follow its instructions.
 
-Choose either download, then follow the matching option in Step 2.
+<details>
+<summary>Alternative way 1 — Debian package</summary>
 
-#### Step 2 — Find Folio in your applications menu
-
-Follow the same alternative you selected in Step 1. Each install method places Folio in the right location and creates the menu entry automatically. Then search for **Folio** in your applications menu.
-
-##### Alternative way 1 — Install the Debian package
+On Debian-based distributions, download the `.deb` from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases).
 
 Open the downloaded `.deb` in your software installer. You can also open a terminal **in the folder containing the file** and run:
 
@@ -55,19 +51,22 @@ sudo apt install ./folio-reader_VERSION_all.deb
 
 Replace `VERSION` with the version in the filename. Installing the package adds **Folio** and its icon to your applications menu. `apt` also installs Impress for PowerPoint support.
 
-##### AppImage
+</details>
 
-**Alternative way 2 — Install the AppImage.**
+<a id="appimage"></a>
+<details>
+<summary>Alternative way 2 — AppImage</summary>
 
-1. In your file manager, go to the folder **where you can see the `.AppImage` file**, then choose **Open in Terminal**.
-2. With one Folio AppImage in that folder, run:
+1. Download the Linux x86-64 AppImage from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases). If you downloaded a ZIP, extract it first.
+2. In your file manager, go to the folder **where you can see the `.AppImage` file**, then choose **Open in Terminal**.
+3. With one Folio AppImage in that folder, run:
 
    ```sh
    chmod +x ./Folio_*_Linux_x86_64.AppImage
    ./Folio_*_Linux_x86_64.AppImage --install
    ```
 
-3. Open your **applications menu**, search for **Folio**, and launch it. The install command copies the AppImage to a stable location and registers the Folio icon. Run the same two commands from the new download’s folder when updating.
+The install command copies the AppImage to a stable location and registers the Folio icon. Run the same two commands from the new download’s folder when updating.
 
 For an **older test build without `--install`**, save [install-appimage.sh](https://raw.githubusercontent.com/youngcaptainkeos/Folio/main/packaging/install-appimage.sh) beside the AppImage. Open a terminal in that folder and run:
 
@@ -77,7 +76,10 @@ sh ./install-appimage.sh ./Folio_*_Linux_x86_64.AppImage
 
 For **portable use**, make the AppImage executable and double-click it. Portable launch skips the applications-menu entry. If your system reports missing FUSE support, add `--appimage-extract-and-run` before `--install`, or use that flag on its own to launch.
 
-#### Install from GitHub source (advanced)
+</details>
+
+<details>
+<summary>Alternative way 3 — GitHub source (advanced)</summary>
 
 On Debian-based distributions, install the dependencies and register the launcher:
 
@@ -89,7 +91,13 @@ cd Folio
 ./Folio --install
 ```
 
-Search for **Folio** in your applications menu. The Debian and source launchers use Chrome, Brave, or Chromium when available and fall back to GTK and WebKitGTK.
+The Debian and source launchers use Chrome, Brave, or Chromium when available and fall back to GTK and WebKitGTK.
+
+</details>
+
+#### Step 2 — Find Folio in your applications menu
+
+After installing with any option above, open your applications menu and search for **Folio**. The installer or launcher command puts the app in the right location and registers its icon.
 
 ##### If Folio does not appear in your applications menu
 
