@@ -36,10 +36,10 @@ Python and the PowerPoint converter are included in version 1.3.45 and later. If
 
 #### Step 1 — Choose one installation method
 
-Expand one option and follow its instructions.
+Choose Way 1, Way 2, or Way 3 and follow only those instructions. If your system supports Debian packages, Way 1 is the simplest install.
 
 <details>
-<summary>Alternative way 1 — Debian package</summary>
+<summary>Way 1 — Debian package (best method for Debian-based systems)</summary>
 
 On Debian-based distributions, download the `.deb` from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases).
 
@@ -55,7 +55,7 @@ Replace `VERSION` with the version in the filename. Installing the package adds 
 
 <a id="appimage"></a>
 <details>
-<summary>Alternative way 2 — AppImage</summary>
+<summary>Way 2 — AppImage</summary>
 
 1. Download the Linux x86-64 AppImage from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases). If you downloaded a ZIP, extract it first.
 2. In your file manager, go to the folder **where you can see the `.AppImage` file**, then choose **Open in Terminal**.
@@ -79,7 +79,7 @@ For **portable use**, make the AppImage executable and double-click it. Portable
 </details>
 
 <details>
-<summary>Alternative way 3 — GitHub source (advanced)</summary>
+<summary>Way 3 — GitHub source (advanced)</summary>
 
 On Debian-based distributions, install the dependencies and register the launcher:
 
