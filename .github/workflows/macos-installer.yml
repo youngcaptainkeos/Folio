@@ -37,10 +37,8 @@ jobs:
           python -m pip install --only-binary=:all: -r requirements.txt "PySide6==6.10.2" "pyinstaller>=6,<7"
           cat > "$RUNNER_TEMP/folio_macos_runtime.py" <<'PYTHON'
           import faulthandler
-          import os
 
           faulthandler.enable()
-          os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
           PYTHON
           python -m PyInstaller --noconfirm --name Folio --onedir --windowed \
             --target-arch "$FOLIO_ARCH" --osx-bundle-identifier io.folioreader.Folio \
@@ -74,11 +72,13 @@ jobs:
           ditto "$work/mounted/Folio.app" "$work/Applications/Folio.app"
           export FOLIO_DATA_DIR="$work/state" FOLIO_CACHE_DIR="$work/cache"
           PYTHONPATH=tests python -c 'from pathlib import Path; from test_study import sample_pdf; import sys; sample_pdf(Path(sys.argv[1]))' "$work/sample.pdf"
-          "$work/Applications/Folio.app/Contents/MacOS/Folio" "$work/sample.pdf" >"$work/launch.log" 2>&1 &
-          pid=$!
+          touch "$work/launch.log"
+          open -n -a "$work/Applications/Folio.app" \
+            --env "FOLIO_DATA_DIR=$FOLIO_DATA_DIR" --env "FOLIO_CACHE_DIR=$FOLIO_CACHE_DIR" \
+            --stdout "$work/launch.log" --stderr "$work/launch.log" --args "$work/sample.pdf"
           for attempt in {1..45}; do
-            if ! kill -0 "$pid" 2>/dev/null; then break; fi
-            if python -c 'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro", uri=True); assert db.execute("SELECT 1 FROM recent WHERE title = ?", ("sample",)).fetchone()' "$FOLIO_DATA_DIR/study.sqlite" 2>/dev/null; then
+            pid="$(pgrep -f "Folio.app/Contents/MacOS/Folio" | head -1 || true)"
+            if [[ -n "$pid" ]] && python -c 'import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro", uri=True); assert db.execute("SELECT 1 FROM recent WHERE title = ?", ("sample",)).fetchone()' "$FOLIO_DATA_DIR/study.sqlite" 2>/dev/null; then
               exit 0
             fi
             sleep 1
