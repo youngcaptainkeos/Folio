@@ -15,7 +15,7 @@ jobs:
   installer:
     runs-on: windows-latest
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,8 +31,10 @@ jobs:
         run: |
           choco install innosetup --yes --no-progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $compiler = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe" |
-            Sort-Object FullName -Descending | Select-Object -First 1
+          $compiler = Get-ChildItem -Path @(
+            "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup *\ISCC.exe"
+          ) -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $compiler) { throw "Inno Setup compiler not found" }
           $argsForCompiler = @("packaging\folio.iss")
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
@@ -65,3 +67,16 @@ jobs:
           name: Folio-Windows-Installer
           path: dist/Folio_*_Windows_Setup.exe
           if-no-files-found: error
+      - name: Publish verified Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-ChildItem dist\Folio_*_Windows_Setup.exe | Select-Object -First 1
+          $version = $setup.BaseName.Split('_')[1]
+          $tag = "v$version"
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $setup.FullName
+          } else {
+            gh release create $tag $setup.FullName --target $env:GITHUB_SHA --title "Folio $version" --notes "Windows x64 installer. Run Setup and open Folio from the Start menu. Python is included."
+          }

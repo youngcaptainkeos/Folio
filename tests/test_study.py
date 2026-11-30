@@ -1,4 +1,5 @@
 import base64
+from contextlib import closing
 import importlib.util
 from pathlib import Path
 import shutil
@@ -162,7 +163,7 @@ class TestStudy(unittest.TestCase):
     def test_bookmark_migration_optional_fields_and_removal(self):
         study.STATE.mkdir()
         doc = study.identifier(self.pdf.resolve())
-        with sqlite3.connect(study.STATE / "study.sqlite") as db:
+        with closing(sqlite3.connect(study.STATE / "study.sqlite")) as db, db:
             db.execute("CREATE TABLE bookmarks (doc TEXT, page INTEGER, title TEXT, PRIMARY KEY (doc, page))")
             db.execute("INSERT INTO bookmarks VALUES (?, 1, 'Old bookmark')", (doc,))
         service = study.Study()
