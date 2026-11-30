@@ -24,6 +24,14 @@ def find_libreoffice():
     override = os.environ.get("FOLIO_LIBREOFFICE")
     if override:
         return shutil.which(override)
+    if getattr(sys, "frozen", False):
+        app_dir = Path(sys.executable).resolve().parent
+        bundled = {
+            "win32": app_dir / "LibreOffice" / "program" / "soffice.com",
+            "darwin": app_dir.parent / "Helpers" / "LibreOffice.app" / "Contents" / "MacOS" / "soffice",
+        }.get(sys.platform)
+        if bundled and bundled.is_file():
+            return str(bundled)
     for name in ("libreoffice", "soffice.com", "soffice"):
         if executable := shutil.which(name):
             return executable

@@ -4,23 +4,23 @@ Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS
 
 ## Install
 
-Get the installers from [Folio 1.3.44 on GitHub](https://github.com/youngcaptainkeos/Folio/releases/tag/v1.3.44). The Windows and macOS installers include Python and the desktop runtime.
+Get the installers from [Folio releases on GitHub](https://github.com/youngcaptainkeos/Folio/releases). Starting with Folio 1.3.45, the Windows and macOS installers include Python and LibreOffice for offline PowerPoint conversion.
 
 ### Windows
 
-1. Download [Folio_1.3.44_Windows_Setup.exe](https://github.com/youngcaptainkeos/Folio/releases/download/v1.3.44/Folio_1.3.44_Windows_Setup.exe).
+1. Download the Windows `Setup.exe` from the release assets.
 2. Double-click the downloaded file and follow the setup prompts.
 3. Open the **Start menu**, search for **Folio**, and launch it.
 
-Windows may show a publisher warning because the installer is unsigned. For PowerPoint files, install [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/). PDFs open without it.
+Windows may show a publisher warning because the installer is unsigned.
 
 ### macOS
 
-1. Open **Apple menu → About This Mac** and check the chip or processor. Download the [Apple silicon disk image](https://github.com/youngcaptainkeos/Folio/releases/download/v1.3.44/Folio_1.3.44_macOS_arm64.dmg) for an Apple M-series chip, or the [Intel disk image](https://github.com/youngcaptainkeos/Folio/releases/download/v1.3.44/Folio_1.3.44_macOS_x86_64.dmg) for an Intel processor.
+1. Open **Apple menu → About This Mac** and check the chip or processor. Download the `macOS_arm64.dmg` asset for an Apple M-series chip, or the `macOS_x86_64.dmg` asset for an Intel processor.
 2. Open the downloaded `.dmg` and drag **Folio** into **Applications**.
 3. Open **Folio** from **Applications** or Spotlight.
 
-The app is not Apple-notarized. If macOS blocks the first launch, review [Apple’s guidance on opening apps safely](https://support.apple.com/102445) and confirm that you downloaded it from the Folio GitHub release. For PowerPoint files, install [LibreOffice](https://www.libreoffice.org/download/download-libreoffice/) in **Applications**.
+The app is not Apple-notarized. If macOS blocks the first launch, review [Apple’s guidance on opening apps safely](https://support.apple.com/102445) and confirm that you downloaded it from the Folio GitHub release.
 
 ### Linux (Ubuntu or Zorin OS)
 
@@ -34,17 +34,21 @@ sudo apt install ./folio-reader_1.3.44_all.deb
 
 ```sh
 sudo apt update
-sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-utils zenity wmctrl x11-utils
+sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-utils zenity wmctrl x11-utils libreoffice-impress
 git clone https://github.com/youngcaptainkeos/Folio.git
 cd Folio
 ./Folio --install
 ```
 
-After either installation, open **Folio** from your applications menu. Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK. If you installed from source and want to read PowerPoint files, also run `sudo apt install libreoffice-impress`.
+After either installation, open **Folio** from your applications menu. Folio uses an installed Chrome, Brave, or Chromium when available and falls back to GTK and WebKitGTK.
 
 ### Run from source on Windows or macOS
 
-Install Python 3.12, then run `Folio.cmd` on Windows or `python3 bootstrap.py` from the Folio folder on macOS. The first run downloads the desktop dependencies.
+Install Python 3.12, then run `Folio.cmd` on Windows or `python3 bootstrap.py` from the Folio folder on macOS. The first run downloads the desktop dependencies. Install LibreOffice separately if you need PowerPoint support when running from source.
+
+### Bundled PowerPoint converter
+
+Windows and macOS releases include LibreOffice 26.8.3. The bundle retains LibreOffice’s license notices. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) · [LibreOffice 26.8.3 source archives](https://download.documentfoundation.org/libreoffice/src/26.8.3/)
 
 ### Updating
 
