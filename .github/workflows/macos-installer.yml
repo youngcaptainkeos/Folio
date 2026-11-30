@@ -57,9 +57,16 @@ jobs:
           fi
           image="$RUNNER_TEMP/LibreOffice.dmg"
           mount="$RUNNER_TEMP/LibreOfficeMount"
-          base="https://download.documentfoundation.org/libreoffice/stable/26.8.3/mac/$platform"
-          curl --fail --location --retry 3 "$base/LibreOffice_26.8.3_MacOS_$suffix.dmg" --output "$image"
-          printf '%s  %s\n' "$checksum" "$image" | shasum -a 256 -c -
+          archive="libreoffice/stable/26.8.3/mac/$platform/LibreOffice_26.8.3_MacOS_$suffix.dmg"
+          verified=false
+          for mirror in https://download.documentfoundation.org https://mirror.kumi.systems/tdf https://mirror.freedif.org/TDF; do
+            if curl --fail --location --retry 2 "$mirror/$archive" --output "$image" &&
+                printf '%s  %s\n' "$checksum" "$image" | shasum -a 256 -c -; then
+              verified=true
+              break
+            fi
+          done
+          test "$verified" = true
           hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           codesign --verify "$mount/LibreOffice.app"
