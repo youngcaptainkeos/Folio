@@ -19,6 +19,7 @@ const icons = {
   music: '<path d="M10 18V5l10-2v12M10 7l10-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>',
   pause: '<path d="M9 5v14m6-14v14"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 7v4l3 2m3-9 2-2"/>',
   volume: '<path d="M3 9v6h4l5 4V5L7 9H3Zm12 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>',
   volumeMuted: '<path d="M3 9v6h4l5 4V5L7 9H3Zm13 1 5 5m0-5-5 5"/>',
   previousTrack: '<path d="M5 5v14m13-14L8 12l10 7Z"/>',
@@ -1327,7 +1328,7 @@ function updateProgress() {
   $("progressPercent").textContent = pending ? "…" : percent + "%";
   $("motivation").textContent = deckLabel + " · " + motivation;
   $("remaining").textContent = pending ? done + " counted" : left + " left";
-  $("progressPill").setAttribute("aria-label", percent + " percent complete. " + deckLabel + ". " + left + " pages left. Study timers.");
+  $("progressPill").setAttribute("aria-label", percent + " percent complete. " + deckLabel + ". " + left + " pages left. Study clock.");
   $("totalRail").innerHTML = collection.docs.map((doc, index) => {
     const fill = doc.total ? counts[index] / doc.total * 100 : 0;
     return '<span class="segment' + (current?.doc === doc ? ' current' : '') +
@@ -1360,8 +1361,8 @@ function updateStudyPauseButton() {
   const button = $("pauseStudy");
   const progressButton = $("pauseStudyProgress");
   button.disabled = progressButton.disabled = !collection;
-  setStudyText("pauseStudyProgress", paused ? "Resume timer" : "Pause timer");
-  const title = paused ? "Resume study timer" : "Pause study timer";
+  setStudyText("pauseStudyProgress", paused ? "Resume study clock" : "Pause study clock");
+  const title = paused ? "Resume study clock" : "Pause study clock";
   if (button.title === title && button.firstElementChild) return;
   button.title = title;
   button.setAttribute("aria-label", button.title);
@@ -1413,7 +1414,7 @@ function updateClocks(forceEstimate = false) {
   }
   if (detailsOpen) {
     setStudyText("estimate", estimate);
-    setStudyText("estimateHint", activeTab?.studyPaused ? "Study timer paused. Break time is excluded." : hint);
+    setStudyText("estimateHint", activeTab?.studyPaused ? "Study clock paused. Break time is excluded." : hint);
   }
 }
 
@@ -1578,6 +1579,7 @@ let controlsHintTimer;
 let headerCollapsed = false;
 
 function setHeaderCollapsed(collapsed) {
+  setFocusTimerOpen(false, true);
   closeSpotifyStatus();
   closeSpotifyPlayback();
   headerCollapsed = collapsed;
@@ -1586,6 +1588,8 @@ function setHeaderCollapsed(collapsed) {
     $("expandHeader").hidden = !collapsed;
     $("spotifyToolbarSlot").hidden = !collapsed;
     $(collapsed ? "spotifyToolbarSlot" : "spotifyHeaderSlot").append($("spotifyWidget"));
+    $("focusTimerToolbarSlot").hidden = !collapsed;
+    $(collapsed ? "focusTimerToolbarSlot" : "focusTimerHeaderSlot").append($("focusTimerWidget"));
     $("compactSidebarButton").hidden = !collapsed;
   });
   if (!$("reader").hidden) $(collapsed ? "expandHeader" : "collapseHeader").focus({preventScroll:true});
@@ -1593,6 +1597,7 @@ function setHeaderCollapsed(collapsed) {
 
 function setControlsHidden(hidden) {
   if (hidden) {
+    setFocusTimerOpen(false, true);
     closeFind(false);
     closeSpotifyStatus();
     closeSpotifyPlayback();
@@ -2466,6 +2471,149 @@ async function exportNotes() {
 }
 
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
+buttonIcon("focusTimerIcon", "timer");
+
+let focusTimer = null;
+let focusTimerTick;
+let focusTimerAnimation;
+const minuteMs = 60_000;
+
+function focusTimerLabel(milliseconds) {
+  const minutes = Math.ceil(milliseconds / minuteMs);
+  const hours = Math.floor(minutes / 60);
+  return hours ? hours + "h " + minutes % 60 + "m" : minutes + "m";
+}
+
+function focusTimerRemaining() {
+  if (!focusTimer) return 0;
+  return focusTimer.deadline === null ? focusTimer.remaining : Math.max(0, focusTimer.deadline - Date.now());
+}
+
+function updateFocusTimer() {
+  clearTimeout(focusTimerTick);
+  const remaining = focusTimerRemaining();
+  if (focusTimer?.deadline != null) {
+    if (remaining === 0) {
+      focusTimer.deadline = null;
+      focusTimer.remaining = 0;
+      tell("Focus timer complete.");
+    } else {
+      focusTimerTick = setTimeout(updateFocusTimer, remaining % minuteMs || minuteMs);
+    }
+  }
+  const complete = Boolean(focusTimer && remaining === 0);
+  const paused = Boolean(focusTimer && focusTimer.deadline === null && !complete);
+  const label = focusTimerLabel(remaining);
+  $("focusTimerIcon").hidden = Boolean(focusTimer);
+  $("focusTimerRemaining").hidden = !focusTimer;
+  $("focusTimerWidget").dataset.state = !focusTimer ? "idle" : complete ? "complete" : paused ? "paused" : "running";
+  setStudyText("focusTimerRemaining", label);
+  const status = complete ? "Time’s up" : (paused ? "Paused · " : "") + label + " remaining";
+  if (!$("focusTimerPanel").inert) {
+    $("focusTimerForm").hidden = Boolean(focusTimer);
+    $("focusTimerControls").hidden = !focusTimer;
+    setStudyText("focusTimerStatus", status);
+    setStudyText("focusTimerPause", complete ? "Start again" : paused ? "Resume" : "Pause");
+    setStudyText("focusTimerEnd", complete ? "Dismiss" : "End");
+  }
+  const button = $("focusTimerButton");
+  button.title = focusTimer ? "Focus timer · " + status : "Focus timer";
+  button.setAttribute("aria-label", button.title);
+  positionFocusTimerPanel();
+}
+
+function startFocusTimer(minutes) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+  $("focusTimerMinutes").value = minutes;
+  focusTimer = {minutes, deadline:Date.now() + minutes * minuteMs, remaining:0};
+  setFocusTimerOpen(false);
+  updateFocusTimer();
+}
+
+function positionFocusTimerPanel() {
+  const panel = $("focusTimerPanel");
+  if (panel.hidden || panel.inert) return;
+  const anchor = $("focusTimerButton").getBoundingClientRect();
+  const center = (anchor.left + anchor.right) / 2;
+  const left = between(center - panel.offsetWidth / 2, 10, Math.max(10, window.innerWidth - panel.offsetWidth - 10));
+  panel.style.setProperty("--timer-left", left + "px");
+  panel.style.setProperty("--timer-top", (anchor.bottom + 7) + "px");
+  panel.style.setProperty("--timer-origin", (center - left) + "px");
+}
+
+function setFocusTimerOpen(open, immediate = false) {
+  const button = $("focusTimerButton");
+  const panel = $("focusTimerPanel");
+  if ((button.getAttribute("aria-expanded") === "true") === open && !immediate) return;
+  if (!open && panel.contains(document.activeElement)) button.focus({preventScroll:true});
+  button.setAttribute("aria-expanded", open);
+  panel.inert = !open;
+  const previous = focusTimerAnimation ? window.getComputedStyle(panel) : null;
+  const expanded = {opacity:1, transform:"translateY(0) scale(1)"};
+  const tucked = {opacity:0, transform:"translateY(-8px) scale(.96)"};
+  const from = previous ? {opacity:Number(previous.opacity), transform:previous.transform} : open ? tucked : expanded;
+  focusTimerAnimation?.cancel();
+  focusTimerAnimation = null;
+  const animate = !immediate && panel.animate && window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches;
+  panel.hidden = !open && !animate;
+  positionFocusTimerPanel();
+  if (!animate) return;
+  const animation = focusTimerAnimation = panel.animate([from, open ? expanded : tucked],
+    {duration:open ? 280 : 175, easing:open ? "cubic-bezier(.2,.75,.22,1)" : "cubic-bezier(.4,0,.7,1)"});
+  animation.finished.then(() => {
+    if (focusTimerAnimation !== animation) return;
+    focusTimerAnimation = null;
+    panel.hidden = !open;
+  }, () => {});
+}
+
+$("focusTimerButton").onclick = () => {
+  setFocusTimerOpen($("focusTimerPanel").inert);
+  updateFocusTimer();
+};
+$("focusTimerForm").onclick = event => {
+  const preset = event.target.closest("[data-focus-minutes]");
+  if (preset) startFocusTimer(Number(preset.dataset.focusMinutes));
+};
+$("focusTimerForm").onsubmit = event => {
+  event.preventDefault();
+  startFocusTimer($("focusTimerMinutes").valueAsNumber);
+};
+$("focusTimerPause").onclick = () => {
+  if (!focusTimer) return;
+  const remaining = focusTimerRemaining();
+  if (remaining === 0) {
+    if (focusTimer.deadline === null) startFocusTimer(focusTimer.minutes);
+    else updateFocusTimer();
+    return;
+  }
+  if (focusTimer.deadline === null) focusTimer.deadline = Date.now() + remaining;
+  else {
+    focusTimer.remaining = remaining;
+    focusTimer.deadline = null;
+  }
+  updateFocusTimer();
+};
+$("focusTimerEnd").onclick = () => {
+  setFocusTimerOpen(false);
+  focusTimer = null;
+  updateFocusTimer();
+};
+document.addEventListener("click", event => {
+  if (!$("focusTimerWidget").contains(event.target)) setFocusTimerOpen(false);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && focusTimer) updateFocusTimer();
+});
+window.addEventListener("focus", () => { if (focusTimer) updateFocusTimer(); });
+window.addEventListener("resize", positionFocusTimerPanel);
+if (typeof ResizeObserver === "function") {
+  const timerLayout = new ResizeObserver(positionFocusTimerPanel);
+  timerLayout.observe(document.querySelector(".top-actions"));
+  timerLayout.observe(document.querySelector(".tools-right"));
+  timerLayout.observe($("focusTimerButton"));
+}
+
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
@@ -3207,6 +3355,12 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (document.querySelector?.("dialog[open]")) return;
+  if (event.key === "Escape" && !$("focusTimerPanel").inert) {
+    event.preventDefault();
+    setFocusTimerOpen(false);
+    $("focusTimerButton").focus({preventScroll:true});
+    return;
+  }
   if (event.key === "Escape" && $("pages").classList.contains("capturing-diagram")) {
     event.preventDefault();
     stopDiagramCapture();
