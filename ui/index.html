@@ -161,7 +161,7 @@
 </dialog>
 
 <dialog id="resetClockDialog" aria-labelledby="resetClockTitle">
-  <h2 id="resetClockTitle">Reset study clock?</h2>
+  <h2 id="resetClockTitle">Reset session clock?</h2>
   <p>This clears the saved elapsed, focused, and per-page time for this study collection.</p>
   <div class="dialog-actions">
     <button id="cancelResetClock" class="button small" type="button" autofocus>Cancel</button>
@@ -284,8 +284,8 @@
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
           <div id="spotifyToolbarSlot" class="spotify-slot" hidden></div>
           <div class="study-controls" role="group" aria-label="Study time controls">
-            <button class="button study-clock-toggle" id="pauseStudy" type="button" title="Pause study clock" aria-label="Pause study clock" disabled>
-              <span id="pauseStudyIcon"></span><span>Study clock</span>
+            <button class="button study-clock-toggle" id="pauseStudy" type="button" aria-label="Pause session clock" disabled>
+              <span id="pauseStudyIcon"></span><span>Session clock</span>
             </button>
             <div id="focusTimerWidget">
               <button id="focusTimerButton" class="icon" type="button" title="Focus timer" aria-label="Focus timer" aria-expanded="false" aria-controls="focusTimerPanel">
@@ -317,6 +317,10 @@
                 </form>
                 <div id="focusTimerControls" hidden>
                   <p id="focusTimerNext" hidden></p>
+                  <div id="focusTimerAdjust" class="focus-timer-adjust" role="group" aria-label="Adjust remaining time">
+                    <button id="focusTimerLess" class="button small" type="button" aria-label="Subtract five minutes">−5 min</button>
+                    <button id="focusTimerMore" class="button small" type="button" aria-label="Add five minutes">+5 min</button>
+                  </div>
                   <div class="focus-timer-actions">
                     <button id="focusTimerPause" class="button small primary" type="button">Pause</button>
                     <button id="focusTimerEnd" class="button small" type="button">End session</button>
@@ -357,7 +361,7 @@
           <div><span>Estimated time to completion</span><strong id="estimate">Reading pace needed</strong></div>
           <p id="estimateHint"></p>
           <div class="clock-actions">
-            <button id="pauseStudyProgress" class="button small" type="button" disabled>Pause study clock</button>
+            <button id="pauseStudyProgress" class="button small" type="button" disabled>Pause session clock</button>
             <button id="resetClock" class="button small" type="button">Reset clock</button>
             <button id="resetProgress" class="button small" type="button">Reset progress</button>
           </div>

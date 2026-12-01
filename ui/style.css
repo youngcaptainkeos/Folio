@@ -91,6 +91,8 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .focus-timer-presets .button { flex:1; }
 .focus-timer-presets .button[aria-pressed="true"] { border-color:var(--focus); color:var(--ink); }
 .focus-timer-actions { margin-top:10px; justify-content:flex-end; }
+.focus-timer-adjust { display:flex; justify-content:center; gap:6px; margin-top:9px; }
+#focusTimerPanel .focus-timer-adjust .button { min-height:26px; border-radius:999px; color:var(--muted); font-variant-numeric:tabular-nums; }
 #focusTimerPanel .button { min-height:30px; padding-inline:8px; font-size:12px; }
 #focusTimerPanel .primary { color:var(--accent-ink); background:var(--accent); }
 .focus-timer-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-block:10px; }
@@ -426,8 +428,12 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
     animation:spotify-cover-sweep 310ms 85ms ease-out both;
   }
   .spotify-playback-panel[data-entering] > :is(.spotify-panel-track,.spotify-timeline,.spotify-panel-actions,.spotify-volume-heading,.spotify-volume-controls) {
-    animation:spotify-content-in 240ms cubic-bezier(.16,1,.3,1) both;
+    animation:dropdown-content-in 240ms cubic-bezier(.16,1,.3,1) both;
   }
+  #focusTimerPanel[data-entering] > :is(#focusTimerTitle,#focusTimerDial,#focusTimerForm,#focusTimerControls) {
+    animation:dropdown-content-in 260ms cubic-bezier(.16,1,.3,1) both;
+  }
+  #focusTimerPanel[data-entering] > :is(#focusTimerForm,#focusTimerControls) { animation-delay:80ms; }
   .spotify-playback-panel[data-entering] > :is(.spotify-panel-track,.spotify-timeline) { animation-delay:100ms; }
   .spotify-playback-panel[data-entering] > :is(.spotify-panel-actions,.spotify-volume-heading,.spotify-volume-controls) { animation-delay:145ms; }
   .spotify-playback-panel:not([hidden]) .spotify-ecg-live { animation:heartbeat-flow 2.2s linear infinite paused; }
@@ -459,7 +465,7 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 }
 @keyframes spotify-cover-in { from {opacity:.35;transform:translateY(-10px) scale(.94);} to {opacity:1;transform:none;} }
 @keyframes spotify-cover-sweep { 0% {opacity:0;transform:translateX(-85%);} 35% {opacity:1;} 100% {opacity:0;transform:translateX(85%);} }
-@keyframes spotify-content-in { from {opacity:0;transform:translateY(7px);} to {opacity:1;transform:none;} }
+@keyframes dropdown-content-in { from {opacity:0;transform:translateY(7px);} to {opacity:1;transform:none;} }
 @keyframes heartbeat-flow { to {transform:translateX(-100px);} }
 @keyframes menu-in { from {opacity:0;transform:translateY(-6px) scale(.985);} to {opacity:1;transform:none;} }
 @keyframes rise-in { from {opacity:0;transform:translateY(6px);} to {opacity:1;transform:none;} }

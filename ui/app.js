@@ -1330,7 +1330,7 @@ function updateProgress() {
   $("progressPercent").textContent = pending ? "…" : percent + "%";
   $("motivation").textContent = deckLabel + " · " + motivation;
   $("remaining").textContent = pending ? done + " counted" : left + " left";
-  $("progressPill").setAttribute("aria-label", percent + " percent complete. " + deckLabel + ". " + left + " pages left. Study clock.");
+  $("progressPill").setAttribute("aria-label", percent + " percent complete. " + deckLabel + ". " + left + " pages left. Session clock.");
   $("totalRail").innerHTML = collection.docs.map((doc, index) => {
     const fill = doc.total ? counts[index] / doc.total * 100 : 0;
     return '<span class="segment' + (current?.doc === doc ? ' current' : '') +
@@ -1363,11 +1363,14 @@ function updateStudyPauseButton() {
   const button = $("pauseStudy");
   const progressButton = $("pauseStudyProgress");
   button.disabled = progressButton.disabled = !collection;
-  setStudyText("pauseStudyProgress", paused ? "Resume study clock" : "Pause study clock");
-  const title = paused ? "Resume study clock" : "Pause study clock";
+  const label = paused ? "Resume session clock" : "Pause session clock";
+  setStudyText("pauseStudyProgress", label);
+  const title = paused ? "Resume the session clock when you’re back." :
+    "Pause the session clock when you step away. Time away won’t count.";
   if (button.title === title && $("pauseStudyIcon").firstElementChild) return;
   button.title = title;
-  button.setAttribute("aria-label", button.title);
+  progressButton.title = title;
+  button.setAttribute("aria-label", label);
   button.classList.toggle("study-paused", paused);
   buttonIcon("pauseStudyIcon", paused ? "play" : "pause");
 }
@@ -1416,7 +1419,7 @@ function updateClocks(forceEstimate = false) {
   }
   if (detailsOpen) {
     setStudyText("estimate", estimate);
-    setStudyText("estimateHint", activeTab?.studyPaused ? "Study clock paused. Break time is excluded." : hint);
+    setStudyText("estimateHint", activeTab?.studyPaused ? "Session clock paused. Break time is excluded." : hint);
   }
 }
 
@@ -2477,6 +2480,7 @@ let focusTimer = null;
 let focusTimerTick;
 let focusTimerAnimation;
 const minuteMs = 60_000;
+const maxFocusTimerMs = 1440 * minuteMs;
 
 function focusTimerLabel(milliseconds) {
   const minutes = Math.ceil(milliseconds / minuteMs);
@@ -2495,7 +2499,8 @@ function updateFocusTimer() {
   if (focusTimer?.deadline != null) {
     if (remaining === 0 && focusTimer.phase === "focus") {
       focusTimer.phase = "break";
-      focusTimer.deadline += focusTimer.breakMinutes * minuteMs;
+      focusTimer.duration = focusTimer.breakMinutes * minuteMs;
+      focusTimer.deadline += focusTimer.duration;
       remaining = focusTimerRemaining();
       if (remaining > 0) tell("Focus complete. Break started.");
     }
@@ -2518,10 +2523,9 @@ function updateFocusTimer() {
   setStudyText("focusTimerRemaining", label);
   const status = complete ? "Session complete" : phase + (paused ? " paused · " : " · ") + label + " remaining";
   if (!$("focusTimerPanel").inert) {
-    const minutes = focusTimer?.phase === "break" ? focusTimer.breakMinutes :
-      focusTimer?.minutes ?? $("focusTimerMinutes").valueAsNumber;
-    const duration = minutes * minuteMs;
-    const validDuration = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
+    const minutes = $("focusTimerMinutes").valueAsNumber;
+    const duration = focusTimer?.duration ?? minutes * minuteMs;
+    const validDuration = Boolean(focusTimer) || (Number.isInteger(minutes) && duration >= minuteMs && duration <= maxFocusTimerMs);
     const dial = $("focusTimerDial");
     dial.dataset.phase = focusTimer?.phase ?? "focus";
     dial.style.setProperty("--timer-progress", (validDuration ? (focusTimer ? remaining / duration : 1) * 100 : 0) + "%");
@@ -2529,6 +2533,9 @@ function updateFocusTimer() {
     setStudyText("focusTimerDialTime", validDuration ? focusTimerLabel(focusTimer ? remaining : duration) : "—");
     $("focusTimerForm").hidden = Boolean(focusTimer);
     $("focusTimerControls").hidden = !focusTimer;
+    $("focusTimerAdjust").hidden = !focusTimer || complete;
+    $("focusTimerLess").disabled = remaining <= minuteMs;
+    $("focusTimerMore").disabled = remaining >= maxFocusTimerMs;
     $("focusTimerNext").hidden = focusTimer?.phase !== "focus";
     if (focusTimer?.phase === "focus") {
       setStudyText("focusTimerNext", focusTimerLabel(focusTimer.breakMinutes * minuteMs) + " break next");
@@ -2543,9 +2550,23 @@ function updateFocusTimer() {
 }
 
 function startFocusTimer(minutes, breakMinutes) {
-  if (![minutes, breakMinutes].every(value => Number.isInteger(value) && value >= 1 && value <= 1440)) return;
-  focusTimer = {minutes, breakMinutes, phase:"focus", deadline:Date.now() + minutes * minuteMs, remaining:0};
+  if (![minutes, breakMinutes].every(value => Number.isInteger(value) && value >= 1 && value * minuteMs <= maxFocusTimerMs)) return;
+  const duration = minutes * minuteMs;
+  focusTimer = {minutes, breakMinutes, phase:"focus", deadline:Date.now() + duration, duration, remaining:0};
   setFocusTimerOpen(false);
+  updateFocusTimer();
+}
+
+function adjustFocusTimer(deltaMinutes) {
+  if (!focusTimer) return;
+  const remaining = focusTimerRemaining();
+  if (remaining > 0 && (deltaMinutes > 0 || remaining > minuteMs)) {
+    const adjusted = between(remaining + deltaMinutes * minuteMs, minuteMs, maxFocusTimerMs);
+    const change = adjusted - remaining;
+    if (focusTimer.deadline === null) focusTimer.remaining = adjusted;
+    else focusTimer.deadline += change;
+    focusTimer.duration += change;
+  }
   updateFocusTimer();
 }
 
@@ -2568,20 +2589,27 @@ function setFocusTimerOpen(open, immediate = false) {
   button.setAttribute("aria-expanded", open);
   panel.inert = !open;
   const previous = focusTimerAnimation ? window.getComputedStyle(panel) : null;
-  const expanded = {opacity:1, transform:"translateY(0) scale(1)"};
-  const tucked = {opacity:0, transform:"translateY(-8px) scale(.96)"};
-  const from = previous ? {opacity:Number(previous.opacity), transform:previous.transform} : open ? tucked : expanded;
+  const interrupted = previous ? {opacity:Number(previous.opacity), transform:previous.transform, clipPath:previous.clipPath} : null;
   focusTimerAnimation?.cancel();
   focusTimerAnimation = null;
+  delete panel.dataset.entering;
   const animate = !immediate && panel.animate && window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches;
   panel.hidden = !open && !animate;
   positionFocusTimerPanel();
   if (!animate) return;
-  const animation = focusTimerAnimation = panel.animate([from, open ? expanded : tucked],
-    {duration:open ? 280 : 175, easing:open ? "cubic-bezier(.2,.75,.22,1)" : "cubic-bezier(.4,0,.7,1)"});
+  const expanded = {opacity:1, transform:"translateY(0)", clipPath:"inset(0px round 14px)"};
+  const tucked = tuckedDropdownFrame(panel, button.getBoundingClientRect());
+  const frames = [interrupted ?? (open ? tucked : expanded), open ? expanded : tucked];
+  if (open && !interrupted) {
+    panel.dataset.entering = "true";
+    frames.splice(1, 0, {offset:.25, opacity:1});
+  }
+  const animation = focusTimerAnimation = panel.animate(frames,
+    {duration:open ? 380 : 200, easing:open ? "cubic-bezier(.2,.75,.22,1)" : "cubic-bezier(.4,0,.7,1)"});
   animation.finished.then(() => {
     if (focusTimerAnimation !== animation) return;
     focusTimerAnimation = null;
+    delete panel.dataset.entering;
     panel.hidden = !open;
   }, () => {});
 }
@@ -2622,6 +2650,8 @@ $("focusTimerPause").onclick = () => {
   }
   updateFocusTimer();
 };
+$("focusTimerLess").onclick = () => adjustFocusTimer(-5);
+$("focusTimerMore").onclick = () => adjustFocusTimer(5);
 $("focusTimerEnd").onclick = () => {
   setFocusTimerOpen(false);
   focusTimer = null;
@@ -2816,18 +2846,21 @@ function closeSpotifyPlayback(restoreFocus = false) {
   animateSpotifyPanel(false);
 }
 
+function tuckedDropdownFrame(panel, anchor) {
+  const left = Math.max(0, anchor.left - panel.offsetLeft);
+  const right = Math.max(0, panel.offsetLeft + panel.offsetWidth - anchor.right);
+  const height = anchor.bottom - anchor.top;
+  const bottom = Math.max(0, panel.offsetHeight - height);
+  return {opacity:0, transform:"translateY(" + (-height - 7) + "px)",
+    clipPath:"inset(0px " + right + "px " + bottom + "px " + left + "px round 10px)"};
+}
+
 function animateSpotifyPanel(open) {
   const panel = $("spotifyPlaybackPanel");
   const motion = Boolean(panel.animate && window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches);
   const previous = motion && spotifyPanelMotion ? window.getComputedStyle(panel) : null;
   const resting = {opacity:1, transform:"translateY(0)", clipPath:"inset(0px 0px 0px 0px round 17px)"};
-  const anchor = $("spotifyWidget").getBoundingClientRect?.();
-  const left = Math.max(0, (anchor?.left ?? panel.offsetLeft) - panel.offsetLeft);
-  const right = Math.max(0, panel.offsetLeft + panel.offsetWidth - (anchor?.right ?? 0));
-  const height = (anchor?.bottom - anchor?.top) || 35;
-  const bottom = Math.max(0, panel.offsetHeight - height);
-  const tucked = {opacity:0, transform:"translateY(" + (-height - 7) + "px)",
-    clipPath:"inset(0px " + right + "px " + bottom + "px " + left + "px round 10px)"};
+  const tucked = tuckedDropdownFrame(panel, $("spotifyWidget").getBoundingClientRect());
   const start = previous
     ? {opacity:Number(previous.opacity), transform:previous.transform, clipPath:previous.clipPath}
     : open ? tucked : resting;
