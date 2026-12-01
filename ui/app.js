@@ -19,6 +19,7 @@ const icons = {
   music: '<path d="M10 18V5l10-2v12M10 7l10-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>',
   pause: '<path d="M9 5v14m6-14v14"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 7v4l3 2m3-9 2-2"/>',
   volume: '<path d="M3 9v6h4l5 4V5L7 9H3Zm12 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>',
   volumeMuted: '<path d="M3 9v6h4l5 4V5L7 9H3Zm13 1 5 5m0-5-5 5"/>',
   previousTrack: '<path d="M5 5v14m13-14L8 12l10 7Z"/>',
@@ -97,6 +98,8 @@ function call(method, ...args) {
 let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single"};
 let collection, recent = [], current = null;
 const collectionTabs = [];
+let collectionTabDrag = null;
+let suppressCollectionTabClick = false;
 let activeTab = null;
 let focused = false, ready = false, zoom = 1, request = 0, generation = 0;
 let diagramDrag = null;
@@ -301,18 +304,19 @@ function showReader() {
 }
 
 function drawCollectionTabs() {
+  finishCollectionTabDrag(false);
   const nav = $("collectionTabs");
   const restoreFocus = nav.contains(document.activeElement);
-  nav.innerHTML = collectionTabs.map((tab, index) => {
+  nav.innerHTML = collectionTabs.map(tab => {
     if (tab.notesCollection) {
       const label = "Notes · " + displayTitle(tab.notesCollection);
       const selected = activeTab === tab && !$("noteTabView").hidden;
       return '<div class="collection-tab' + (selected ? ' active' : '') + '">' +
-        '<button class="collection-switch" type="button" data-switch-tab="' + index +
-        '" aria-pressed="' + selected + '" aria-controls="noteTabView" title="' + html(label) + '">' +
+        '<button class="collection-switch" type="button" aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"' +
+        ' aria-pressed="' + selected + '" aria-controls="noteTabView" title="' + html(label) + '">' +
         icon("note") + '<span>' + html(label) + '</span></button>' +
-        '<button class="collection-close" type="button" data-close-tab="' + index +
-        '" aria-label="' + html("Close " + label) + '" title="Close tab">' + icon("close") + '</button></div>';
+        '<button class="collection-close" type="button" aria-label="' + html("Close " + label) +
+        '" title="Close tab">' + icon("close") + '</button></div>';
     }
     const item = tab.collection;
     const title = displayTitle(item);
@@ -325,17 +329,70 @@ function drawCollectionTabs() {
     const label = title + (peers.length && context ? " · " + nice(context) : "");
     const selected = activeTab === tab && !$("reader").hidden;
     return '<div class="collection-tab' + (selected ? ' active' : '') + '">' +
-      '<button class="collection-switch" type="button" data-switch-tab="' + index +
-      '" aria-pressed="' + selected + '" aria-controls="reader" title="' + html(item.path) + '">' +
+      '<button class="collection-switch" type="button" aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"' +
+      ' aria-pressed="' + selected + '" aria-controls="reader" title="' + html(item.path) + '">' +
       icon(item.kind === "folder" ? "folder" : "file") + '<span>' + html(label) + '</span></button>' +
-      '<button class="collection-rename" type="button" data-rename-tab="' + index +
-      '" aria-label="' + html("Rename " + label) + '" title="Rename tab">' + icon("rename") + '</button>' +
-      '<button class="collection-close" type="button" data-close-tab="' + index +
-      '" aria-label="' + html("Close " + label) + '" title="Close tab">' + icon("close") + '</button></div>';
+      '<button class="collection-rename" type="button" aria-label="' + html("Rename " + label) +
+      '" title="Rename tab">' + icon("rename") + '</button>' +
+      '<button class="collection-close" type="button" aria-label="' + html("Close " + label) +
+      '" title="Close tab">' + icon("close") + '</button></div>';
   }).join("");
   const selected = nav.querySelector('[aria-pressed="true"]');
   selected?.scrollIntoView({block:"nearest", inline:"nearest"});
   if (restoreFocus) (selected || nav.querySelector("button") || $("addCollectionTab")).focus({preventScroll:true});
+}
+
+function collectionTabIndex(element) {
+  return Array.prototype.indexOf.call($("collectionTabs").children, element);
+}
+
+function moveCollectionTab(from, to) {
+  const [tab] = collectionTabs.splice(from, 1);
+  collectionTabs.splice(to, 0, tab);
+}
+
+function previewCollectionTabDrag(autoScroll = true) {
+  const drag = collectionTabDrag;
+  const {nav, element, pointerX, grabX} = drag;
+  const bounds = nav.getBoundingClientRect();
+  if (autoScroll) {
+    const edge = Math.min(30, nav.clientWidth / 3);
+    if (pointerX < bounds.left + edge) nav.scrollLeft -= Math.min(16, (bounds.left + edge - pointerX) / 2);
+    else if (pointerX > bounds.right - edge) nav.scrollLeft += Math.min(16, (pointerX - bounds.right + edge) / 2);
+  }
+  const center = tab => {
+    const rect = tab.getBoundingClientRect();
+    return rect.left + rect.width / 2;
+  };
+  while (element.previousElementSibling && pointerX < center(element.previousElementSibling)) {
+    nav.insertBefore(element, element.previousElementSibling);
+  }
+  while (element.nextElementSibling && pointerX > center(element.nextElementSibling)) {
+    nav.insertBefore(element, element.nextElementSibling.nextElementSibling);
+  }
+  const visualLeft = between(pointerX - grabX, bounds.left,
+    Math.max(bounds.left, bounds.right - element.offsetWidth));
+  const layoutLeft = bounds.left + element.offsetLeft - nav.scrollLeft;
+  element.style.transform = "translateX(" + (visualLeft - layoutLeft) + "px)";
+  if (autoScroll) drag.frame = requestAnimationFrame(() => previewCollectionTabDrag());
+}
+
+function finishCollectionTabDrag(commit) {
+  const drag = collectionTabDrag;
+  if (!drag) return;
+  collectionTabDrag = null;
+  if (!drag.started) return;
+  const {nav, element, from, pointerId, frame, focusedButton} = drag;
+  cancelAnimationFrame(frame);
+  const to = collectionTabIndex(element);
+  if (from !== to) {
+    if (commit) moveCollectionTab(from, to);
+    else nav.insertBefore(element, Array.from(nav.children).filter(tab => tab !== element)[from] || null);
+  }
+  element.style.removeProperty("transform");
+  element.classList.remove("dragging");
+  if (nav.hasPointerCapture(pointerId)) nav.releasePointerCapture(pointerId);
+  focusedButton?.focus({preventScroll:true});
 }
 
 let renameTarget;
@@ -1271,7 +1328,7 @@ function updateProgress() {
   $("progressPercent").textContent = pending ? "…" : percent + "%";
   $("motivation").textContent = deckLabel + " · " + motivation;
   $("remaining").textContent = pending ? done + " counted" : left + " left";
-  $("progressPill").setAttribute("aria-label", percent + " percent complete. " + deckLabel + ". " + left + " pages left. Study timers.");
+  $("progressPill").setAttribute("aria-label", percent + " percent complete. " + deckLabel + ". " + left + " pages left. Study clock.");
   $("totalRail").innerHTML = collection.docs.map((doc, index) => {
     const fill = doc.total ? counts[index] / doc.total * 100 : 0;
     return '<span class="segment' + (current?.doc === doc ? ' current' : '') +
@@ -1304,8 +1361,8 @@ function updateStudyPauseButton() {
   const button = $("pauseStudy");
   const progressButton = $("pauseStudyProgress");
   button.disabled = progressButton.disabled = !collection;
-  setStudyText("pauseStudyProgress", paused ? "Resume timer" : "Pause timer");
-  const title = paused ? "Resume study timer" : "Pause study timer";
+  setStudyText("pauseStudyProgress", paused ? "Resume study clock" : "Pause study clock");
+  const title = paused ? "Resume study clock" : "Pause study clock";
   if (button.title === title && button.firstElementChild) return;
   button.title = title;
   button.setAttribute("aria-label", button.title);
@@ -1357,7 +1414,7 @@ function updateClocks(forceEstimate = false) {
   }
   if (detailsOpen) {
     setStudyText("estimate", estimate);
-    setStudyText("estimateHint", activeTab?.studyPaused ? "Study timer paused. Break time is excluded." : hint);
+    setStudyText("estimateHint", activeTab?.studyPaused ? "Study clock paused. Break time is excluded." : hint);
   }
 }
 
@@ -1522,6 +1579,7 @@ let controlsHintTimer;
 let headerCollapsed = false;
 
 function setHeaderCollapsed(collapsed) {
+  setFocusTimerOpen(false, true);
   closeSpotifyStatus();
   closeSpotifyPlayback();
   headerCollapsed = collapsed;
@@ -1530,6 +1588,8 @@ function setHeaderCollapsed(collapsed) {
     $("expandHeader").hidden = !collapsed;
     $("spotifyToolbarSlot").hidden = !collapsed;
     $(collapsed ? "spotifyToolbarSlot" : "spotifyHeaderSlot").append($("spotifyWidget"));
+    $("focusTimerToolbarSlot").hidden = !collapsed;
+    $(collapsed ? "focusTimerToolbarSlot" : "focusTimerHeaderSlot").append($("focusTimerWidget"));
     $("compactSidebarButton").hidden = !collapsed;
   });
   if (!$("reader").hidden) $(collapsed ? "expandHeader" : "collapseHeader").focus({preventScroll:true});
@@ -1537,6 +1597,7 @@ function setHeaderCollapsed(collapsed) {
 
 function setControlsHidden(hidden) {
   if (hidden) {
+    setFocusTimerOpen(false, true);
     closeFind(false);
     closeSpotifyStatus();
     closeSpotifyPlayback();
@@ -2410,6 +2471,149 @@ async function exportNotes() {
 }
 
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
+buttonIcon("focusTimerIcon", "timer");
+
+let focusTimer = null;
+let focusTimerTick;
+let focusTimerAnimation;
+const minuteMs = 60_000;
+
+function focusTimerLabel(milliseconds) {
+  const minutes = Math.ceil(milliseconds / minuteMs);
+  const hours = Math.floor(minutes / 60);
+  return hours ? hours + "h " + minutes % 60 + "m" : minutes + "m";
+}
+
+function focusTimerRemaining() {
+  if (!focusTimer) return 0;
+  return focusTimer.deadline === null ? focusTimer.remaining : Math.max(0, focusTimer.deadline - Date.now());
+}
+
+function updateFocusTimer() {
+  clearTimeout(focusTimerTick);
+  const remaining = focusTimerRemaining();
+  if (focusTimer?.deadline != null) {
+    if (remaining === 0) {
+      focusTimer.deadline = null;
+      focusTimer.remaining = 0;
+      tell("Focus timer complete.");
+    } else {
+      focusTimerTick = setTimeout(updateFocusTimer, remaining % minuteMs || minuteMs);
+    }
+  }
+  const complete = Boolean(focusTimer && remaining === 0);
+  const paused = Boolean(focusTimer && focusTimer.deadline === null && !complete);
+  const label = focusTimerLabel(remaining);
+  $("focusTimerIcon").hidden = Boolean(focusTimer);
+  $("focusTimerRemaining").hidden = !focusTimer;
+  $("focusTimerWidget").dataset.state = !focusTimer ? "idle" : complete ? "complete" : paused ? "paused" : "running";
+  setStudyText("focusTimerRemaining", label);
+  const status = complete ? "Time’s up" : (paused ? "Paused · " : "") + label + " remaining";
+  if (!$("focusTimerPanel").inert) {
+    $("focusTimerForm").hidden = Boolean(focusTimer);
+    $("focusTimerControls").hidden = !focusTimer;
+    setStudyText("focusTimerStatus", status);
+    setStudyText("focusTimerPause", complete ? "Start again" : paused ? "Resume" : "Pause");
+    setStudyText("focusTimerEnd", complete ? "Dismiss" : "End");
+  }
+  const button = $("focusTimerButton");
+  button.title = focusTimer ? "Focus timer · " + status : "Focus timer";
+  button.setAttribute("aria-label", button.title);
+  positionFocusTimerPanel();
+}
+
+function startFocusTimer(minutes) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+  $("focusTimerMinutes").value = minutes;
+  focusTimer = {minutes, deadline:Date.now() + minutes * minuteMs, remaining:0};
+  setFocusTimerOpen(false);
+  updateFocusTimer();
+}
+
+function positionFocusTimerPanel() {
+  const panel = $("focusTimerPanel");
+  if (panel.hidden || panel.inert) return;
+  const anchor = $("focusTimerButton").getBoundingClientRect();
+  const center = (anchor.left + anchor.right) / 2;
+  const left = between(center - panel.offsetWidth / 2, 10, Math.max(10, window.innerWidth - panel.offsetWidth - 10));
+  panel.style.setProperty("--timer-left", left + "px");
+  panel.style.setProperty("--timer-top", (anchor.bottom + 7) + "px");
+  panel.style.setProperty("--timer-origin", (center - left) + "px");
+}
+
+function setFocusTimerOpen(open, immediate = false) {
+  const button = $("focusTimerButton");
+  const panel = $("focusTimerPanel");
+  if ((button.getAttribute("aria-expanded") === "true") === open && !immediate) return;
+  if (!open && panel.contains(document.activeElement)) button.focus({preventScroll:true});
+  button.setAttribute("aria-expanded", open);
+  panel.inert = !open;
+  const previous = focusTimerAnimation ? window.getComputedStyle(panel) : null;
+  const expanded = {opacity:1, transform:"translateY(0) scale(1)"};
+  const tucked = {opacity:0, transform:"translateY(-8px) scale(.96)"};
+  const from = previous ? {opacity:Number(previous.opacity), transform:previous.transform} : open ? tucked : expanded;
+  focusTimerAnimation?.cancel();
+  focusTimerAnimation = null;
+  const animate = !immediate && panel.animate && window.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches;
+  panel.hidden = !open && !animate;
+  positionFocusTimerPanel();
+  if (!animate) return;
+  const animation = focusTimerAnimation = panel.animate([from, open ? expanded : tucked],
+    {duration:open ? 280 : 175, easing:open ? "cubic-bezier(.2,.75,.22,1)" : "cubic-bezier(.4,0,.7,1)"});
+  animation.finished.then(() => {
+    if (focusTimerAnimation !== animation) return;
+    focusTimerAnimation = null;
+    panel.hidden = !open;
+  }, () => {});
+}
+
+$("focusTimerButton").onclick = () => {
+  setFocusTimerOpen($("focusTimerPanel").inert);
+  updateFocusTimer();
+};
+$("focusTimerForm").onclick = event => {
+  const preset = event.target.closest("[data-focus-minutes]");
+  if (preset) startFocusTimer(Number(preset.dataset.focusMinutes));
+};
+$("focusTimerForm").onsubmit = event => {
+  event.preventDefault();
+  startFocusTimer($("focusTimerMinutes").valueAsNumber);
+};
+$("focusTimerPause").onclick = () => {
+  if (!focusTimer) return;
+  const remaining = focusTimerRemaining();
+  if (remaining === 0) {
+    if (focusTimer.deadline === null) startFocusTimer(focusTimer.minutes);
+    else updateFocusTimer();
+    return;
+  }
+  if (focusTimer.deadline === null) focusTimer.deadline = Date.now() + remaining;
+  else {
+    focusTimer.remaining = remaining;
+    focusTimer.deadline = null;
+  }
+  updateFocusTimer();
+};
+$("focusTimerEnd").onclick = () => {
+  setFocusTimerOpen(false);
+  focusTimer = null;
+  updateFocusTimer();
+};
+document.addEventListener("click", event => {
+  if (!$("focusTimerWidget").contains(event.target)) setFocusTimerOpen(false);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && focusTimer) updateFocusTimer();
+});
+window.addEventListener("focus", () => { if (focusTimer) updateFocusTimer(); });
+window.addEventListener("resize", positionFocusTimerPanel);
+if (typeof ResizeObserver === "function") {
+  const timerLayout = new ResizeObserver(positionFocusTimerPanel);
+  timerLayout.observe(document.querySelector(".top-actions"));
+  timerLayout.observe(document.querySelector(".tools-right"));
+  timerLayout.observe($("focusTimerButton"));
+}
+
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
@@ -2772,7 +2976,7 @@ for (const [id, action] of [["windowMinimize", "minimize"], ["windowMaximize", "
   $(id).onclick = () => { void windowAction(action); };
 }
 $("appHeader").addEventListener("pointerdown", event => {
-  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button,#spotifyWidget")) {
+  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button,#spotifyWidget,.collection-tab")) {
     void windowAction("move");
   }
 });
@@ -2792,19 +2996,70 @@ $("addCollectionTab").onclick = () => {
   if ($("home").hidden) showHome();
   $("openFolder").focus({preventScroll:true});
 };
-$("collectionTabs").onclick = event => {
-  const close = event.target.closest("[data-close-tab]");
-  if (close) {
-    closeCollectionTab(Number(close.dataset.closeTab));
-    return;
+const collectionTabStrip = $("collectionTabs");
+collectionTabStrip.onpointerdown = event => {
+  suppressCollectionTabClick = false;
+  if (!event.isPrimary || event.button !== 0 || collectionTabs.length < 2) return;
+  const element = event.target.closest(".collection-tab");
+  if (!element || event.target.closest(".collection-close,.collection-rename")) return;
+  collectionTabDrag = {nav:collectionTabStrip, element, from:collectionTabIndex(element),
+    pointerId:event.pointerId, startX:event.clientX, grabX:event.clientX - element.getBoundingClientRect().left};
+};
+document.addEventListener("pointermove", event => {
+  const drag = collectionTabDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  drag.pointerX = event.clientX;
+  if (drag.started || Math.abs(drag.pointerX - drag.startX) < 5) return;
+  drag.nav.setPointerCapture(event.pointerId);
+  drag.started = true;
+  drag.focusedButton = drag.element.contains(document.activeElement) ? document.activeElement : null;
+  suppressCollectionTabClick = true;
+  drag.element.classList.add("dragging");
+  previewCollectionTabDrag();
+});
+document.addEventListener("pointerup", event => {
+  const drag = collectionTabDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (drag.started) {
+    drag.pointerX = event.clientX;
+    previewCollectionTabDrag(false);
   }
-  const rename = event.target.closest("[data-rename-tab]");
-  if (rename) {
-    openTabRename(collectionTabs[Number(rename.dataset.renameTab)]);
-    return;
+  finishCollectionTabDrag(true);
+});
+document.addEventListener("pointercancel", event => {
+  if (event.pointerId === collectionTabDrag?.pointerId) finishCollectionTabDrag(false);
+});
+collectionTabStrip.addEventListener("lostpointercapture", event => {
+  if (event.target === collectionTabStrip && event.pointerId === collectionTabDrag?.pointerId) {
+    finishCollectionTabDrag(false);
   }
-  const select = event.target.closest("[data-switch-tab]");
-  if (select) void switchCollectionTab(collectionTabs[Number(select.dataset.switchTab)]);
+});
+window.addEventListener("blur", () => finishCollectionTabDrag(false));
+collectionTabStrip.onkeydown = event => {
+  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || collectionTabDrag) return;
+  const button = event.target.closest(".collection-switch");
+  const direction = {"ArrowLeft":-1, "ArrowRight":1}[event.key];
+  if (!button || !direction) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const element = button.parentElement;
+  const from = collectionTabIndex(element);
+  const neighbor = collectionTabStrip.children[from + direction];
+  if (!neighbor) return;
+  collectionTabStrip.insertBefore(element, direction < 0 ? neighbor : neighbor.nextElementSibling);
+  moveCollectionTab(from, from + direction);
+  button.focus({preventScroll:true});
+  button.scrollIntoView({block:"nearest", inline:"nearest"});
+};
+collectionTabStrip.onclick = event => {
+  if (collectionTabDrag?.started || (suppressCollectionTabClick && event.detail)) return;
+  const button = event.target.closest("button");
+  if (!button) return;
+  const index = collectionTabIndex(button.parentElement);
+  if (index < 0) return;
+  if (button.matches(".collection-close")) closeCollectionTab(index);
+  else if (button.matches(".collection-rename")) openTabRename(collectionTabs[index]);
+  else if (button.matches(".collection-switch")) void switchCollectionTab(collectionTabs[index]);
 };
 $("renameTabForm").onsubmit = event => {
   event.preventDefault();
@@ -3094,7 +3349,18 @@ $("hotkeysList").onkeydown = event => {
 };
 
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && collectionTabDrag?.started) {
+    event.preventDefault();
+    finishCollectionTabDrag(false);
+    return;
+  }
   if (document.querySelector?.("dialog[open]")) return;
+  if (event.key === "Escape" && !$("focusTimerPanel").inert) {
+    event.preventDefault();
+    setFocusTimerOpen(false);
+    $("focusTimerButton").focus({preventScroll:true});
+    return;
+  }
   if (event.key === "Escape" && $("pages").classList.contains("capturing-diagram")) {
     event.preventDefault();
     stopDiagramCapture();
