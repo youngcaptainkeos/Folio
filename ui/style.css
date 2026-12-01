@@ -71,7 +71,22 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 #focusTimerWidget[data-state="paused"] #focusTimerRemaining { color:var(--muted); }
 #focusTimerPanel { position:fixed; z-index:12; left:var(--timer-left,10px); top:var(--timer-top,70px); transform-origin:var(--timer-origin,50%) top; width:min(244px,calc(100vw - 20px)); max-height:calc(100vh - var(--timer-top,70px) - 10px); overflow:auto; padding:13px; border:1px solid var(--line); border-radius:14px; background:linear-gradient(160deg,var(--raised),var(--surface) 65%); box-shadow:0 8px 24px var(--shadow); }
 #focusTimerPanel[inert] { pointer-events:none; }
-#focusTimerTitle { margin:0 0 10px; font-size:13px; }
+#focusTimerTitle { margin:0; font-size:13px; }
+@property --timer-progress { syntax:"<percentage>"; inherits:false; initial-value:100%; }
+#focusTimerDial {
+  --timer-ring:var(--bar);
+  display:grid; place-items:center; width:118px; height:118px; margin:12px auto;
+  padding:4px; border-radius:50%;
+  background:conic-gradient(var(--timer-ring) var(--timer-progress,100%),var(--line) 0);
+  transition:--timer-progress 360ms cubic-bezier(.2,.75,.22,1);
+}
+#focusTimerDial[data-phase="break"] { --timer-ring:var(--aux); }
+.focus-timer-dial-face {
+  display:grid; place-content:center; justify-items:center; gap:4px; width:100%; height:100%;
+  border-radius:50%; background:var(--surface);
+}
+#focusTimerPhase { color:var(--muted); font-size:11px; font-weight:600; }
+#focusTimerDialTime { color:var(--ink); font-size:23px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .focus-timer-presets,.focus-timer-actions { display:flex; align-items:center; gap:6px; }
 .focus-timer-presets .button { flex:1; }
 .focus-timer-presets .button[aria-pressed="true"] { border-color:var(--focus); color:var(--ink); }
@@ -82,8 +97,8 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .focus-timer-fields label { display:grid; gap:4px; font-size:11px; color:var(--muted); }
 .focus-timer-fields input { width:100%; min-height:30px; padding:4px 7px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--bg); }
 .focus-timer-start { width:100%; }
-#focusTimerStatus { margin:0; font-size:12px; color:var(--ink); }
-#focusTimerNext { margin:4px 0 0; font-size:11px; color:var(--muted); }
+#focusTimerNext { margin:0; text-align:center; font-size:11px; color:var(--muted); }
+#focusTimerControls .button { flex:1; }
 .spotify-player { display:flex; height:var(--control-height,35px); width:clamp(178px,22vw,287px); align-items:center; gap:7px; min-width:0; padding:2px 5px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
 .spotify-details { display:flex; flex:1; align-items:center; gap:7px; min-width:0; padding:0; border:0; border-radius:6px; text-align:left; background:transparent; }
 .spotify-details:hover,.spotify-details[aria-expanded="true"] { background:var(--raised); }

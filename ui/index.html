@@ -293,6 +293,12 @@
               </button>
               <section id="focusTimerPanel" aria-labelledby="focusTimerTitle" hidden inert>
                 <h2 id="focusTimerTitle">Focus timer</h2>
+                <div id="focusTimerDial">
+                  <div class="focus-timer-dial-face">
+                    <span id="focusTimerPhase">Focus</span>
+                    <span id="focusTimerDialTime" role="timer">25m</span>
+                  </div>
+                </div>
                 <form id="focusTimerForm">
                   <div class="focus-timer-presets" role="group" aria-label="Focus duration presets">
                     <button class="button small" type="button" data-focus-minutes="15" aria-pressed="false">15 min</button>
@@ -310,11 +316,10 @@
                   <button class="button small primary focus-timer-start" type="submit">Start focus</button>
                 </form>
                 <div id="focusTimerControls" hidden>
-                  <p id="focusTimerStatus"></p>
                   <p id="focusTimerNext" hidden></p>
                   <div class="focus-timer-actions">
                     <button id="focusTimerPause" class="button small primary" type="button">Pause</button>
-                    <button id="focusTimerEnd" class="button small" type="button">End</button>
+                    <button id="focusTimerEnd" class="button small" type="button">End session</button>
                   </div>
                 </div>
               </section>
