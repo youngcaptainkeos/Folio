@@ -2518,15 +2518,23 @@ function updateFocusTimer() {
   setStudyText("focusTimerRemaining", label);
   const status = complete ? "Session complete" : phase + (paused ? " paused · " : " · ") + label + " remaining";
   if (!$("focusTimerPanel").inert) {
+    const minutes = focusTimer?.phase === "break" ? focusTimer.breakMinutes :
+      focusTimer?.minutes ?? $("focusTimerMinutes").valueAsNumber;
+    const duration = minutes * minuteMs;
+    const validDuration = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
+    const dial = $("focusTimerDial");
+    dial.dataset.phase = focusTimer?.phase ?? "focus";
+    dial.style.setProperty("--timer-progress", (validDuration ? (focusTimer ? remaining / duration : 1) * 100 : 0) + "%");
+    setStudyText("focusTimerPhase", complete ? "Complete" : phase + (paused ? " paused" : ""));
+    setStudyText("focusTimerDialTime", validDuration ? focusTimerLabel(focusTimer ? remaining : duration) : "—");
     $("focusTimerForm").hidden = Boolean(focusTimer);
     $("focusTimerControls").hidden = !focusTimer;
-    setStudyText("focusTimerStatus", status);
     $("focusTimerNext").hidden = focusTimer?.phase !== "focus";
     if (focusTimer?.phase === "focus") {
       setStudyText("focusTimerNext", focusTimerLabel(focusTimer.breakMinutes * minuteMs) + " break next");
     }
     setStudyText("focusTimerPause", complete ? "Start again" : paused ? "Resume" : "Pause");
-    setStudyText("focusTimerEnd", complete ? "Dismiss" : "End");
+    setStudyText("focusTimerEnd", complete ? "Dismiss" : "End session");
   }
   const button = $("focusTimerButton");
   button.title = focusTimer ? "Focus timer · " + status : "Focus timer";
@@ -2586,6 +2594,7 @@ function updateFocusTimerPresets() {
   for (const preset of $("focusTimerForm").querySelectorAll("[data-focus-minutes]")) {
     preset.setAttribute("aria-pressed", Number(preset.dataset.focusMinutes) === $("focusTimerMinutes").valueAsNumber);
   }
+  updateFocusTimer();
 }
 $("focusTimerMinutes").oninput = updateFocusTimerPresets;
 $("focusTimerForm").onclick = event => {
