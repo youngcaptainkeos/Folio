@@ -81,7 +81,7 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
   background:conic-gradient(var(--timer-ring) var(--timer-progress,100%),var(--line) 0);
   transition:--timer-progress 360ms cubic-bezier(.2,.75,.22,1);
 }
-#focusTimerDial[data-phase="break"] { --timer-ring:var(--aux); }
+#focusTimerDial:is([data-phase="break"],[data-phase="long-break"]) { --timer-ring:var(--aux); }
 .focus-timer-dial-face {
   display:grid; place-content:center; justify-items:center; gap:4px; width:100%; height:100%;
   border-radius:50%; background:var(--surface);
@@ -96,7 +96,7 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 #focusTimerPanel .focus-timer-adjust .button { min-height:26px; border-radius:999px; color:var(--muted); font-variant-numeric:tabular-nums; }
 #focusTimerPanel .button { min-height:30px; padding-inline:8px; font-size:12px; }
 #focusTimerPanel .primary { color:var(--accent-ink); background:var(--accent); }
-.focus-timer-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-block:10px; }
+.focus-timer-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-block:10px; }
 .focus-timer-fields label { display:grid; gap:4px; font-size:11px; color:var(--muted); }
 .focus-timer-fields input { width:100%; min-height:30px; padding:4px 7px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--bg); }
 .focus-timer-start { width:100%; }
