@@ -278,6 +278,7 @@ function showHome() {
   if (headerCollapsed) setHeaderCollapsed(false);
   rememberTab();
   $("reader").hidden = true;
+  syncStudyPausedDialog();
   $("home").hidden = false;
   $("homeButton").hidden = !activeTab;
   $("homeButton").textContent = "Back to reader";
@@ -295,6 +296,7 @@ function showReader() {
   }
   $("home").hidden = true;
   $("reader").hidden = false;
+  syncStudyPausedDialog();
   $("homeButton").hidden = false;
   $("homeButton").textContent = "Home";
   for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = false;
@@ -532,6 +534,7 @@ async function switchCollectionTab(tab) {
       ready = false;
     }
     $("home").hidden = $("reader").hidden = true;
+    syncStudyPausedDialog();
     $("noteTabView").hidden = false;
     $("homeButton").hidden = false;
     $("homeButton").textContent = "Home";
@@ -1359,6 +1362,7 @@ function studyElapsed() {
 }
 
 function updateStudyPauseButton() {
+  syncStudyPausedDialog();
   const paused = Boolean(activeTab?.studyPaused);
   const button = $("pauseStudy");
   const progressButton = $("pauseStudyProgress");
@@ -1370,12 +1374,26 @@ function updateStudyPauseButton() {
   if (button.title === title && $("pauseStudyIcon").firstElementChild) return;
   button.title = title;
   progressButton.title = title;
-  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-label", "AFK · " + label);
   button.classList.toggle("study-paused", paused);
   buttonIcon("pauseStudyIcon", paused ? "play" : "pause");
 }
 
-$("pauseStudy").onclick = $("pauseStudyProgress").onclick = () => {
+function syncStudyPausedDialog() {
+  const dialog = $("studyPausedDialog");
+  const show = Boolean(collection && activeTab?.studyPaused && !$("reader").hidden);
+  if (show && !dialog.open) {
+    setFocusTimerOpen(false, true);
+    closeSpotifyStatus();
+    closeSpotifyPlayback();
+    dialog.showModal();
+  } else if (!show && dialog.open) {
+    dialog.close();
+  }
+}
+
+$("studyPausedDialog").addEventListener("cancel", event => event.preventDefault());
+$("pauseStudy").onclick = $("pauseStudyProgress").onclick = $("unpauseSession").onclick = () => {
   if (!collection || resettingClock) return;
   if (activeTab.studyPaused) {
     const elapsed = studyElapsed();
@@ -2475,6 +2493,7 @@ async function exportNotes() {
 
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
 buttonIcon("focusTimerIcon", "timer");
+buttonIcon("studyPausedIcon", "pause");
 
 let focusTimer = null;
 let focusTimerTick;

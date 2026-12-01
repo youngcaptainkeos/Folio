@@ -284,12 +284,12 @@
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
           <div id="spotifyToolbarSlot" class="spotify-slot" hidden></div>
           <div class="study-controls" role="group" aria-label="Study time controls">
-            <button class="button study-clock-toggle" id="pauseStudy" type="button" aria-label="Pause session clock" disabled>
-              <span id="pauseStudyIcon"></span><span>Session clock</span>
+            <button class="button study-clock-toggle" id="pauseStudy" type="button" aria-label="AFK · Pause session clock" aria-haspopup="dialog" aria-controls="studyPausedDialog" disabled>
+              <span id="pauseStudyIcon"></span><span>AFK</span>
             </button>
             <div id="focusTimerWidget">
               <button id="focusTimerButton" class="icon" type="button" title="Focus timer" aria-label="Focus timer" aria-expanded="false" aria-controls="focusTimerPanel">
-                <span id="focusTimerIcon"></span><span id="focusTimerRemaining" hidden></span>
+                <span id="focusTimerIcon"></span><span>Focus</span><span id="focusTimerRemaining" hidden></span>
               </button>
               <section id="focusTimerPanel" aria-labelledby="focusTimerTitle" hidden inert>
                 <h2 id="focusTimerTitle">Focus timer</h2>
@@ -361,7 +361,7 @@
           <div><span>Estimated time to completion</span><strong id="estimate">Reading pace needed</strong></div>
           <p id="estimateHint"></p>
           <div class="clock-actions">
-            <button id="pauseStudyProgress" class="button small" type="button" disabled>Pause session clock</button>
+            <button id="pauseStudyProgress" class="button small" type="button" aria-haspopup="dialog" aria-controls="studyPausedDialog" disabled>Pause session clock</button>
             <button id="resetClock" class="button small" type="button">Reset clock</button>
             <button id="resetProgress" class="button small" type="button">Reset progress</button>
           </div>
@@ -388,6 +388,12 @@
     </aside>
   </div>
 </main>
+<dialog id="studyPausedDialog" aria-labelledby="studyPausedTitle" aria-describedby="studyPausedDescription">
+  <span id="studyPausedIcon" aria-hidden="true"></span>
+  <h2 id="studyPausedTitle">Session paused</h2>
+  <p id="studyPausedDescription">Time away won’t count toward your study time.</p>
+  <button id="unpauseSession" class="button primary" type="button" autofocus>Unpause session</button>
+</dialog>
 <div id="finishCelebration" hidden>
   <div id="finishParticles" aria-hidden="true"></div>
   <span id="finishMessage" role="status"></span>
