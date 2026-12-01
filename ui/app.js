@@ -97,6 +97,8 @@ function call(method, ...args) {
 let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single"};
 let collection, recent = [], current = null;
 const collectionTabs = [];
+let collectionTabDrag = null;
+let suppressCollectionTabClick = false;
 let activeTab = null;
 let focused = false, ready = false, zoom = 1, request = 0, generation = 0;
 let diagramDrag = null;
@@ -301,18 +303,19 @@ function showReader() {
 }
 
 function drawCollectionTabs() {
+  finishCollectionTabDrag(false);
   const nav = $("collectionTabs");
   const restoreFocus = nav.contains(document.activeElement);
-  nav.innerHTML = collectionTabs.map((tab, index) => {
+  nav.innerHTML = collectionTabs.map(tab => {
     if (tab.notesCollection) {
       const label = "Notes · " + displayTitle(tab.notesCollection);
       const selected = activeTab === tab && !$("noteTabView").hidden;
       return '<div class="collection-tab' + (selected ? ' active' : '') + '">' +
-        '<button class="collection-switch" type="button" data-switch-tab="' + index +
-        '" aria-pressed="' + selected + '" aria-controls="noteTabView" title="' + html(label) + '">' +
+        '<button class="collection-switch" type="button" aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"' +
+        ' aria-pressed="' + selected + '" aria-controls="noteTabView" title="' + html(label) + '">' +
         icon("note") + '<span>' + html(label) + '</span></button>' +
-        '<button class="collection-close" type="button" data-close-tab="' + index +
-        '" aria-label="' + html("Close " + label) + '" title="Close tab">' + icon("close") + '</button></div>';
+        '<button class="collection-close" type="button" aria-label="' + html("Close " + label) +
+        '" title="Close tab">' + icon("close") + '</button></div>';
     }
     const item = tab.collection;
     const title = displayTitle(item);
@@ -325,17 +328,70 @@ function drawCollectionTabs() {
     const label = title + (peers.length && context ? " · " + nice(context) : "");
     const selected = activeTab === tab && !$("reader").hidden;
     return '<div class="collection-tab' + (selected ? ' active' : '') + '">' +
-      '<button class="collection-switch" type="button" data-switch-tab="' + index +
-      '" aria-pressed="' + selected + '" aria-controls="reader" title="' + html(item.path) + '">' +
+      '<button class="collection-switch" type="button" aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight"' +
+      ' aria-pressed="' + selected + '" aria-controls="reader" title="' + html(item.path) + '">' +
       icon(item.kind === "folder" ? "folder" : "file") + '<span>' + html(label) + '</span></button>' +
-      '<button class="collection-rename" type="button" data-rename-tab="' + index +
-      '" aria-label="' + html("Rename " + label) + '" title="Rename tab">' + icon("rename") + '</button>' +
-      '<button class="collection-close" type="button" data-close-tab="' + index +
-      '" aria-label="' + html("Close " + label) + '" title="Close tab">' + icon("close") + '</button></div>';
+      '<button class="collection-rename" type="button" aria-label="' + html("Rename " + label) +
+      '" title="Rename tab">' + icon("rename") + '</button>' +
+      '<button class="collection-close" type="button" aria-label="' + html("Close " + label) +
+      '" title="Close tab">' + icon("close") + '</button></div>';
   }).join("");
   const selected = nav.querySelector('[aria-pressed="true"]');
   selected?.scrollIntoView({block:"nearest", inline:"nearest"});
   if (restoreFocus) (selected || nav.querySelector("button") || $("addCollectionTab")).focus({preventScroll:true});
+}
+
+function collectionTabIndex(element) {
+  return Array.prototype.indexOf.call($("collectionTabs").children, element);
+}
+
+function moveCollectionTab(from, to) {
+  const [tab] = collectionTabs.splice(from, 1);
+  collectionTabs.splice(to, 0, tab);
+}
+
+function previewCollectionTabDrag(autoScroll = true) {
+  const drag = collectionTabDrag;
+  const {nav, element, pointerX, grabX} = drag;
+  const bounds = nav.getBoundingClientRect();
+  if (autoScroll) {
+    const edge = Math.min(30, nav.clientWidth / 3);
+    if (pointerX < bounds.left + edge) nav.scrollLeft -= Math.min(16, (bounds.left + edge - pointerX) / 2);
+    else if (pointerX > bounds.right - edge) nav.scrollLeft += Math.min(16, (pointerX - bounds.right + edge) / 2);
+  }
+  const center = tab => {
+    const rect = tab.getBoundingClientRect();
+    return rect.left + rect.width / 2;
+  };
+  while (element.previousElementSibling && pointerX < center(element.previousElementSibling)) {
+    nav.insertBefore(element, element.previousElementSibling);
+  }
+  while (element.nextElementSibling && pointerX > center(element.nextElementSibling)) {
+    nav.insertBefore(element, element.nextElementSibling.nextElementSibling);
+  }
+  const visualLeft = between(pointerX - grabX, bounds.left,
+    Math.max(bounds.left, bounds.right - element.offsetWidth));
+  const layoutLeft = bounds.left + element.offsetLeft - nav.scrollLeft;
+  element.style.transform = "translateX(" + (visualLeft - layoutLeft) + "px)";
+  if (autoScroll) drag.frame = requestAnimationFrame(() => previewCollectionTabDrag());
+}
+
+function finishCollectionTabDrag(commit) {
+  const drag = collectionTabDrag;
+  if (!drag) return;
+  collectionTabDrag = null;
+  if (!drag.started) return;
+  const {nav, element, from, pointerId, frame, focusedButton} = drag;
+  cancelAnimationFrame(frame);
+  const to = collectionTabIndex(element);
+  if (from !== to) {
+    if (commit) moveCollectionTab(from, to);
+    else nav.insertBefore(element, Array.from(nav.children).filter(tab => tab !== element)[from] || null);
+  }
+  element.style.removeProperty("transform");
+  element.classList.remove("dragging");
+  if (nav.hasPointerCapture(pointerId)) nav.releasePointerCapture(pointerId);
+  focusedButton?.focus({preventScroll:true});
 }
 
 let renameTarget;
@@ -2772,7 +2828,7 @@ for (const [id, action] of [["windowMinimize", "minimize"], ["windowMaximize", "
   $(id).onclick = () => { void windowAction(action); };
 }
 $("appHeader").addEventListener("pointerdown", event => {
-  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button,#spotifyWidget")) {
+  if (!$("windowControls").hidden && event.button === 0 && !event.target.closest("button,#spotifyWidget,.collection-tab")) {
     void windowAction("move");
   }
 });
@@ -2792,19 +2848,70 @@ $("addCollectionTab").onclick = () => {
   if ($("home").hidden) showHome();
   $("openFolder").focus({preventScroll:true});
 };
-$("collectionTabs").onclick = event => {
-  const close = event.target.closest("[data-close-tab]");
-  if (close) {
-    closeCollectionTab(Number(close.dataset.closeTab));
-    return;
+const collectionTabStrip = $("collectionTabs");
+collectionTabStrip.onpointerdown = event => {
+  suppressCollectionTabClick = false;
+  if (!event.isPrimary || event.button !== 0 || collectionTabs.length < 2) return;
+  const element = event.target.closest(".collection-tab");
+  if (!element || event.target.closest(".collection-close,.collection-rename")) return;
+  collectionTabDrag = {nav:collectionTabStrip, element, from:collectionTabIndex(element),
+    pointerId:event.pointerId, startX:event.clientX, grabX:event.clientX - element.getBoundingClientRect().left};
+};
+document.addEventListener("pointermove", event => {
+  const drag = collectionTabDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  drag.pointerX = event.clientX;
+  if (drag.started || Math.abs(drag.pointerX - drag.startX) < 5) return;
+  drag.nav.setPointerCapture(event.pointerId);
+  drag.started = true;
+  drag.focusedButton = drag.element.contains(document.activeElement) ? document.activeElement : null;
+  suppressCollectionTabClick = true;
+  drag.element.classList.add("dragging");
+  previewCollectionTabDrag();
+});
+document.addEventListener("pointerup", event => {
+  const drag = collectionTabDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (drag.started) {
+    drag.pointerX = event.clientX;
+    previewCollectionTabDrag(false);
   }
-  const rename = event.target.closest("[data-rename-tab]");
-  if (rename) {
-    openTabRename(collectionTabs[Number(rename.dataset.renameTab)]);
-    return;
+  finishCollectionTabDrag(true);
+});
+document.addEventListener("pointercancel", event => {
+  if (event.pointerId === collectionTabDrag?.pointerId) finishCollectionTabDrag(false);
+});
+collectionTabStrip.addEventListener("lostpointercapture", event => {
+  if (event.target === collectionTabStrip && event.pointerId === collectionTabDrag?.pointerId) {
+    finishCollectionTabDrag(false);
   }
-  const select = event.target.closest("[data-switch-tab]");
-  if (select) void switchCollectionTab(collectionTabs[Number(select.dataset.switchTab)]);
+});
+window.addEventListener("blur", () => finishCollectionTabDrag(false));
+collectionTabStrip.onkeydown = event => {
+  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || collectionTabDrag) return;
+  const button = event.target.closest(".collection-switch");
+  const direction = {"ArrowLeft":-1, "ArrowRight":1}[event.key];
+  if (!button || !direction) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const element = button.parentElement;
+  const from = collectionTabIndex(element);
+  const neighbor = collectionTabStrip.children[from + direction];
+  if (!neighbor) return;
+  collectionTabStrip.insertBefore(element, direction < 0 ? neighbor : neighbor.nextElementSibling);
+  moveCollectionTab(from, from + direction);
+  button.focus({preventScroll:true});
+  button.scrollIntoView({block:"nearest", inline:"nearest"});
+};
+collectionTabStrip.onclick = event => {
+  if (collectionTabDrag?.started || (suppressCollectionTabClick && event.detail)) return;
+  const button = event.target.closest("button");
+  if (!button) return;
+  const index = collectionTabIndex(button.parentElement);
+  if (index < 0) return;
+  if (button.matches(".collection-close")) closeCollectionTab(index);
+  else if (button.matches(".collection-rename")) openTabRename(collectionTabs[index]);
+  else if (button.matches(".collection-switch")) void switchCollectionTab(collectionTabs[index]);
 };
 $("renameTabForm").onsubmit = event => {
   event.preventDefault();
@@ -3094,6 +3201,11 @@ $("hotkeysList").onkeydown = event => {
 };
 
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && collectionTabDrag?.started) {
+    event.preventDefault();
+    finishCollectionTabDrag(false);
+    return;
+  }
   if (document.querySelector?.("dialog[open]")) return;
   if (event.key === "Escape" && $("pages").classList.contains("capturing-diagram")) {
     event.preventDefault();

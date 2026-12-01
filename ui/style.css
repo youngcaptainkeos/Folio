@@ -41,13 +41,15 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 .brand img { width:36px; height:36px; }
 .brand span span { color:var(--aux); }
 .collection-bar { flex:1; display:flex; align-items:center; justify-content:flex-start; gap:4px; min-width:0; }
-#collectionTabs { display:flex; gap:4px; align-items:center; min-width:0; overflow:auto; scrollbar-width:thin; padding:4px; }
+#collectionTabs { position:relative; display:flex; gap:4px; align-items:center; min-width:0; overflow:auto; scrollbar-width:thin; padding:4px; }
 #collectionTabs:empty { display:none; }
 .collection-tab { display:flex; align-items:center; max-width:220px; flex:0 0 auto; color:var(--muted); border:1px solid transparent; border-radius:9px; }
 .collection-tab:hover,.collection-tab.active { background:var(--raised); border-color:var(--line); color:var(--ink); }
+.collection-tab.dragging { position:relative; z-index:1; color:var(--ink); background:var(--raised); border-color:var(--aux); }
 .collection-tab button { border:0; background:transparent; border-radius:7px; }
 .collection-tab button:hover { background:var(--soft); }
-.collection-switch { display:flex; align-items:center; gap:6px; padding:6px 7px; height:33px; min-width:0; font-size:12px; }
+.collection-switch { display:flex; align-items:center; gap:6px; padding:6px 7px; height:33px; min-width:0; font-size:12px; touch-action:pan-y; user-select:none; }
+.collection-tab.dragging,.collection-tab.dragging button { cursor:grabbing; }
 .collection-switch span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .collection-switch svg { width:15px; height:15px; color:var(--aux); }
 .collection-close,.collection-rename { flex:none; width:25px; height:27px; color:var(--muted); }
