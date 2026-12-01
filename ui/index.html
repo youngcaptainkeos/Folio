@@ -289,7 +289,7 @@
             </button>
             <div id="focusTimerWidget">
               <button id="focusTimerButton" class="icon" type="button" title="Focus timer" aria-label="Focus timer" aria-expanded="false" aria-controls="focusTimerPanel">
-                <span id="focusTimerIcon"></span><span>Focus</span><span id="focusTimerRemaining" hidden></span>
+                <span id="focusTimerIcon"></span><span id="focusTimerButtonLabel">Focus</span><span id="focusTimerRemaining" hidden></span>
               </button>
               <section id="focusTimerPanel" aria-labelledby="focusTimerTitle" hidden inert>
                 <h2 id="focusTimerTitle">Focus timer</h2>
@@ -312,12 +312,15 @@
                     <label for="focusTimerBreakMinutes">Break (min)
                       <input id="focusTimerBreakMinutes" type="number" inputmode="numeric" value="5" min="1" max="1440" step="1" required>
                     </label>
+                    <label for="focusTimerLongBreakMinutes">Long break
+                      <input id="focusTimerLongBreakMinutes" type="number" inputmode="numeric" value="15" min="1" max="1440" step="1" required aria-label="Long break in minutes">
+                    </label>
                   </div>
                   <button class="button small primary focus-timer-start" type="submit">Start focus</button>
                 </form>
                 <div id="focusTimerControls" hidden>
-                  <p id="focusTimerNext" hidden></p>
-                  <div id="focusTimerAdjust" class="focus-timer-adjust" role="group" aria-label="Adjust remaining time">
+                  <p id="focusTimerNext"></p>
+                  <div class="focus-timer-adjust" role="group" aria-label="Adjust remaining time">
                     <button id="focusTimerLess" class="button small" type="button" aria-label="Subtract five minutes">−5 min</button>
                     <button id="focusTimerMore" class="button small" type="button" aria-label="Add five minutes">+5 min</button>
                   </div>
