@@ -1365,11 +1365,11 @@ function updateStudyPauseButton() {
   button.disabled = progressButton.disabled = !collection;
   setStudyText("pauseStudyProgress", paused ? "Resume study clock" : "Pause study clock");
   const title = paused ? "Resume study clock" : "Pause study clock";
-  if (button.title === title && button.firstElementChild) return;
+  if (button.title === title && $("pauseStudyIcon").firstElementChild) return;
   button.title = title;
   button.setAttribute("aria-label", button.title);
   button.classList.toggle("study-paused", paused);
-  buttonIcon("pauseStudy", paused ? "play" : "pause");
+  buttonIcon("pauseStudyIcon", paused ? "play" : "pause");
 }
 
 $("pauseStudy").onclick = $("pauseStudyProgress").onclick = () => {

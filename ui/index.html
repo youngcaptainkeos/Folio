@@ -284,7 +284,9 @@
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
           <div id="spotifyToolbarSlot" class="spotify-slot" hidden></div>
           <div class="study-controls" role="group" aria-label="Study time controls">
-            <button class="icon" id="pauseStudy" type="button" title="Pause study clock" aria-label="Pause study clock" disabled></button>
+            <button class="button study-clock-toggle" id="pauseStudy" type="button" title="Pause study clock" aria-label="Pause study clock" disabled>
+              <span id="pauseStudyIcon"></span><span>Study clock</span>
+            </button>
             <div id="focusTimerWidget">
               <button id="focusTimerButton" class="icon" type="button" title="Focus timer" aria-label="Focus timer" aria-expanded="false" aria-controls="focusTimerPanel">
                 <span id="focusTimerIcon"></span><span id="focusTimerRemaining" hidden></span>

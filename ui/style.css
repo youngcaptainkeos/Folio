@@ -62,11 +62,12 @@ svg { width:18px; height:18px; flex:none; vertical-align:middle; }
 #windowClose:hover { color:white; background:#a43148; }
 .spotify-slot { flex:none; }
 .spotify-widget { position:relative; }
-.study-controls { display:inline-flex; flex:none; align-items:center; border:1px solid var(--line); border-radius:9px; background:var(--surface); }
-.toolbar .study-controls .icon { height:30px; min-height:30px; width:29px; border-radius:7px; }
-.study-controls .icon svg { width:16px; height:16px; }
-#focusTimerWidget { border-inline-start:1px solid var(--line); }
-.toolbar #focusTimerWidget[data-state]:not([data-state="idle"]) #focusTimerButton { width:auto; min-width:34px; padding-inline:7px; color:var(--ink); font-size:11px; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; }
+.study-controls { display:inline-flex; flex:none; align-items:center; gap:6px; }
+.toolbar .study-clock-toggle,.toolbar #focusTimerButton { height:32px; min-height:32px; border-radius:8px; }
+.study-controls svg { width:16px; height:16px; }
+.study-clock-toggle { gap:5px; padding-inline:6px; color:var(--muted); font-size:11px; font-weight:600; }
+#focusTimerWidget { padding-inline-start:6px; border-inline-start:1px solid var(--line); }
+.toolbar #focusTimerWidget[data-state]:not([data-state="idle"]) #focusTimerButton { width:auto; min-width:34px; padding-inline:7px; color:var(--ink); border-color:var(--line); background:var(--raised); font-size:11px; font-weight:600; line-height:1; font-variant-numeric:tabular-nums; }
 #focusTimerWidget[data-state="paused"] #focusTimerRemaining { color:var(--muted); }
 #focusTimerPanel { position:fixed; z-index:12; left:var(--timer-left,10px); top:var(--timer-top,70px); transform-origin:var(--timer-origin,50%) top; width:min(244px,calc(100vw - 20px)); max-height:calc(100vh - var(--timer-top,70px) - 10px); overflow:auto; padding:13px; border:1px solid var(--line); border-radius:14px; background:linear-gradient(160deg,var(--raised),var(--surface) 65%); box-shadow:0 8px 24px var(--shadow); }
 #focusTimerPanel[inert] { pointer-events:none; }
