@@ -24,37 +24,6 @@
     <button id="hideUiButton" class="icon" type="button" aria-label="Hide reader controls" title="Hide controls (H). Press Esc to restore." hidden></button>
     <button id="fullscreenButton" class="icon" type="button" aria-label="Full screen" title="Full screen (F)" aria-pressed="false"></button>
     <button id="settingsButton" class="icon" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog"></button>
-    <div id="focusTimerHeaderSlot">
-      <div id="focusTimerWidget">
-        <button id="focusTimerButton" class="icon" type="button" title="Focus timer" aria-label="Focus timer" aria-expanded="false" aria-controls="focusTimerPanel">
-          <span id="focusTimerIcon"></span><span id="focusTimerRemaining" hidden></span>
-        </button>
-        <section id="focusTimerPanel" aria-labelledby="focusTimerTitle" hidden inert>
-          <h2 id="focusTimerTitle">Focus timer</h2>
-          <form id="focusTimerForm">
-            <div class="focus-timer-presets" role="group" aria-label="Timer presets">
-              <button class="button small" type="button" data-focus-minutes="15">15 min</button>
-              <button class="button small" type="button" data-focus-minutes="25">25 min</button>
-              <button class="button small" type="button" data-focus-minutes="50">50 min</button>
-            </div>
-            <div class="focus-timer-actions">
-              <label class="focus-timer-duration" for="focusTimerMinutes">
-                <span>Custom minutes</span>
-                <input id="focusTimerMinutes" type="number" inputmode="numeric" min="1" max="1440" step="1" required>
-              </label>
-              <button class="button small primary" type="submit">Start</button>
-            </div>
-          </form>
-          <div id="focusTimerControls" hidden>
-            <p id="focusTimerStatus"></p>
-            <div class="focus-timer-actions">
-              <button id="focusTimerPause" class="button small primary" type="button">Pause</button>
-              <button id="focusTimerEnd" class="button small" type="button">End</button>
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
     <div id="spotifyHeaderSlot" class="spotify-slot">
       <div id="spotifyWidget" class="spotify-widget">
         <button id="spotifyIdle" class="icon" type="button" aria-label="Spotify" title="Spotify" aria-controls="spotifyIdlePanel" aria-expanded="false"></button>
@@ -314,8 +283,41 @@
         <div class="tool-group tools-right">
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
           <div id="spotifyToolbarSlot" class="spotify-slot" hidden></div>
-          <div id="focusTimerToolbarSlot" hidden></div>
-          <button class="icon" id="pauseStudy" type="button" title="Pause study clock" aria-label="Pause study clock" disabled></button>
+          <div class="study-controls" role="group" aria-label="Study time controls">
+            <button class="icon" id="pauseStudy" type="button" title="Pause study clock" aria-label="Pause study clock" disabled></button>
+            <div id="focusTimerWidget">
+              <button id="focusTimerButton" class="icon" type="button" title="Focus timer" aria-label="Focus timer" aria-expanded="false" aria-controls="focusTimerPanel">
+                <span id="focusTimerIcon"></span><span id="focusTimerRemaining" hidden></span>
+              </button>
+              <section id="focusTimerPanel" aria-labelledby="focusTimerTitle" hidden inert>
+                <h2 id="focusTimerTitle">Focus timer</h2>
+                <form id="focusTimerForm">
+                  <div class="focus-timer-presets" role="group" aria-label="Focus duration presets">
+                    <button class="button small" type="button" data-focus-minutes="15" aria-pressed="false">15 min</button>
+                    <button class="button small" type="button" data-focus-minutes="25" aria-pressed="true">25 min</button>
+                    <button class="button small" type="button" data-focus-minutes="50" aria-pressed="false">50 min</button>
+                  </div>
+                  <div class="focus-timer-fields">
+                    <label for="focusTimerMinutes">Focus (min)
+                      <input id="focusTimerMinutes" type="number" inputmode="numeric" value="25" min="1" max="1440" step="1" required>
+                    </label>
+                    <label for="focusTimerBreakMinutes">Break (min)
+                      <input id="focusTimerBreakMinutes" type="number" inputmode="numeric" value="5" min="1" max="1440" step="1" required>
+                    </label>
+                  </div>
+                  <button class="button small primary focus-timer-start" type="submit">Start focus</button>
+                </form>
+                <div id="focusTimerControls" hidden>
+                  <p id="focusTimerStatus"></p>
+                  <p id="focusTimerNext" hidden></p>
+                  <div class="focus-timer-actions">
+                    <button id="focusTimerPause" class="button small primary" type="button">Pause</button>
+                    <button id="focusTimerEnd" class="button small" type="button">End</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
           <button class="icon optional" id="markRead" type="button" title="Mark page read or unread" aria-label="Mark page read" aria-pressed="false"></button>
           <button class="icon" id="bookmarkPage" type="button" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false"></button>
           <button class="icon" id="findButton" type="button" title="Find in slides" aria-label="Find in slides" aria-expanded="false" aria-controls="findBar"></button>

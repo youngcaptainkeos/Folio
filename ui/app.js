@@ -268,6 +268,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  setFocusTimerOpen(false, true);
   $("noteTabView").hidden = true;
   stopDiagramCapture();
   hideFinishCelebration();
@@ -520,6 +521,7 @@ function clearTabView() {
 
 async function switchCollectionTab(tab) {
   if (tab.notesCollection) {
+    setFocusTimerOpen(false, true);
     if (activeTab !== tab) {
       rememberTab();
       if (controlsHidden) setControlsHidden(false);
@@ -1588,8 +1590,6 @@ function setHeaderCollapsed(collapsed) {
     $("expandHeader").hidden = !collapsed;
     $("spotifyToolbarSlot").hidden = !collapsed;
     $(collapsed ? "spotifyToolbarSlot" : "spotifyHeaderSlot").append($("spotifyWidget"));
-    $("focusTimerToolbarSlot").hidden = !collapsed;
-    $(collapsed ? "focusTimerToolbarSlot" : "focusTimerHeaderSlot").append($("focusTimerWidget"));
     $("compactSidebarButton").hidden = !collapsed;
   });
   if (!$("reader").hidden) $(collapsed ? "expandHeader" : "collapseHeader").focus({preventScroll:true});
@@ -2491,28 +2491,40 @@ function focusTimerRemaining() {
 
 function updateFocusTimer() {
   clearTimeout(focusTimerTick);
-  const remaining = focusTimerRemaining();
+  let remaining = focusTimerRemaining();
   if (focusTimer?.deadline != null) {
+    if (remaining === 0 && focusTimer.phase === "focus") {
+      focusTimer.phase = "break";
+      focusTimer.deadline += focusTimer.breakMinutes * minuteMs;
+      remaining = focusTimerRemaining();
+      if (remaining > 0) tell("Focus complete. Break started.");
+    }
     if (remaining === 0) {
+      focusTimer.phase = "complete";
       focusTimer.deadline = null;
       focusTimer.remaining = 0;
-      tell("Focus timer complete.");
+      tell("Break complete.");
     } else {
       focusTimerTick = setTimeout(updateFocusTimer, remaining % minuteMs || minuteMs);
     }
   }
-  const complete = Boolean(focusTimer && remaining === 0);
+  const complete = focusTimer?.phase === "complete";
   const paused = Boolean(focusTimer && focusTimer.deadline === null && !complete);
   const label = focusTimerLabel(remaining);
+  const phase = focusTimer?.phase === "break" ? "Break" : "Focus";
   $("focusTimerIcon").hidden = Boolean(focusTimer);
   $("focusTimerRemaining").hidden = !focusTimer;
   $("focusTimerWidget").dataset.state = !focusTimer ? "idle" : complete ? "complete" : paused ? "paused" : "running";
   setStudyText("focusTimerRemaining", label);
-  const status = complete ? "Time’s up" : (paused ? "Paused · " : "") + label + " remaining";
+  const status = complete ? "Session complete" : phase + (paused ? " paused · " : " · ") + label + " remaining";
   if (!$("focusTimerPanel").inert) {
     $("focusTimerForm").hidden = Boolean(focusTimer);
     $("focusTimerControls").hidden = !focusTimer;
     setStudyText("focusTimerStatus", status);
+    $("focusTimerNext").hidden = focusTimer?.phase !== "focus";
+    if (focusTimer?.phase === "focus") {
+      setStudyText("focusTimerNext", focusTimerLabel(focusTimer.breakMinutes * minuteMs) + " break next");
+    }
     setStudyText("focusTimerPause", complete ? "Start again" : paused ? "Resume" : "Pause");
     setStudyText("focusTimerEnd", complete ? "Dismiss" : "End");
   }
@@ -2522,10 +2534,9 @@ function updateFocusTimer() {
   positionFocusTimerPanel();
 }
 
-function startFocusTimer(minutes) {
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
-  $("focusTimerMinutes").value = minutes;
-  focusTimer = {minutes, deadline:Date.now() + minutes * minuteMs, remaining:0};
+function startFocusTimer(minutes, breakMinutes) {
+  if (![minutes, breakMinutes].every(value => Number.isInteger(value) && value >= 1 && value <= 1440)) return;
+  focusTimer = {minutes, breakMinutes, phase:"focus", deadline:Date.now() + minutes * minuteMs, remaining:0};
   setFocusTimerOpen(false);
   updateFocusTimer();
 }
@@ -2571,19 +2582,27 @@ $("focusTimerButton").onclick = () => {
   setFocusTimerOpen($("focusTimerPanel").inert);
   updateFocusTimer();
 };
+function updateFocusTimerPresets() {
+  for (const preset of $("focusTimerForm").querySelectorAll("[data-focus-minutes]")) {
+    preset.setAttribute("aria-pressed", Number(preset.dataset.focusMinutes) === $("focusTimerMinutes").valueAsNumber);
+  }
+}
+$("focusTimerMinutes").oninput = updateFocusTimerPresets;
 $("focusTimerForm").onclick = event => {
   const preset = event.target.closest("[data-focus-minutes]");
-  if (preset) startFocusTimer(Number(preset.dataset.focusMinutes));
+  if (!preset) return;
+  $("focusTimerMinutes").value = preset.dataset.focusMinutes;
+  updateFocusTimerPresets();
 };
 $("focusTimerForm").onsubmit = event => {
   event.preventDefault();
-  startFocusTimer($("focusTimerMinutes").valueAsNumber);
+  startFocusTimer($("focusTimerMinutes").valueAsNumber, $("focusTimerBreakMinutes").valueAsNumber);
 };
 $("focusTimerPause").onclick = () => {
   if (!focusTimer) return;
   const remaining = focusTimerRemaining();
   if (remaining === 0) {
-    if (focusTimer.deadline === null) startFocusTimer(focusTimer.minutes);
+    if (focusTimer.phase === "complete") startFocusTimer(focusTimer.minutes, focusTimer.breakMinutes);
     else updateFocusTimer();
     return;
   }
@@ -2609,7 +2628,7 @@ window.addEventListener("focus", () => { if (focusTimer) updateFocusTimer(); });
 window.addEventListener("resize", positionFocusTimerPanel);
 if (typeof ResizeObserver === "function") {
   const timerLayout = new ResizeObserver(positionFocusTimerPanel);
-  timerLayout.observe(document.querySelector(".top-actions"));
+  timerLayout.observe(document.querySelector(".toolbar"));
   timerLayout.observe(document.querySelector(".tools-right"));
   timerLayout.observe($("focusTimerButton"));
 }
