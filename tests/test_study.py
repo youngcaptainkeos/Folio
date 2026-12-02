@@ -4,11 +4,28 @@ import importlib.util
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import study
+
+
+class TestDocumentCommand(unittest.TestCase):
+    def test_windows_document_tool_has_no_console(self):
+        args = ["soffice.com", "--headless", "--convert-to", "pdf", "Study Deck.ppt"]
+        with (patch.object(study.sys, "platform", "win32"),
+              patch.object(study.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True),
+              patch.object(study.subprocess, "run") as run):
+            run.return_value.stdout = b"converted"
+            self.assertEqual(study.command(args, timeout=120), b"converted")
+            self.assertEqual(run.call_args.args, (args,))
+            self.assertEqual(run.call_args.kwargs["creationflags"], 0x08000000)
+            self.assertEqual(run.call_args.kwargs["timeout"], 120)
+            run.side_effect = subprocess.CalledProcessError(0xc000013a, args, stderr=b"")
+            with self.assertRaisesRegex(ValueError, "conversion was interrupted"):
+                study.command(args, timeout=120)
 
 
 def sample_pdf(path):

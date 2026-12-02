@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -22,15 +23,19 @@ STATE, CACHE = study_directories()
 
 
 def command(args, timeout=40):
+    creation_flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
         return subprocess.run(args, capture_output=True, check=True, timeout=timeout,
+                              creationflags=creation_flags,
                               env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
     except FileNotFoundError as error:
         raise ValueError(f"{args[0]} is required to open this file.") from error
     except subprocess.TimeoutExpired as error:
         raise ValueError("This operation took too long. Try reopening the deck.") from error
     except subprocess.CalledProcessError as error:
-        message = error.stderr.decode(errors="replace").strip().splitlines()
+        if sys.platform == "win32" and error.returncode & 0xffffffff == 0xc000013a:
+            raise ValueError("The document conversion was interrupted. Try reopening the deck.") from error
+        message = (error.stderr or b"").decode(errors="replace").strip().splitlines()
         raise ValueError(message[-1] if message else "The document could not be opened.") from error
 
 
@@ -257,7 +262,8 @@ class Study:
         output = CACHE / f"{doc_id}-{signature}.pdf"
         with self.conversion_locks[int(doc_id[:8], 16) % len(self.conversion_locks)]:
             if not output.is_file():
-                with tempfile.TemporaryDirectory(dir=CACHE) as work:
+                # A stopped Windows converter may briefly leave its profile files open.
+                with tempfile.TemporaryDirectory(dir=CACHE, ignore_cleanup_errors=sys.platform == "win32") as work:
                     folder = Path(work)
                     command([program, f"-env:UserInstallation={(folder / 'profile').as_uri()}",
                              "--headless", "--convert-to", "pdf", "--outdir", work, str(path)],
