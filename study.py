@@ -22,20 +22,31 @@ SUPPORTED = {".pdf", ".ppt", ".pptx"}
 STATE, CACHE = study_directories()
 
 
-def command(args, timeout=40):
+def command(args, timeout=40, *, log=None):
     creation_flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    options = {"capture_output": True} if log is None else {
+        "stdin": subprocess.DEVNULL, "stdout": log, "stderr": subprocess.STDOUT,
+        "start_new_session": sys.platform != "win32",
+    }
     try:
-        return subprocess.run(args, capture_output=True, check=True, timeout=timeout,
+        return subprocess.run(args, check=True, timeout=timeout,
                               creationflags=creation_flags,
-                              env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+                              env={**os.environ, "LC_ALL": "C.UTF-8"}, **options).stdout
     except FileNotFoundError as error:
         raise ValueError(f"{args[0]} is required to open this file.") from error
     except subprocess.TimeoutExpired as error:
         raise ValueError("This operation took too long. Try reopening the deck.") from error
     except subprocess.CalledProcessError as error:
-        if sys.platform == "win32" and error.returncode & 0xffffffff == 0xc000013a:
+        interrupted = (error.returncode & 0xffffffff == 0xc000013a if sys.platform == "win32"
+                       else error.returncode < 0)
+        if log is not None and interrupted:
             raise ValueError("The document conversion was interrupted. Try reopening the deck.") from error
-        message = (error.stderr or b"").decode(errors="replace").strip().splitlines()
+        diagnostics = error.stderr or b""
+        if log is not None:
+            log_size = log.seek(0, os.SEEK_END)
+            log.seek(max(0, log_size - 8192))
+            diagnostics = log.read(8192)
+        message = diagnostics.decode(errors="replace").strip().splitlines()
         raise ValueError(message[-1] if message else "The document could not be opened.") from error
 
 
@@ -265,9 +276,11 @@ class Study:
                 # A stopped Windows converter may briefly leave its profile files open.
                 with tempfile.TemporaryDirectory(dir=CACHE, ignore_cleanup_errors=sys.platform == "win32") as work:
                     folder = Path(work)
-                    command([program, f"-env:UserInstallation={(folder / 'profile').as_uri()}",
-                             "--headless", "--convert-to", "pdf", "--outdir", work, str(path)],
-                            timeout=120)
+                    # A converter child can inherit pipes and outlive the process we launched.
+                    with tempfile.TemporaryFile() as log:
+                        command([program, f"-env:UserInstallation={(folder / 'profile').as_uri()}",
+                                 "--headless", "--convert-to", "pdf", "--outdir", work, str(path)],
+                                timeout=120, log=log)
                     converted = folder / (path.stem + ".pdf")
                     if not converted.is_file():
                         raise ValueError("LibreOffice could not convert this presentation.")

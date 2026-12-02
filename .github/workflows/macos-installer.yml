@@ -105,11 +105,12 @@ jobs:
           ditto "$work/mounted/Folio.app" "$work/Applications/Folio.app"
           export FOLIO_DATA_DIR="$work/state" FOLIO_CACHE_DIR="$work/cache"
           python -m pip install python-pptx
-          python -c 'from pptx import Presentation; import sys; p=Presentation(); p.slides.add_slide(p.slide_layouts[0]).shapes.title.text="Folio installer check"; p.save(sys.argv[1])' "$work/sample.pptx"
+          converter="$work/Applications/Folio.app/Contents/Helpers/LibreOffice.app/Contents/MacOS/soffice"
+          python packaging/make-smoke-deck.py "$converter" "$work/Sample Deck.ppt"
           touch "$work/launch.log"
           open -n -a "$work/Applications/Folio.app" \
             --env "FOLIO_DATA_DIR=$FOLIO_DATA_DIR" --env "FOLIO_CACHE_DIR=$FOLIO_CACHE_DIR" \
-            --stdout "$work/launch.log" --stderr "$work/launch.log" --args "$work/sample.pptx"
+            --stdout "$work/launch.log" --stderr "$work/launch.log" --args "$work/Sample Deck.ppt"
           for attempt in {1..130}; do
             pid="$(pgrep -f "Folio.app/Contents/MacOS/Folio" | head -1 || true)"
             if [[ -n "$pid" ]] && compgen -G "$FOLIO_CACHE_DIR/*.pdf" >/dev/null; then

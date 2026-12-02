@@ -17,15 +17,38 @@ class TestDocumentCommand(unittest.TestCase):
         args = ["soffice.com", "--headless", "--convert-to", "pdf", "Study Deck.ppt"]
         with (patch.object(study.sys, "platform", "win32"),
               patch.object(study.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True),
-              patch.object(study.subprocess, "run") as run):
-            run.return_value.stdout = b"converted"
-            self.assertEqual(study.command(args, timeout=120), b"converted")
+              patch.object(study.subprocess, "run") as run,
+              tempfile.TemporaryFile() as log):
+            run.return_value.stdout = None
+            study.command(args, timeout=120, log=log)
             self.assertEqual(run.call_args.args, (args,))
             self.assertEqual(run.call_args.kwargs["creationflags"], 0x08000000)
             self.assertEqual(run.call_args.kwargs["timeout"], 120)
+            self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            self.assertIs(run.call_args.kwargs["stdout"], log)
+            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.STDOUT)
+            self.assertFalse(run.call_args.kwargs["start_new_session"])
             run.side_effect = subprocess.CalledProcessError(0xc000013a, args, stderr=b"")
             with self.assertRaisesRegex(ValueError, "conversion was interrupted"):
-                study.command(args, timeout=120)
+                study.command(args, timeout=120, log=log)
+
+    def test_macos_and_linux_converter_are_detached(self):
+        args = ["soffice", "--headless", "--convert-to", "pdf", "Study Deck.ppt"]
+        for platform in ("darwin", "linux"):
+            with (self.subTest(platform=platform), patch.object(study.sys, "platform", platform),
+                  patch.object(study.subprocess, "run") as run, tempfile.TemporaryFile() as log):
+                run.side_effect = subprocess.CalledProcessError(-15, args)
+                with self.assertRaisesRegex(ValueError, "conversion was interrupted"):
+                    study.command(args, timeout=120, log=log)
+                self.assertTrue(run.call_args.kwargs["start_new_session"])
+                self.assertEqual(run.call_args.kwargs["creationflags"], 0)
+                log.write(b"LibreOffice could not read the slide deck\n")
+                run.side_effect = subprocess.CalledProcessError(1, args)
+                with self.assertRaisesRegex(ValueError, "LibreOffice could not read the slide deck"):
+                    study.command(args, timeout=120, log=log)
+                run.side_effect = subprocess.TimeoutExpired(args, 120)
+                with self.assertRaisesRegex(ValueError, "operation took too long"):
+                    study.command(args, timeout=120, log=log)
 
 
 def sample_pdf(path):

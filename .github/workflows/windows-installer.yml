@@ -87,8 +87,9 @@ jobs:
           if ($target -ne $app) { throw "The shortcut points to $target" }
           python -m pip install python-pptx
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $deck = Join-Path $env:RUNNER_TEMP 'Sample Deck.pptx'
-          python -c 'from pptx import Presentation; import sys; p=Presentation(); p.slides.add_slide(p.slide_layouts[0]).shapes.title.text="Folio installer check"; p.save(sys.argv[1])' $deck
+          $deck = Join-Path $env:RUNNER_TEMP 'Sample Deck.ppt'
+          $converter = Join-Path $updated.InstallLocation 'LibreOffice\program\soffice.com'
+          python packaging/make-smoke-deck.py $converter $deck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:FOLIO_CACHE_DIR = Join-Path $env:RUNNER_TEMP 'FolioPowerPointCache'
           $env:FOLIO_STARTUP_MARKER = Join-Path $env:RUNNER_TEMP 'FolioReady'
