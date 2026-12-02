@@ -200,6 +200,11 @@ h1,h2,p { margin:0; }
 .deck { color:var(--muted); width:100%; padding:9px 7px; margin-bottom:3px; background:transparent; border:1px solid transparent; border-radius:10px; display:grid; grid-template-columns:23px minmax(0,1fr); gap:6px; text-align:left; }
 .deck:hover,.deck.active { background:var(--raised); }
 .deck.active { color:var(--ink); border-color:var(--line); }
+.reorderable .deck { grid-template-columns:23px minmax(0,1fr) 14px; cursor:grab; user-select:none; }
+.reorderable .deck.dragging { cursor:grabbing; color:var(--ink); background:var(--raised); border-color:var(--aux); }
+.deck-grip { align-self:center; width:12px; height:20px; opacity:.55; touch-action:none;
+  background:radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 6px 5px; }
+.deck:hover .deck-grip,.deck:focus-visible .deck-grip,.deck.dragging .deck-grip { opacity:1; }
 .deck-index { font-size:11px; line-height:18px; font-variant-numeric:tabular-nums; }
 .sidebar-nav { display:flex; align-items:center; gap:3px; margin:0 0 10px; }
 .sidebar-nav button { padding:6px 7px; color:var(--muted); font-weight:650; font-size:11px; border:1px solid transparent; border-radius:8px; background:transparent; }

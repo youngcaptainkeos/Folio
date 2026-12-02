@@ -88,6 +88,22 @@ class TestStudy(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
+    def test_deck_order_survives_reopen_and_folder_changes(self):
+        service = study.Study()
+        original = service.collection(self.folder, "folder")
+        intro, review = original["docs"]
+        service.position(original["path"], review["id"], 1, original["scope"])
+        service.reorder_decks(original["path"], [review["filename"], intro["filename"]])
+        sample_pdf(self.folder / "1. New.pdf")
+        reopened = study.Study()
+        result = reopened.collection(self.folder, "folder")
+        self.assertEqual([doc["title"] for doc in result["docs"]], ["10. Review", "2. Intro", "1. New"])
+        self.assertEqual(result["resume"], review["id"])
+        self.assertEqual(result["docs"][0]["reached"], 1)
+        (self.folder / intro["filename"]).unlink()
+        remaining = reopened.collection(self.folder, "folder")
+        self.assertEqual([doc["title"] for doc in remaining["docs"]], ["10. Review", "1. New"])
+
     def test_alias_is_path_specific_and_keeps_progress(self):
         other = self.root / "Other" / self.folder.name
         other.mkdir(parents=True)

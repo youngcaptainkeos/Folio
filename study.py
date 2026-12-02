@@ -144,6 +144,7 @@ class Study:
                     path TEXT PRIMARY KEY, kind TEXT, title TEXT, touched REAL
                 );
                 CREATE TABLE IF NOT EXISTS collection_titles (path TEXT PRIMARY KEY, title TEXT);
+                CREATE TABLE IF NOT EXISTS deck_orders (path TEXT PRIMARY KEY, filenames TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, position INTEGER);
                 CREATE TABLE IF NOT EXISTS pages (
                     id TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
@@ -232,7 +233,8 @@ class Study:
             doc_id = identifier(target)
             with self.lock:
                 self.documents[doc_id] = target
-            entries.append({"id": doc_id, "path": str(target), "title": item.stem, "type": item.suffix[1:].upper()})
+            entries.append({"id": doc_id, "path": str(target), "filename": item.name,
+                            "title": item.stem, "type": item.suffix[1:].upper()})
         title = path.name if kind == "folder" else path.stem
         scope = scope or str(path)
         with closing(self.connect()) as db, db:
@@ -240,6 +242,10 @@ class Study:
             db.execute("INSERT OR REPLACE INTO recent VALUES (?, ?, ?, ?)",
                        (str(path), kind, title, time.time()))
             custom = db.execute("SELECT title FROM collection_titles WHERE path = ?", (str(path),)).fetchone()
+            saved_order = db.execute("SELECT filenames FROM deck_orders WHERE path = ?", (str(path),)).fetchone()
+            if kind == "folder" and saved_order:
+                ranks = {name: index for index, name in enumerate(json.loads(saved_order[0]))}
+                entries.sort(key=lambda entry: ranks.get(entry["filename"], len(ranks)))
             if db.execute("INSERT OR IGNORE INTO study_scopes VALUES (?)", (scope,)).rowcount:
                 db.executemany("""INSERT OR IGNORE INTO scoped_pages
                     SELECT ?, id, page, milliseconds, done FROM pages WHERE id = ?""",
@@ -259,6 +265,17 @@ class Study:
                 "originalTitle": title, "docs": entries, "clock": clock,
                 "previouslyOpened": bool(previous),
                 "resume": resume[0] if resume else None}
+
+    def reorder_decks(self, path, filenames):
+        if not isinstance(filenames, list) or any(not isinstance(name, str) for name in filenames):
+            raise ValueError("Invalid deck order.")
+        if len(set(filenames)) != len(filenames):
+            raise ValueError("Invalid deck order.")
+        with closing(self.connect()) as db, db:
+            folder = db.execute("SELECT 1 FROM recent WHERE path = ? AND kind = 'folder'", (path,)).fetchone()
+            if not folder:
+                raise ValueError("Open the folder before reordering its decks.")
+            db.execute("INSERT OR REPLACE INTO deck_orders VALUES (?, ?)", (path, json.dumps(filenames)))
 
     def pdf(self, doc_id):
         with self.lock:
