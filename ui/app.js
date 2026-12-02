@@ -3247,6 +3247,16 @@ $("themeModeSelect").onchange = event => {
   switchThemeMode(event.target.value);
 };
 $("settingsDone").onclick = () => $("settingsDialog").close();
+$("creatorProfile").onclick = async event => {
+  event.preventDefault();
+  $("creatorProfileStatus").textContent = "";
+  try {
+    if (await call("openCreatorProfile")) return;
+  } catch (error) {
+    console.warn(error);
+  }
+  $("creatorProfileStatus").textContent = "Couldn’t open GitHub in your browser.";
+};
 buttonIcon("coffeeIcon", "coffee");
 for (const [open, dialog, done] of [
   ["openCoffee", "coffeeDialog", "coffeeDone"],

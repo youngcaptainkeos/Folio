@@ -12,6 +12,7 @@ import tempfile
 import threading
 from urllib.parse import urlsplit
 
+from folio_paths import open_creator_profile
 from study import Study
 from spotify import spotify
 from x11_window import find_window, handle_window
@@ -75,6 +76,8 @@ class LocalReader(ThreadingHTTPServer):
         ])
 
     def dispatch(self, window, method, args):
+        if method == "openCreatorProfile":
+            return open_creator_profile()
         if method == "spotify":
             return spotify(*args)
         if method in STUDY_METHODS:
