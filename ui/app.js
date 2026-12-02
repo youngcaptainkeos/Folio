@@ -520,6 +520,7 @@ function clearTabView() {
   loaded.clear();
   chunks.clear();
   $("pages").replaceChildren();
+  $("pages").style.removeProperty("--reading-tail");
   $("scroll").scrollTop = $("scroll").scrollLeft = 0;
   for (const doc of collection?.docs || []) {
     doc.section = null;
@@ -753,7 +754,8 @@ function buildDeckSheets(doc) {
 
 function revealSection(doc) {
   ignoreScrollUntil = performance.now() + 130;
-  $("scroll").scrollTop += doc.section.getBoundingClientRect().top - $("scroll").getBoundingClientRect().top - 12;
+  const scroll = $("scroll");
+  scrollToReadingTop(scroll.scrollTop + doc.section.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12);
 }
 
 async function openDeck(doc, page, recordJump = false) {
@@ -769,10 +771,17 @@ async function openDeck(doc, page, recordJump = false) {
     rememberReadingLocation(origin);
     await ensureMetadata(doc);
   } else if (recordJump) {
-    jumpToReference(doc, page || doc.position || 1);
+    jumpToReference(doc, deckOpeningPage(doc, page, true));
     return;
   }
-  if (batch === generation && intention === deckIntention && doc.total) jumpTo(doc, page || doc.position || 1);
+  if (batch === generation && intention === deckIntention && doc.total) {
+    jumpTo(doc, deckOpeningPage(doc, page, recordJump));
+  }
+}
+
+function deckOpeningPage(doc, page, restartAtEnd) {
+  if (page != null) return page;
+  return restartAtEnd && doc.position >= doc.total ? 1 : doc.position || 1;
 }
 let deckIntention = 0;
 
@@ -827,11 +836,22 @@ function placePage(doc, number, offset = -14) {
   const bounds = scroll.getBoundingClientRect();
   const page = sheet.getBoundingClientRect();
   ignoreScrollUntil = performance.now() + 150;
-  scroll.scrollTop += page.top - bounds.top + offset;
+  scrollToReadingTop(scroll.scrollTop + page.top - bounds.top + offset);
   if (settings.pageLayout === "dual" && (page.left >= bounds.right || page.right <= bounds.left)) {
     scroll.scrollLeft += page.left - bounds.left - 12;
   }
   void loadPage(doc, sheet);
+}
+
+function scrollToReadingTop(top) {
+  // Short decks near the end still need enough room to align with the reading area.
+  const scroll = $("scroll");
+  const pages = $("pages");
+  const previousTail = parseFloat(pages.style.getPropertyValue("--reading-tail")) || 0;
+  const naturalEnd = pages.offsetHeight - scroll.clientHeight - previousTail;
+  const tail = Math.max(0, Math.ceil(top + 8 - naturalEnd));
+  if (tail !== previousTail) pages.style.setProperty("--reading-tail", tail + "px");
+  scroll.scrollTop = top;
 }
 
 function assessScroll() {
@@ -1205,22 +1225,32 @@ function moveDeck(row, to) {
 }
 
 function previewDeckDrag(autoScroll = true) {
-  const {list, row, pointerY} = deckDrag;
+  const {list, row, preview, pointerX, pointerY, grabX, grabY, reducedMotion} = deckDrag;
+  preview.style.transform = "translate3d(" + (pointerX - grabX) + "px," + (pointerY - grabY) + "px,0)";
   const bounds = list.getBoundingClientRect();
   if (autoScroll) {
     const edge = Math.min(32, list.clientHeight / 3);
     if (pointerY < bounds.top + edge) list.scrollTop -= Math.min(18, (bounds.top + edge - pointerY) / 2);
     else if (pointerY > bounds.bottom - edge) list.scrollTop += Math.min(18, (pointerY - bounds.bottom + edge) / 2);
   }
-  const middle = element => {
-    const rect = element.getBoundingClientRect();
-    return rect.top + rect.height / 2;
-  };
-  while (row.previousElementSibling && pointerY < middle(row.previousElementSibling)) {
-    list.insertBefore(row, row.previousElementSibling);
+  const y = pointerY - bounds.top + list.scrollTop;
+  const middle = element => element.offsetTop + element.offsetHeight / 2;
+  let before = row.nextElementSibling;
+  for (let neighbor = row.previousElementSibling; neighbor && y < middle(neighbor);
+       neighbor = neighbor.previousElementSibling) before = neighbor;
+  if (before === row.nextElementSibling) {
+    while (before && y > middle(before)) before = before.nextElementSibling;
   }
-  while (row.nextElementSibling && pointerY > middle(row.nextElementSibling)) {
-    list.insertBefore(row, row.nextElementSibling.nextElementSibling);
+  if (before !== row.nextElementSibling) {
+    const positions = reducedMotion ? [] : Array.from(list.children)
+      .filter(item => item !== row).map(item => [item, item.getBoundingClientRect().top]);
+    list.insertBefore(row, before);
+    for (const [item, previousTop] of positions) {
+      item.getAnimations().forEach(animation => animation.cancel());
+      const shift = previousTop - item.getBoundingClientRect().top;
+      if (shift) item.animate([{transform:"translateY(" + shift + "px)"}, {transform:"none"}],
+        {duration:170, easing:"cubic-bezier(.2,.75,.25,1)"});
+    }
   }
   if (autoScroll) deckDrag.frame = requestAnimationFrame(() => previewDeckDrag());
 }
@@ -1229,12 +1259,22 @@ function finishDeckDrag(commit) {
   const drag = deckDrag;
   deckDrag = null;
   if (!drag?.started) return;
-  const {list, row, pointerId, frame, restoreFocus} = drag;
+  const {list, row, preview, pointerId, frame, restoreFocus, reducedMotion} = drag;
   cancelAnimationFrame(frame);
   row.classList.remove("dragging");
   if (list.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId);
-  if (commit) moveDeck(row, Array.from(list.children).indexOf(row));
-  else list.insertBefore(row, Array.from(list.children).filter(item => item !== row)[Number(row.dataset.deck)] || null);
+  if (commit) {
+    moveDeck(row, Array.from(list.children).indexOf(row));
+    row.scrollIntoView({block:"nearest"});
+  } else {
+    list.insertBefore(row, Array.from(list.children).filter(item => item !== row)[Number(row.dataset.deck)] || null);
+  }
+  if (commit && !reducedMotion) {
+    const target = row.getBoundingClientRect();
+    preview.animate([{transform:preview.style.transform, opacity:1},
+      {transform:"translate3d(" + target.left + "px," + target.top + "px,0)", opacity:.25}],
+      {duration:180, easing:"cubic-bezier(.2,.75,.25,1)"}).finished.then(() => preview.remove(), () => preview.remove());
+  } else preview.remove();
   if (restoreFocus) row.focus({preventScroll:true});
 }
 
@@ -3396,30 +3436,39 @@ deckList.onpointerdown = event => {
   if (!event.isPrimary || event.button !== 0 || !deckList.classList.contains("reorderable")) return;
   const row = event.target.closest("[data-deck]");
   if (!row || (event.pointerType === "touch" && !event.target.closest(".deck-grip"))) return;
-  deckDrag = {list:deckList, row, pointerId:event.pointerId, startY:event.clientY};
+  deckDrag = {list:deckList, row, pointerId:event.pointerId, startX:event.clientX, startY:event.clientY};
 };
 document.addEventListener("pointermove", event => {
   const drag = deckDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
+  drag.pointerX = event.clientX;
   drag.pointerY = event.clientY;
-  if (drag.started || Math.abs(drag.pointerY - drag.startY) < 5) return;
+  if (drag.started || Math.hypot(drag.pointerX - drag.startX, drag.pointerY - drag.startY) < 5) return;
   deckList.setPointerCapture(event.pointerId);
   drag.started = true;
   drag.restoreFocus = document.activeElement === drag.row;
+  drag.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const bounds = drag.row.getBoundingClientRect();
+  drag.grabX = drag.startX - bounds.left;
+  drag.grabY = drag.startY - bounds.top;
+  const preview = drag.preview = drag.row.cloneNode(true);
+  preview.classList.add("deck-drag-preview");
+  preview.setAttribute("aria-hidden", "true");
+  preview.inert = true;
+  preview.style.width = bounds.width + "px";
+  document.body.append(preview);
   suppressDeckClick = true;
   drag.row.classList.add("dragging");
   previewDeckDrag();
 });
 document.addEventListener("pointerup", event => {
   if (event.pointerId !== deckDrag?.pointerId) return;
-  const bounds = deckList.getBoundingClientRect();
-  const inside = event.clientX >= bounds.left && event.clientX <= bounds.right &&
-    event.clientY >= bounds.top && event.clientY <= bounds.bottom;
-  if (inside && deckDrag.started) {
+  if (deckDrag.started) {
+    deckDrag.pointerX = event.clientX;
     deckDrag.pointerY = event.clientY;
     previewDeckDrag(false);
   }
-  finishDeckDrag(inside);
+  finishDeckDrag(true);
 });
 document.addEventListener("pointercancel", event => {
   if (event.pointerId === deckDrag?.pointerId) finishDeckDrag(false);
