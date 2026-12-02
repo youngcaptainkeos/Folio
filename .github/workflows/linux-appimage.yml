@@ -40,18 +40,19 @@ jobs:
           work="$(mktemp -d)"
           export FOLIO_DATA_DIR="$work/state" FOLIO_CACHE_DIR="$work/cache"
           python -m pip install python-pptx
-          python -c 'from pptx import Presentation; import sys; p=Presentation(); p.slides.add_slide(p.slide_layouts[0]).shapes.title.text="Folio installer check"; p.save(sys.argv[1])' "$work/sample.pptx"
           image=(dist/*.AppImage)
           XDG_DATA_HOME="$work/desktop data" "${image[0]}" --appimage-extract-and-run --install
           test -x "$work/desktop data/folio-appimage/Folio.AppImage"
-          (cd "$work" && "$GITHUB_WORKSPACE/${image[0]}" --appimage-extract usr/folio/_internal/spotify.py >/dev/null)
+          (cd "$work" && "$GITHUB_WORKSPACE/${image[0]}" --appimage-extract >/dev/null)
           test "$(dbus-run-session -- /usr/bin/python3 "$work/squashfs-root/usr/folio/_internal/spotify.py" status)" = '{"connected": false}'
+          python packaging/make-smoke-deck.py "$work/squashfs-root/usr/folio/LibreOffice/program/soffice" "$work/Sample Deck.ppt"
+          rm -r "$work/squashfs-root"
           test -s "$work/desktop data/folio-appimage/folio.png"
           grep -F 'StartupWMClass=Folio' "$work/desktop data/applications/io.folioreader.Folio.desktop"
           timeout 240 xvfb-run -a bash -e -s -- "${image[0]}" "$work" <<'CHECK'
           work="$2"
           openbox >"$work/window-manager.log" 2>&1 &
-          PYTHONFAULTHANDLER=1 "$1" --appimage-extract-and-run "$work/sample.pptx" >"$work/launch.log" 2>&1 &
+          PYTHONFAULTHANDLER=1 "$1" --appimage-extract-and-run "$work/Sample Deck.ppt" >"$work/launch.log" 2>&1 &
           pid=$!
           cleanup() {
             if [[ "${ok:-no}" != yes ]]; then cat "$work/launch.log" "$work/window-manager.log"; fi
