@@ -228,12 +228,16 @@
 <dialog id="resetProgressDialog" aria-labelledby="resetProgressTitle" aria-describedby="resetProgressMessage">
   <h2 id="resetProgressTitle">Reset reading progress?</h2>
   <p id="resetProgressMessage"></p>
-  <p>Your reading position, study time, bookmarks, and notes are kept.</p>
+  <p id="resetProgressDetails"></p>
   <div class="dialog-actions">
     <button id="cancelResetProgress" class="button small" type="button" autofocus>Cancel</button>
     <button id="confirmResetProgress" class="button primary" type="button">Reset progress</button>
   </div>
 </dialog>
+
+<div id="deckMenu" hidden>
+  <button id="resetDeckProgress" class="button small" type="button">Reset deck progress</button>
+</div>
 
 <dialog id="bookmarkDialog" aria-labelledby="bookmarkTitle">
   <h2 id="bookmarkTitle">Bookmark this page</h2>

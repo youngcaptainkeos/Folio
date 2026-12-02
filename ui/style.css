@@ -330,6 +330,9 @@ h1,h2,p { margin:0; }
 .progress-details p { color:var(--muted); font-size:10px; border-top:1px solid var(--line); margin-top:5px; padding-top:7px; }
 .progress-details .clock-actions { justify-content:flex-end; flex-wrap:wrap; padding:8px 0 0; }
 #resetProgressDialog p + p { margin-top:6px; }
+#deckMenu { position:fixed; z-index:40; padding:4px; background:var(--surface);
+  border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 22px #0004; }
+#deckMenu button { width:100%; text-align:left; }
 .clock-actions .button { min-height:28px; padding:0 10px; }
 #toast { position:fixed; z-index:20; top:72px; right:13px; max-width:min(420px,85vw); padding:12px 15px; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:11px; box-shadow:0 5px 20px var(--shadow); }
 #finishCelebration { position:fixed; inset:0; z-index:22; pointer-events:none; overflow:hidden; }

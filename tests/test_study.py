@@ -92,6 +92,12 @@ class TestStudy(unittest.TestCase):
         service = study.Study()
         original = service.collection(self.folder, "folder")
         intro, review = original["docs"]
+        service.bookmark(intro["id"], 1, "Intro bookmark", "Intro detail")
+        service.bookmark(review["id"], 1, "Review bookmark", "Review detail")
+        intro_note = {"id": "intro-note", "page": 1, "body": "Intro note"}
+        review_note = {"id": "review-note", "page": 1, "body": "Review note"}
+        service.note(intro["id"], intro_note)
+        service.note(review["id"], review_note)
         service.position(original["path"], review["id"], 1, original["scope"])
         service.reorder_decks(original["path"], [review["filename"], intro["filename"]])
         sample_pdf(self.folder / "1. New.pdf")
@@ -100,6 +106,12 @@ class TestStudy(unittest.TestCase):
         self.assertEqual([doc["title"] for doc in result["docs"]], ["10. Review", "2. Intro", "1. New"])
         self.assertEqual(result["resume"], review["id"])
         self.assertEqual(result["docs"][0]["reached"], 1)
+        self.assertEqual([doc["bookmarks"][1] for doc in result["docs"][:2]],
+                         ["Review bookmark", "Intro bookmark"])
+        self.assertEqual([doc["bookmarkDescriptions"][1] for doc in result["docs"][:2]],
+                         ["Review detail", "Intro detail"])
+        self.assertEqual(reopened.collection_notes([doc["id"] for doc in result["docs"][:2]]),
+                         {review["id"]: [review_note], intro["id"]: [intro_note]})
         (self.folder / intro["filename"]).unlink()
         remaining = reopened.collection(self.folder, "folder")
         self.assertEqual([doc["title"] for doc in remaining["docs"]], ["10. Review", "1. New"])
@@ -144,12 +156,43 @@ class TestStudy(unittest.TestCase):
         service.reset_progress(scope, True)
 
         status = service.reading_status(scope, [(doc, 2)])
-        self.assertEqual(status[doc], {"reached": 0, "position": 2, "pages": {2: [8500, False]}})
+        self.assertEqual(status[doc], {"reached": 0, "position": 2, "rereading": False, "pages": {2: [8500, False]}})
         self.assertEqual(status["clock"]["focused"], 8500)
         reopened = study.Study().collection(self.folder, "folder")
         self.assertEqual(reopened["resume"], doc)
         self.assertEqual(reopened["docs"][1]["bookmarks"][2], "Revisit")
         self.assertEqual(service.reading_status(other, [(doc, 2)])[doc]["pages"], {1: [1100, True]})
+
+    def test_reset_one_deck_preserves_other_progress_and_annotations(self):
+        service = study.Study()
+        folder = service.collection(self.folder, "folder")
+        scope = folder["scope"]
+        intro, review = [doc["id"] for doc in folder["docs"]]
+        standalone = service.collection(self.folder / "2. Intro.pdf", "file")["scope"]
+        service.position(scope, intro, 2)
+        service.position(scope, review, 3)
+        service.progress(intro, 2, 8500, True, scope)
+        service.progress(review, 3, 5000, True, scope)
+        service.progress(intro, 2, 1000, True, standalone)
+        service.bookmark(intro, 1, "Revisit")
+        note = {"id": "intro-note", "page": 1, "body": "Key idea"}
+        service.note(intro, note)
+
+        service.reset_deck_progress(scope, intro)
+        reopened = study.Study()
+        status = reopened.reading_status(scope, [(intro, 2), (review, 3)])
+        self.assertEqual(status[intro], {"reached": 0, "position": 1, "rereading": True, "pages": {2: [8500, False]}})
+        self.assertEqual(status[review]["pages"], {3: [5000, True]})
+        self.assertEqual(status[review]["position"], 3)
+        self.assertEqual(status["clock"]["focused"], 13500)
+        self.assertEqual(reopened.reading_status(standalone, [(intro, 2)])[intro]["pages"], {2: [1000, True]})
+        result = reopened.collection(self.folder, "folder")
+        self.assertEqual(result["resume"], review)
+        self.assertTrue(result["docs"][0]["rereading"])
+        self.assertEqual(result["docs"][0]["bookmarks"], {1: "Revisit"})
+        self.assertEqual(reopened.collection_notes([intro])[intro], [note])
+        reopened.position(scope, intro, 2)
+        self.assertTrue(reopened.reading_status(scope, [(intro, 2)])[intro]["rereading"])
 
     def test_bookmark_spread_creates_independent_bookmarks_and_keeps_existing_partner(self):
         service = study.Study()

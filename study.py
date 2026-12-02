@@ -173,13 +173,15 @@ class Study:
                     path TEXT, doc TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
                     PRIMARY KEY (path, doc, page)
                 );
-                INSERT OR IGNORE INTO reached
+                INSERT OR IGNORE INTO reached (path, doc, page, last_page)
                     SELECT resume.path, resume.doc, documents.position, documents.position
                     FROM resume JOIN documents ON resume.doc = documents.id;
             """)
             db.execute("BEGIN IMMEDIATE")
             if "description" not in {column[1] for column in db.execute("PRAGMA table_info(bookmarks)")}:
                 db.execute("ALTER TABLE bookmarks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            if "rereading" not in {column[1] for column in db.execute("PRAGMA table_info(reached)")}:
+                db.execute("ALTER TABLE reached ADD COLUMN rereading INTEGER NOT NULL DEFAULT 0")
 
     def connect(self):
         return sqlite3.connect(self.database, timeout=10)
@@ -254,9 +256,11 @@ class Study:
                 VALUES (?, (SELECT COALESCE(SUM(milliseconds), 0) FROM scoped_pages WHERE path = ?))""", (scope, scope))
             clock = self.clock_snapshot(db, scope)
             resume = db.execute("SELECT doc FROM resume WHERE path = ?", (str(path),)).fetchone()
-            reached = dict(db.execute("SELECT doc, page FROM reached WHERE path = ?", (scope,)))
+            reached = {doc: (page, rereading) for doc, page, rereading in db.execute(
+                "SELECT doc, page, rereading FROM reached WHERE path = ?", (scope,))}
             for entry in entries:
-                entry["reached"] = reached.get(entry["id"], 0)
+                entry["reached"], rereading = reached.get(entry["id"], (0, 0))
+                entry["rereading"] = bool(rereading)
                 entry["bookmarks"] = dict(db.execute(
                     "SELECT page, title FROM bookmarks WHERE doc = ?", (entry["id"],)))
                 entry["bookmarkDescriptions"] = dict(db.execute(
@@ -350,7 +354,7 @@ class Study:
             if path == scope:
                 db.execute("INSERT OR REPLACE INTO documents VALUES (?, ?)", (doc, page))
                 db.execute("INSERT OR REPLACE INTO resume VALUES (?, ?)", (path, doc))
-            db.execute("""INSERT INTO reached VALUES (?, ?, ?, ?)
+            db.execute("""INSERT INTO reached (path, doc, page, last_page) VALUES (?, ?, ?, ?)
                 ON CONFLICT(path, doc) DO UPDATE SET page = MAX(reached.page, excluded.page),
                 last_page = excluded.last_page""", (scope, doc, page, page))
 
@@ -390,12 +394,13 @@ class Study:
     def reading_status(self, scope, documents):
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            reached = {doc: (page, last) for doc, page, last in db.execute(
-                "SELECT doc, page, last_page FROM reached WHERE path = ?", (scope,))}
-            status = {doc: {"reached": reached.get(doc, (0, 1))[0],
-                            "position": min(total, reached.get(doc, (0, 1))[1]),
-                            "pages": self.reading_pages(db, doc, scope, total)}
-                      for doc, total in documents}
+            reached = {doc: (page, last, rereading) for doc, page, last, rereading in db.execute(
+                "SELECT doc, page, last_page, rereading FROM reached WHERE path = ?", (scope,))}
+            status = {}
+            for doc, total in documents:
+                page, last, rereading = reached.get(doc, (0, 1, 0))
+                status[doc] = {"reached": page, "position": min(total, last), "rereading": bool(rereading),
+                               "pages": self.reading_pages(db, doc, scope, total)}
             status["clock"] = self.clock_snapshot(db, scope)
             return status
 
@@ -440,12 +445,18 @@ class Study:
         with closing(self.connect()) as db, db:
             if progress_only:
                 db.execute("UPDATE scoped_pages SET done = 0 WHERE path = ?", (scope,))
-                db.execute("UPDATE reached SET page = 0 WHERE path = ?", (scope,))
+                db.execute("UPDATE reached SET page = 0, rereading = 0 WHERE path = ?", (scope,))
                 return
             db.execute("DELETE FROM scoped_pages WHERE path = ?", (scope,))
             db.execute("DELETE FROM reached WHERE path = ?", (scope,))
             db.execute("DELETE FROM resume WHERE path = ?", (scope,))
             return self.clear_clock(db, scope)
+
+    def reset_deck_progress(self, scope, doc):
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE scoped_pages SET done = 0 WHERE path = ? AND doc = ?", (scope, doc))
+            db.execute("""INSERT INTO reached (path, doc, page, last_page, rereading) VALUES (?, ?, 0, 1, 1)
+                ON CONFLICT(path, doc) DO UPDATE SET page = 0, last_page = 1, rereading = 1""", (scope, doc))
 
     def collection_notes(self, doc_ids):
         with closing(self.connect()) as db:
