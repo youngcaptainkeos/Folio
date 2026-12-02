@@ -76,7 +76,8 @@ function call(method, ...args) {
   if (localWindow) {
     const body = JSON.stringify({method, args});
     return fetch("rpc", {method:"POST", headers:{"Content-Type":"application/json"},
-      body, keepalive:method === "progress" || method === "write_clock" || (method === "note" && body.length < 10000)})
+      body, keepalive:method === "progress" || method === "write_clock" ||
+        ((method === "note" || method === "reorder_decks") && body.length < 10000)})
       .then(async response => {
         if (!response.ok) throw new Error("Folio’s local reader returned " + response.status + ".");
         const result = await response.json();
@@ -101,6 +102,8 @@ let collection, recent = [], current = null;
 const collectionTabs = [];
 let collectionTabDrag = null;
 let suppressCollectionTabClick = false;
+let deckDrag = null, suppressDeckClick = false;
+let deckOrderWrites = Promise.resolve();
 let activeTab = null;
 let focused = false, ready = false, zoom = 1, request = 0, generation = 0;
 let diagramDrag = null;
@@ -269,6 +272,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  finishDeckDrag(false);
   setFocusTimerOpen(false, true);
   $("noteTabView").hidden = true;
   stopDiagramCapture();
@@ -505,6 +509,7 @@ function goBackInReading() {
 }
 
 function clearTabView() {
+  finishDeckDrag(false);
   stopDiagramCapture();
   hideFinishCelebration();
   closeFind(false);
@@ -632,6 +637,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
   const ticket = ++request;
   $("openFolder").disabled = $("openFile").disabled = true;
   try {
+    await deckOrderWrites;
     const result = await call("collection", path, kind, scope);
     if (ticket !== request) return;
     const existing = collectionTabs.find(tab => tab.collection?.path === result.path && tab.collection.scope === result.scope);
@@ -1134,30 +1140,106 @@ function drawIndex() {
   if (!collection) return;
   const {docs} = collection;
   $("deckCount").textContent = docs.length + (docs.length === 1 ? " deck" : " decks");
-  if ($("deckList").dataset.generation !== String(generation)) {
-    $("deckList").dataset.generation = generation;
-    $("deckList").innerHTML = docs.map((doc, index) =>
+  const list = $("deckList");
+  const reorderable = collection.kind === "folder" && docs.length > 1;
+  if (list.dataset.generation !== String(generation)) {
+    list.dataset.generation = generation;
+    list.classList.toggle("reorderable", reorderable);
+    list.innerHTML = docs.map((doc, index) =>
       '<button type="button" class="deck" data-deck="' + index + '" title="' + html(nice(doc.title)) +
+      (reorderable ? '" aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown' : '') +
       '"><span class="deck-index">' + String(index + 1).padStart(2,"0") +
       '</span><span><strong class="deck-name">' + html(nice(doc.title)) +
       '</strong><span class="deck-meta"><span>' + doc.type +
-      '</span><span class="deck-pages"></span></span><span class="deck-rail"><i></i></span></span></button>').join("");
+      '</span><span class="deck-pages"></span></span><span class="deck-rail"><i></i></span></span>' +
+      (reorderable ? '<span class="deck-grip" aria-hidden="true" title="Drag to reorder"></span>' : '') + '</button>').join("");
   }
   const counts = progressByDeck(docs);
-  docs.forEach((doc, index) => {
+  for (const row of list.children) {
+    const index = Number(row.dataset.deck);
+    const doc = docs[index];
     const active = current?.doc === doc;
-    const row = $("deckList").children[index];
-    if (active && !row.classList.contains("active")) row.scrollIntoView({block:"nearest"});
+    if (active && !deckDrag?.started && !row.classList.contains("active")) row.scrollIntoView({block:"nearest"});
     row.classList.toggle("active", active);
     if (active) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
     const done = counts[index];
     row.querySelector(".deck-pages").textContent = doc.total ? done + " / " + doc.total : (doc.error ? "Unavailable" : "Loading");
     row.querySelector(".deck-rail i").style.width = doc.total ? (done / doc.total * 100) + "%" : "0%";
+  }
+}
+
+function moveDeck(row, to) {
+  const from = Number(row.dataset.deck);
+  if (from === to) return;
+  const {docs, path} = collection;
+  const [doc] = docs.splice(from, 1);
+  docs.splice(to, 0, doc);
+
+  const list = $("deckList");
+  const otherRows = Array.from(list.children).filter(item => item !== row);
+  if (row.nextElementSibling !== (otherRows[to] || null)) list.insertBefore(row, otherRows[to] || null);
+  Array.from(list.children).forEach((item, index) => {
+    item.dataset.deck = index;
+    item.querySelector(".deck-index").textContent = String(index + 1).padStart(2, "0");
   });
+  anchorLayout(() => {
+    $("pages").insertBefore(doc.section, docs[to + 1]?.section || null);
+    docs.forEach((item, index) => { item.section.querySelector(".deck-divider span").textContent = "Deck " + (index + 1); });
+  });
+  const filenames = docs.map(item => item.filename);
+  const ranks = new Map(filenames.map((name, index) => [name, index]));
+  for (const tab of collectionTabs) {
+    const other = tab.collection;
+    if (other && other !== collection && other.path === path) {
+      other.docs.sort((a, b) => (ranks.get(a.filename) ?? ranks.size) - (ranks.get(b.filename) ?? ranks.size));
+    }
+  }
+  closeFind(false);
+  drawIndex();
+  drawBookmarks();
+  updateHeader();
+  updateProgress();
+  deckOrderWrites = deckOrderWrites.then(() => call("reorder_decks", path, filenames))
+    .catch(error => tell("Couldn’t save deck order. " + error.message));
+}
+
+function previewDeckDrag(autoScroll = true) {
+  const {list, row, pointerY} = deckDrag;
+  const bounds = list.getBoundingClientRect();
+  if (autoScroll) {
+    const edge = Math.min(32, list.clientHeight / 3);
+    if (pointerY < bounds.top + edge) list.scrollTop -= Math.min(18, (bounds.top + edge - pointerY) / 2);
+    else if (pointerY > bounds.bottom - edge) list.scrollTop += Math.min(18, (pointerY - bounds.bottom + edge) / 2);
+  }
+  const middle = element => {
+    const rect = element.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  };
+  while (row.previousElementSibling && pointerY < middle(row.previousElementSibling)) {
+    list.insertBefore(row, row.previousElementSibling);
+  }
+  while (row.nextElementSibling && pointerY > middle(row.nextElementSibling)) {
+    list.insertBefore(row, row.nextElementSibling.nextElementSibling);
+  }
+  if (autoScroll) deckDrag.frame = requestAnimationFrame(() => previewDeckDrag());
+}
+
+function finishDeckDrag(commit) {
+  const drag = deckDrag;
+  deckDrag = null;
+  if (!drag?.started) return;
+  const {list, row, pointerId, frame, restoreFocus} = drag;
+  cancelAnimationFrame(frame);
+  row.classList.remove("dragging");
+  if (list.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId);
+  if (commit) moveDeck(row, Array.from(list.children).indexOf(row));
+  else list.insertBefore(row, Array.from(list.children).filter(item => item !== row)[Number(row.dataset.deck)] || null);
+  if (restoreFocus) row.focus({preventScroll:true});
 }
 
 function showSidebarView(view) {
+  finishDeckDrag(false);
   const bookmarks = view === "bookmarks";
   $("deckList").hidden = bookmarks;
   $("bookmarkList").hidden = !bookmarks;
@@ -3296,6 +3378,7 @@ $("paper").onclick = () => {
   appearance();
 };
 function updateDeckIndex() {
+  if (!settings.sidebar) finishDeckDrag(false);
   $("sidebar").hidden = !settings.sidebar;
   $("sidebarButton").setAttribute("aria-expanded", settings.sidebar);
   $("compactSidebarButton").setAttribute("aria-expanded", settings.sidebar);
@@ -3307,8 +3390,61 @@ function toggleDeckIndex() {
 $("sidebarButton").onclick = $("compactSidebarButton").onclick = toggleDeckIndex;
 $("showDecks").onclick = () => showSidebarView("decks");
 $("showBookmarks").onclick = () => showSidebarView("bookmarks");
+const deckList = $("deckList");
+deckList.onpointerdown = event => {
+  suppressDeckClick = false;
+  if (!event.isPrimary || event.button !== 0 || !deckList.classList.contains("reorderable")) return;
+  const row = event.target.closest("[data-deck]");
+  if (!row || (event.pointerType === "touch" && !event.target.closest(".deck-grip"))) return;
+  deckDrag = {list:deckList, row, pointerId:event.pointerId, startY:event.clientY};
+};
+document.addEventListener("pointermove", event => {
+  const drag = deckDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  drag.pointerY = event.clientY;
+  if (drag.started || Math.abs(drag.pointerY - drag.startY) < 5) return;
+  deckList.setPointerCapture(event.pointerId);
+  drag.started = true;
+  drag.restoreFocus = document.activeElement === drag.row;
+  suppressDeckClick = true;
+  drag.row.classList.add("dragging");
+  previewDeckDrag();
+});
+document.addEventListener("pointerup", event => {
+  if (event.pointerId !== deckDrag?.pointerId) return;
+  const bounds = deckList.getBoundingClientRect();
+  const inside = event.clientX >= bounds.left && event.clientX <= bounds.right &&
+    event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+  if (inside && deckDrag.started) {
+    deckDrag.pointerY = event.clientY;
+    previewDeckDrag(false);
+  }
+  finishDeckDrag(inside);
+});
+document.addEventListener("pointercancel", event => {
+  if (event.pointerId === deckDrag?.pointerId) finishDeckDrag(false);
+});
+deckList.addEventListener("lostpointercapture", event => {
+  if (event.target === deckList && event.pointerId === deckDrag?.pointerId) finishDeckDrag(false);
+});
+window.addEventListener("blur", () => finishDeckDrag(false));
+deckList.onkeydown = event => {
+  if (!deckList.classList.contains("reorderable") || deckDrag ||
+      !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+  const direction = {ArrowUp:-1, ArrowDown:1}[event.key];
+  const row = event.target.closest("[data-deck]");
+  if (!direction || !row) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const to = Number(row.dataset.deck) + direction;
+  if (to < 0 || to >= collection.docs.length) return;
+  moveDeck(row, to);
+  row.focus({preventScroll:true});
+  row.scrollIntoView({block:"nearest"});
+};
 for (const id of ["deckList", "bookmarkList"]) {
   $(id).onclick = event => {
+    if (id === "deckList" && (deckDrag?.started || (suppressDeckClick && event.detail))) return;
     const remove = event.target.closest("[data-remove-page]");
     if (remove) {
       const doc = collection.docs[Number(remove.dataset.removeDeck)];
@@ -3507,6 +3643,11 @@ $("hotkeysList").onkeydown = event => {
 };
 
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && deckDrag?.started) {
+    event.preventDefault();
+    finishDeckDrag(false);
+    return;
+  }
   if (event.key === "Escape" && collectionTabDrag?.started) {
     event.preventDefault();
     finishCollectionTabDrag(false);
