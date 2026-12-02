@@ -3,6 +3,11 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import webbrowser
+
+
+def open_creator_profile():
+    return webbrowser.open("https://github.com/youngcaptainkeos", new=2)
 
 
 def study_directories():
