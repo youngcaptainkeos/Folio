@@ -29,7 +29,7 @@ ASSETS = {
     "upi-qr.png": ("upi-qr.png", "image/png"),
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "reorder_decks", "metadata", "page", "find_text", "position", "bookmark", "reset_progress", "reading_status",
-                 "write_clock", "reset_clock",
+                 "write_clock", "reset_clock", "reset_deck_progress",
                  "progress", "collection_notes", "note", "delete_note", "setting"}
 
 

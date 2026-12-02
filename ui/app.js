@@ -273,6 +273,7 @@ async function pick(kind) {
 
 function showHome() {
   finishDeckDrag(false);
+  closeDeckMenu();
   setFocusTimerOpen(false, true);
   $("noteTabView").hidden = true;
   stopDiagramCapture();
@@ -510,6 +511,7 @@ function goBackInReading() {
 
 function clearTabView() {
   finishDeckDrag(false);
+  closeDeckMenu();
   stopDiagramCapture();
   hideFinishCelebration();
   closeFind(false);
@@ -652,7 +654,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       await writes;
       result.clock = await call("reset_progress", result.scope);
       result.resume = null;
-      result.docs.forEach(doc => { doc.reached = 0; });
+      result.docs.forEach(doc => { doc.reached = 0; doc.rereading = false; });
     }
     if (ticket !== request) return;
     const tab = {collection:result, requestedPage, readingHistory:[]};
@@ -1149,8 +1151,8 @@ function progressByDeck(docs) {
     ? docs.findLastIndex(doc => doc.reached > 0) : -1;
   return docs.map((doc, index) => {
     if (!doc.total) return 0;
-    const through = index < furthest ? doc.total :
-      index === furthest ? Math.min(doc.reached, doc.total) : 0;
+    const through = furthest < 0 ? 0 : doc.rereading || index === furthest ? Math.min(doc.reached, doc.total) :
+      index < furthest ? doc.total : 0;
     return through + Object.entries(doc.pages || {}).filter(([page, [, read]]) =>
       read && Number(page) > through && Number(page) <= doc.total).length;
   });
@@ -1280,6 +1282,7 @@ function finishDeckDrag(commit) {
 
 function showSidebarView(view) {
   finishDeckDrag(false);
+  closeDeckMenu();
   const bookmarks = view === "bookmarks";
   $("deckList").hidden = bookmarks;
   $("bookmarkList").hidden = !bookmarks;
@@ -1289,17 +1292,18 @@ function showSidebarView(view) {
 }
 
 function drawBookmarks() {
-  const rows = collection.docs.flatMap((doc, index) => Object.entries(doc.bookmarks || {})
+  const rows = collection.docs.flatMap(doc => Object.entries(doc.bookmarks || {})
     .map(([page, title]) => {
       const description = doc.bookmarkDescriptions?.[page];
-      return '<div class="bookmark-entry"><button type="button" class="deck bookmark-row" data-deck="' + index +
-        '" data-bookmark-page="' + page + '" title="' + html(description ? title + " — " + description : title) + '">' +
+      return '<div class="bookmark-entry" data-bookmark-deck="' + html(doc.filename) +
+        '"><button type="button" class="deck bookmark-row" data-bookmark-page="' + page +
+        '" title="' + html(description ? title + " — " + description : title) + '">' +
         icon("bookmark") + '<span><strong class="deck-name">' + html(title) + '</strong><span class="bookmark-location">' +
         html(nice(doc.title)) + ' · Page ' + page + '</span>' +
         (description ? '<span class="bookmark-description">' + html(description) + '</span>' : '') +
         '</span></button><button type="button" class="icon delete-bookmark" aria-label="' +
-        html("Delete bookmark " + title) + '" title="Delete bookmark" data-remove-deck="' + index +
-        '" data-remove-page="' + page + '">' + icon("trash") + '</button></div>';
+        html("Delete bookmark " + title) + '" title="Delete bookmark" data-remove-page="' + page +
+        '">' + icon("trash") + '</button></div>';
     }));
   $("bookmarkList").innerHTML = rows.join("") ||
     '<p class="bookmark-empty">Use the bookmark button above a page to save it here.</p>';
@@ -1413,6 +1417,7 @@ async function syncReading() {
     for (const doc of docs) {
       const change = updates[doc.id];
       doc.reached = change.reached;
+      doc.rereading = change.rereading;
       doc.pages = change.pages;
       if (current?.doc !== doc) doc.position = change.position;
     }
@@ -1660,37 +1665,66 @@ async function resetStudyClock() {
   }
 }
 
-function openProgressReset() {
+let progressResetTarget;
+function openProgressReset(deck = null) {
   if (!collection || resettingClock) return;
+  progressResetTarget = {open:collection, deck};
   const title = collection.title || (collection.kind === "folder" ? "this folder" : "this document");
-  $("resetProgressMessage").textContent = "Clear the pages marked read and cumulative progress for “" + title + "”?";
+  $("resetProgressMessage").textContent = deck
+    ? "Clear the reading progress for “" + nice(deck.title) + "” and start again at page 1?"
+    : "Clear the pages marked read and cumulative progress for “" + title + "”?";
+  $("resetProgressDetails").textContent = deck
+    ? "Your study time, bookmarks, and notes are kept."
+    : "Your reading position, study time, bookmarks, and notes are kept.";
+  $("confirmResetProgress").textContent = deck ? "Reset deck progress" : "Reset progress";
   $("resetProgressDialog").showModal();
 }
 
 async function resetReadingProgress() {
-  const open = collection;
+  const {open, deck} = progressResetTarget;
   const confirm = $("confirmResetProgress");
   const cancel = $("cancelResetProgress");
   if (!open || confirm.disabled) return;
   confirm.disabled = cancel.disabled = true;
   try {
-    await save("reset_progress", open.scope, true);
-    open.estimate = null;
-    for (const doc of open.docs) {
-      doc.reached = 0;
-      for (const page of Object.values(doc.pages || {})) page[1] = false;
-      if (open === collection) doc.sheets.forEach(sheet => drawCaption(doc, sheet));
+    if (deck) {
+      await deck.loading;
+      await save("reset_deck_progress", open.scope, deck.id);
+    } else {
+      await save("reset_progress", open.scope, true);
     }
-    if (open === collection) {
-      visitMillis = 0;
-      suppressAutoRead = true;
+    for (const tab of collectionTabs) {
+      const item = tab.collection;
+      if (item?.scope !== open.scope) continue;
+      item.estimate = null;
+      for (const doc of item.docs) {
+        if (deck && deck.id !== doc.id) continue;
+        doc.reached = 0;
+        doc.rereading = Boolean(deck);
+        for (const page of Object.values(doc.pages || {})) page[1] = false;
+        if (deck) doc.position = 1;
+        if (item === collection) doc.sheets.forEach(sheet => drawCaption(doc, sheet));
+      }
+      if (deck && tab.view?.current.doc.id === deck.id) {
+        tab.view.current = {...tab.view.current, number:1};
+        tab.view.offset = null;
+        tab.view.visitMillis = 0;
+        tab.view.suppressAutoRead = true;
+      }
+    }
+    if (collection?.scope === open.scope) {
+      if (current && (!deck || current.doc.id === deck.id)) {
+        if (deck && current.doc.total) jumpTo(current.doc, 1, false);
+        visitMillis = 0;
+        suppressAutoRead = true;
+      }
       drawIndex();
       updateHeader();
       updateProgress();
     }
     readingUpdates?.postMessage(open.scope);
     $("resetProgressDialog").close();
-    tell("Reading progress reset");
+    tell(deck ? "Deck progress reset" : "Reading progress reset");
   } catch {
     // The shared save handler already reports the error.
   } finally {
@@ -3418,7 +3452,10 @@ $("paper").onclick = () => {
   appearance();
 };
 function updateDeckIndex() {
-  if (!settings.sidebar) finishDeckDrag(false);
+  if (!settings.sidebar) {
+    finishDeckDrag(false);
+    closeDeckMenu();
+  }
   $("sidebar").hidden = !settings.sidebar;
   $("sidebarButton").setAttribute("aria-expanded", settings.sidebar);
   $("compactSidebarButton").setAttribute("aria-expanded", settings.sidebar);
@@ -3431,6 +3468,41 @@ $("sidebarButton").onclick = $("compactSidebarButton").onclick = toggleDeckIndex
 $("showDecks").onclick = () => showSidebarView("decks");
 $("showBookmarks").onclick = () => showSidebarView("bookmarks");
 const deckList = $("deckList");
+let deckMenuTarget;
+function closeDeckMenu(restoreFocus = false) {
+  const target = deckMenuTarget;
+  deckMenuTarget = null;
+  $("deckMenu").hidden = true;
+  if (restoreFocus) target?.row.focus({preventScroll:true});
+}
+deckList.addEventListener("contextmenu", event => {
+  const row = event.target.closest("[data-deck]");
+  const doc = collection?.docs[Number(row?.dataset.deck)];
+  if (!doc || deckDrag?.started) return;
+  event.preventDefault();
+  const menu = $("deckMenu");
+  const bounds = row.getBoundingClientRect();
+  const atPointer = event.clientX || event.clientY;
+  deckMenuTarget = {doc, row};
+  menu.hidden = false;
+  menu.style.left = between(atPointer ? event.clientX : bounds.left, 4, window.innerWidth - menu.offsetWidth - 4) + "px";
+  menu.style.top = between(atPointer ? event.clientY : bounds.bottom, 4, window.innerHeight - menu.offsetHeight - 4) + "px";
+  $("resetDeckProgress").focus({preventScroll:true});
+});
+document.addEventListener("pointerdown", event => {
+  if (deckMenuTarget && !$("deckMenu").contains(event.target)) closeDeckMenu();
+}, true);
+deckList.addEventListener("scroll", () => closeDeckMenu());
+window.addEventListener("resize", () => closeDeckMenu());
+window.addEventListener("blur", () => closeDeckMenu());
+$("deckMenu").addEventListener("focusout", event => {
+  if (!$("deckMenu").contains(event.relatedTarget)) closeDeckMenu();
+});
+$("resetDeckProgress").onclick = () => {
+  const target = deckMenuTarget;
+  closeDeckMenu(true);
+  if (target && collection?.docs.includes(target.doc)) openProgressReset(target.doc);
+};
 deckList.onpointerdown = event => {
   suppressDeckClick = false;
   if (!event.isPrimary || event.button !== 0 || !deckList.classList.contains("reorderable")) return;
@@ -3491,21 +3563,24 @@ deckList.onkeydown = event => {
   row.focus({preventScroll:true});
   row.scrollIntoView({block:"nearest"});
 };
-for (const id of ["deckList", "bookmarkList"]) {
-  $(id).onclick = event => {
-    if (id === "deckList" && (deckDrag?.started || (suppressDeckClick && event.detail))) return;
-    const remove = event.target.closest("[data-remove-page]");
-    if (remove) {
-      const doc = collection.docs[Number(remove.dataset.removeDeck)];
-      remove.disabled = true;
-      void persistBookmark(doc, Number(remove.dataset.removePage), null).catch(() => { remove.disabled = false; });
-      return;
-    }
-    const button = event.target.closest("[data-deck]");
-    if (button) void openDeck(collection.docs[button.dataset.deck],
-      Number(button.dataset.bookmarkPage) || undefined, true);
-  };
-}
+deckList.onclick = event => {
+  if (deckDrag?.started || (suppressDeckClick && event.detail)) return;
+  const button = event.target.closest("[data-deck]");
+  if (button) void openDeck(collection.docs[button.dataset.deck], undefined, true);
+};
+$("bookmarkList").onclick = event => {
+  const entry = event.target.closest("[data-bookmark-deck]");
+  const doc = collection?.docs.find(item => item.filename === entry?.dataset.bookmarkDeck);
+  if (!doc) return;
+  const remove = event.target.closest("[data-remove-page]");
+  if (remove) {
+    remove.disabled = true;
+    void persistBookmark(doc, Number(remove.dataset.removePage), null).catch(() => { remove.disabled = false; });
+    return;
+  }
+  const button = event.target.closest("[data-bookmark-page]");
+  if (button) void openDeck(doc, Number(button.dataset.bookmarkPage), true);
+};
 $("newWindow").onclick = () => {
   if (current) call("newWindow", {path:current.doc.path, kind:"file", page:current.number,
     scope:collection.scope}).catch(error => tell(error.message));
@@ -3611,7 +3686,7 @@ document.addEventListener("click", event => {
 $("resetClock").onclick = () => $("resetClockDialog").showModal();
 $("cancelResetClock").onclick = () => $("resetClockDialog").close();
 $("confirmResetClock").onclick = () => { void resetStudyClock(); };
-$("resetSidebarProgress").onclick = $("resetProgress").onclick = openProgressReset;
+$("resetSidebarProgress").onclick = $("resetProgress").onclick = () => openProgressReset();
 $("cancelResetProgress").onclick = () => $("resetProgressDialog").close();
 $("confirmResetProgress").onclick = () => { void resetReadingProgress(); };
 $("resetProgressDialog").addEventListener("cancel", event => {
@@ -3692,6 +3767,11 @@ $("hotkeysList").onkeydown = event => {
 };
 
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && deckMenuTarget) {
+    event.preventDefault();
+    closeDeckMenu(true);
+    return;
+  }
   if (event.key === "Escape" && deckDrag?.started) {
     event.preventDefault();
     finishDeckDrag(false);
