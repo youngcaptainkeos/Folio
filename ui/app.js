@@ -17,6 +17,7 @@ const icons = {
   note: '<path d="M5 4h14a1 1 0 0 1 1 1v11l-4 4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm11 16v-4h4M8 9h8m-8 4h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>',
   music: '<path d="M10 18V5l10-2v12M10 7l10-2"/><ellipse cx="7" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="15" rx="3" ry="2"/>',
+  coffee: '<path d="M4 8h13v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8Zm13 1h2a2.5 2.5 0 0 1 0 5h-2M3 21h17M8 3v2m5-2v2"/>',
   play: '<path d="m9 5 11 7-11 7Z"/>',
   pause: '<path d="M9 5v14m6-14v14"/>',
   timer: '<circle cx="12" cy="13" r="8"/><path d="M9 2h6m-3 7v4l3 2m3-9 2-2"/>',
@@ -3246,6 +3247,15 @@ $("themeModeSelect").onchange = event => {
   switchThemeMode(event.target.value);
 };
 $("settingsDone").onclick = () => $("settingsDialog").close();
+buttonIcon("coffeeIcon", "coffee");
+for (const [open, dialog, done] of [
+  ["openCoffee", "coffeeDialog", "coffeeDone"],
+  ["openTerms", "termsDialog", "termsDone"],
+  ["openPrivacy", "privacyDialog", "privacyDone"]
+]) {
+  $(open).onclick = () => $(dialog).showModal();
+  $(done).onclick = () => $(dialog).close();
+}
 $("openHotkeys").onclick = () => {
   editingHotkey = null;
   drawHotkeys();

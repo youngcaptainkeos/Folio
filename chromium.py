@@ -25,6 +25,7 @@ ASSETS = {
     "themes.js": ("themes.js", "text/javascript; charset=utf-8"),
     "style.css": ("style.css", "text/css; charset=utf-8"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
+    "upi-qr.png": ("upi-qr.png", "image/png"),
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "metadata", "page", "find_text", "position", "bookmark", "reset_progress", "reading_status",
                  "write_clock", "reset_clock",

@@ -389,7 +389,25 @@ dialog p { color:var(--muted); line-height:1.55; }
 .theme-swatches i { width:9px; height:9px; border:1px solid var(--muted); border-radius:3px; }
 .settings-card .settings-option { background:var(--bg); }
 .settings-card .settings-option:has(input:checked) { border-color:var(--focus); }
-#settingsDialog .settings-footer { justify-content:space-between; padding-top:11px; margin-top:12px; border-top:1px solid var(--line); }
+#settingsDialog .settings-footer { justify-content:space-between; flex-wrap:wrap; padding-top:11px; margin-top:12px; border-top:1px solid var(--line); }
+.settings-about { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
+.settings-about h3,.settings-about p { margin:0; }
+.settings-about p { margin-top:4px; font-size:12px; }
+.settings-about-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.settings-about-actions .button { min-height:30px; padding-inline:8px; font-size:12px; }
+.policy-dialog { width:min(560px,calc(100% - 28px)); max-height:calc(100vh - 28px); overflow:auto; }
+.policy-dialog h2 { margin:0; }
+.policy-dialog .policy-date { margin:5px 0 16px; font-size:12px; }
+.policy-dialog h3 { margin:14px 0 4px; font-size:14px; }
+.policy-dialog p { margin:0; overflow-wrap:anywhere; }
+#openCoffee svg { width:16px; height:16px; color:var(--aux); }
+#coffeeDialog { width:min(360px,calc(100% - 28px)); text-align:center; }
+#coffeeTitle { margin:0; }
+#coffeeMessage { margin:8px 0 16px; }
+.coffee-qr { margin:0; }
+.coffee-qr img { display:block; width:min(100%,244px); height:auto; margin:0 auto 8px; padding:8px; background:#fff; border-radius:10px; }
+.coffee-qr figcaption { font-size:12px; color:var(--muted); }
+#coffeeDialog .dialog-actions { justify-content:center; }
 .settings-option { display:flex; align-items:flex-start; gap:10px; padding:9px; border:1px solid var(--line); border-radius:9px; cursor:pointer; }
 .settings-option input { accent-color:var(--aux); margin:3px 0 0; }
 .settings-option small { display:block; color:var(--muted); margin-top:3px; line-height:1.45; }

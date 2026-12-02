@@ -143,9 +143,64 @@
       </div>
     </section>
   </div>
+  <section class="settings-card settings-about" aria-labelledby="aboutFolioTitle">
+    <div>
+      <h3 id="aboutFolioTitle">About Folio</h3>
+      <p>Created by Shashank Keshava Murthy</p>
+    </div>
+    <div class="settings-about-actions">
+      <button id="openTerms" class="button small" type="button" aria-haspopup="dialog" aria-controls="termsDialog">Terms of Use</button>
+      <button id="openPrivacy" class="button small" type="button" aria-haspopup="dialog" aria-controls="privacyDialog">Privacy Policy</button>
+    </div>
+  </section>
   <div class="dialog-actions settings-footer">
     <button id="openHotkeys" class="button small" type="button">Hotkeys</button>
+    <button id="openCoffee" class="button small" type="button" aria-haspopup="dialog" aria-controls="coffeeDialog"><span id="coffeeIcon" aria-hidden="true"></span>Buy me a coffee</button>
     <button id="settingsDone" class="button primary" type="button">Done</button>
+  </div>
+</dialog>
+
+<dialog id="termsDialog" class="policy-dialog" aria-labelledby="termsTitle">
+  <h2 id="termsTitle">Terms of Use</h2>
+  <p class="policy-date">Last updated December 2, 2026</p>
+  <h3>Using Folio</h3>
+  <p>Folio is a desktop study reader created by Shashank Keshava Murthy. Use it to open and annotate files you have permission to access. Your documents, notes, and exports remain yours or belong to their respective rights holders.</p>
+  <h3>Third-party software and services</h3>
+  <p>Bundled components have their own licenses. If you use Spotify through Folio, Spotify’s terms apply to that service. Coffee contributions are optional and are handled by your UPI app and payment providers. They do not unlock features or create a subscription.</p>
+  <h3>Availability and backups</h3>
+  <p>Folio is provided as available. Keep a backup of documents and study data you want to retain. To the extent permitted by law, Folio makes no guarantee that it will work with every file or system, or that it will operate without interruption. These terms do not limit rights you have under applicable law.</p>
+  <h3>Contact</h3>
+  <p>For general questions, open an issue in the GitHub repository <strong>youngcaptainkeos/Folio</strong>.</p>
+  <div class="dialog-actions">
+    <button id="termsDone" class="button primary" type="button" autofocus>Done</button>
+  </div>
+</dialog>
+
+<dialog id="privacyDialog" class="policy-dialog" aria-labelledby="privacyTitle">
+  <h2 id="privacyTitle">Privacy Policy</h2>
+  <p class="policy-date">Last updated December 2, 2026</p>
+  <h3>What Folio keeps on your device</h3>
+  <p>Folio opens and processes your study files locally. It saves recent file and folder paths, settings, reading positions and progress, study time, bookmarks, highlights, notes, and captured diagrams on your device. It can also cache converted PowerPoint files. Folio does not require an account or send this study data to the developer. The desktop app does not include usage analytics or automatic crash reporting.</p>
+  <h3>Spotify and UPI</h3>
+  <p>The Spotify integration reads playback information from the local desktop session and sends playback commands when you use its controls. Folio may request cover art from Spotify’s image servers. If you scan the coffee QR code, your UPI app and payment providers handle the payment under their own privacy policies. Folio does not receive your UPI PIN or collect payment details in the app.</p>
+  <h3>Keeping or removing your data</h3>
+  <p>Local study data stays on your device until you remove it. The default data directories are <code>%LOCALAPPDATA%\Folio</code> on Windows, <code>~/Library/Application Support/Folio</code> on macOS, and <code>~/.local/share/folio-reader</code> on Linux. Linux also uses <code>~/.cache/folio-reader</code>, and macOS uses <code>~/Library/Caches/Folio</code>. Custom storage locations can override these defaults. Close Folio before deleting its data or cache folders.</p>
+  <h3>Contact</h3>
+  <p>Folio is maintained by Shashank Keshava Murthy. You can ask general privacy questions in the GitHub repository <strong>youngcaptainkeos/Folio</strong>. Keep personal information out of public issues.</p>
+  <div class="dialog-actions">
+    <button id="privacyDone" class="button primary" type="button" autofocus>Done</button>
+  </div>
+</dialog>
+
+<dialog id="coffeeDialog" aria-labelledby="coffeeTitle" aria-describedby="coffeeMessage">
+  <h2 id="coffeeTitle">Buy me a coffee</h2>
+  <p id="coffeeMessage">If Folio has made studying a little easier, you can buy me a coffee. Thanks for using Folio and supporting its development!</p>
+  <figure class="coffee-qr">
+    <img src="upi-qr.png" alt="UPI QR code for supporting Folio" loading="lazy">
+    <figcaption>Scan with any UPI app.</figcaption>
+  </figure>
+  <div class="dialog-actions">
+    <button id="coffeeDone" class="button primary" type="button" autofocus>Done</button>
   </div>
 </dialog>
 
