@@ -267,6 +267,28 @@
   </div>
 </dialog>
 
+<dialog id="folderAdditionsDialog" aria-labelledby="folderAdditionsTitle" aria-describedby="folderAdditionsMessage">
+  <h2 id="folderAdditionsTitle">New decks found</h2>
+  <p id="folderAdditionsMessage"></p>
+  <ul id="folderAdditionsFiles"></ul>
+  <label class="bookmark-field" for="folderAdditionsPlacement">Place new decks</label>
+  <select id="folderAdditionsPlacement">
+    <option value="end">At the end</option>
+    <option value="start">At the beginning</option>
+    <option value="filename">In filename order</option>
+    <option value="custom">Before a specific deck</option>
+  </select>
+  <p id="folderAdditionsSortHint" hidden>This sorts all decks in the folder by filename.</p>
+  <div id="folderAdditionsCustom" hidden>
+    <label class="bookmark-field" for="folderAdditionsBefore">Before</label>
+    <select id="folderAdditionsBefore"></select>
+  </div>
+  <div class="dialog-actions">
+    <button id="skipFolderAdditions" class="button small" type="button">Keep out</button>
+    <button id="addFolderAdditions" class="button primary" type="button">Add decks</button>
+  </div>
+</dialog>
+
 <dialog id="diagramViewer" aria-label="Diagram viewer">
   <div id="diagramViewerFrame">
     <header class="all-notes-header">

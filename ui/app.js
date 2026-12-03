@@ -636,18 +636,124 @@ function confirmFolderResume(title) {
   });
 }
 
+function confirmFolderAdditions(open, files) {
+  const dialog = $("folderAdditionsDialog");
+  const placement = $("folderAdditionsPlacement");
+  const before = $("folderAdditionsBefore");
+  const add = $("addFolderAdditions");
+  const skip = $("skipFolderAdditions");
+  $("folderAdditionsTitle").textContent = files.length === 1 ? "New deck found" : "New decks found";
+  $("folderAdditionsMessage").textContent = "Add to “" + displayTitle(open) + "”?";
+  $("folderAdditionsFiles").replaceChildren(...files.map(name => {
+    const item = document.createElement("li");
+    item.textContent = name;
+    return item;
+  }));
+  add.textContent = files.length === 1 ? "Add deck" : "Add " + files.length + " decks";
+  placement.value = "end";
+  placement.querySelector('[value="custom"]').disabled = !open.docs.length;
+  before.replaceChildren(...open.docs.map((doc, index) =>
+    new Option((index + 1) + ". " + nice(doc.title), doc.filename)));
+  const updatePlacement = () => {
+    $("folderAdditionsCustom").hidden = placement.value !== "custom";
+    $("folderAdditionsSortHint").hidden = placement.value !== "filename";
+  };
+  placement.onchange = updatePlacement;
+  updatePlacement();
+  dialog.returnValue = "";
+  add.onclick = () => dialog.close(placement.value);
+  skip.onclick = () => dialog.close("skip");
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve({placement:dialog.returnValue, before:before.value}), {once:true});
+    dialog.showModal();
+  });
+}
+
+async function resolveNewDecks(open, files) {
+  const signature = JSON.stringify(files);
+  if (!files.length || open.dismissedAdditions === signature) return open;
+  const choice = await confirmFolderAdditions(open, files);
+  if (!choice.placement) {
+    open.dismissedAdditions = signature;
+    return open;
+  }
+  await deckOrderWrites;
+  await call("resolve_folder_additions", open.path, files, choice.placement, choice.before);
+  if (choice.placement === "skip") return open;
+  return call("collection", open.path, open.kind, open.scope);
+}
+
+function updateOpenFolder(open, fresh) {
+  const previous = new Map(open.docs.map(doc => [doc.filename, doc]));
+  const order = fresh.docs.map(doc => {
+    const existing = previous.get(doc.filename);
+    previous.delete(doc.filename);
+    return existing || doc;
+  });
+  // Keep a removed file available in the current reader until the folder is reopened.
+  order.push(...previous.values());
+  if (order.length === open.docs.length && order.every((doc, index) => doc === open.docs[index])) return;
+  const added = order.filter(doc => !open.docs.includes(doc));
+  open.docs = order;
+  if (open !== collection || $("reader").hidden) return;
+  finishDeckDrag(false);
+  closeDeckMenu();
+  closeFind(false);
+  anchorLayout(buildSections);
+  delete $("deckList").dataset.generation;
+  drawIndex();
+  drawBookmarks();
+  updateHeader();
+  updateProgress();
+  void loadCollectionOrder(added, generation);
+}
+
+let checkingFolderAdditions = false;
+async function checkFolderAdditions() {
+  const open = collection;
+  if (checkingFolderAdditions || open?.kind !== "folder" || document.hidden ||
+      $("reader").hidden || $("openFolder").disabled || deckDrag || document.querySelector("dialog[open]")) return;
+  checkingFolderAdditions = true;
+  try {
+    let files;
+    try {
+      files = await call("folder_additions", open.path);
+    } catch {
+      return;
+    }
+    if (collection !== open || $("reader").hidden || $("openFolder").disabled ||
+        deckDrag || document.querySelector("dialog[open]")) return;
+    const fresh = await resolveNewDecks(open, files);
+    if (fresh !== open) updateOpenFolder(open, fresh);
+  } catch (error) {
+    tell("Couldn’t add the new decks. " + error.message);
+  } finally {
+    checkingFolderAdditions = false;
+  }
+}
+
 async function openCollection(path, kind, requestedPage = null, scope = null) {
   const ticket = ++request;
   $("openFolder").disabled = $("openFile").disabled = true;
   try {
     await deckOrderWrites;
-    const result = await call("collection", path, kind, scope);
+    let result = await call("collection", path, kind, scope);
     if (ticket !== request) return;
     const existing = collectionTabs.find(tab => tab.collection?.path === result.path && tab.collection.scope === result.scope);
+    if (kind === "folder") {
+      if (existing) result.dismissedAdditions = existing.collection.dismissedAdditions;
+      result = await resolveNewDecks(result, result.pendingFiles);
+      if (ticket !== request) return;
+    }
     if (existing) {
       await switchCollectionTab(existing);
+      if (collection === existing.collection) {
+        collection.dismissedAdditions = result.dismissedAdditions;
+        updateOpenFolder(collection, result);
+      }
       return;
     }
+    if (!result.docs.length) throw new Error("This folder has no decks in its reading order.");
     if (kind === "folder" && result.previouslyOpened && await confirmFolderResume(result.title) === "reset") {
       clock();
       flushTime();
@@ -690,6 +796,11 @@ function anchorLayout(change) {
 
 function buildSections() {
   collection.docs.forEach((doc, index) => {
+    if (doc.section) {
+      doc.section.querySelector(".deck-divider span").textContent = "Deck " + (index + 1);
+      $("pages").append(doc.section);
+      return;
+    }
     const section = document.createElement("section");
     section.className = "deck-section";
     section.dataset.doc = doc.id;
@@ -3863,6 +3974,8 @@ if (readingUpdates) {
 }
 setInterval(() => { clock(); updateClocks(); }, 500);
 setInterval(flushTime, 2000);
+setInterval(() => { void checkFolderAdditions(); }, 6000);
+window.addEventListener("focus", () => { void checkFolderAdditions(); });
 
 async function boot() {
   try {
