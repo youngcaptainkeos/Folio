@@ -8,6 +8,8 @@ Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS
 
 [Data and troubleshooting](#data-and-troubleshooting) · [Development checks](#development-checks)
 
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md)
+
 ---
 
 ## Install
