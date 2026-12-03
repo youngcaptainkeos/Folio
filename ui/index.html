@@ -143,6 +143,13 @@
       </div>
     </section>
   </div>
+  <section class="settings-card settings-accessibility" aria-labelledby="accessibilityTitle">
+    <h3 id="accessibilityTitle">Accessibility</h3>
+    <label class="settings-option">
+      <input id="dyslexiaMode" type="checkbox">
+      <span><strong>Dyslexia-friendly mode</strong><small>Uses OpenDyslexic in Folio and displays readable document text with more space. Use Original PDF to see diagrams and the original layout.</small></span>
+    </label>
+  </section>
   <section class="settings-card settings-about" aria-labelledby="aboutFolioTitle">
     <div>
       <h3 id="aboutFolioTitle">About Folio</h3>
@@ -421,6 +428,7 @@
           <button class="icon" id="fit" type="button" title="Reset zoom to fit width" aria-label="Reset zoom to fit width">Fit</button>
           <button class="icon" id="zoomIn" type="button" title="Zoom in" aria-label="Zoom in"></button>
           <button class="icon" id="paper" type="button" title="Toggle dark slide content" aria-label="Toggle dark slide content" aria-pressed="false"></button>
+          <button class="button small" id="pdfTextView" type="button" hidden>Original PDF</button>
           <button class="icon" id="notesButton" type="button" title="Toggle margin notes" aria-label="Toggle margin notes" aria-expanded="false"></button>
         </div>
       </div>

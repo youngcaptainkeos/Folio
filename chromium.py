@@ -25,6 +25,7 @@ ASSETS = {
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
     "themes.js": ("themes.js", "text/javascript; charset=utf-8"),
     "style.css": ("style.css", "text/css; charset=utf-8"),
+    "OpenDyslexic-Regular.woff": ("OpenDyslexic-Regular.woff", "font/woff"),
     "icon.svg": ("icon.svg", "image/svg+xml"),
     "upi-qr.png": ("upi-qr.png", "image/png"),
 }

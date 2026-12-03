@@ -6,9 +6,11 @@ Folio aims to make the desktop study workflow usable with a keyboard and with di
 
 Folio supports keyboard navigation between pages, zoom and fit controls, and configurable hotkeys under **Settings → Hotkeys**. The [README](README.md#features) lists the shortcuts and theme controls. Folio is available on Windows, macOS, and Linux. Assistive technology behavior can vary with the operating system and the desktop engine in use.
 
+Turn on **Settings → Accessibility → Dyslexia-friendly mode** to use OpenDyslexic throughout Folio and read extractable document text with wider spacing. Use **Original PDF** in the reader toolbar to see diagrams, tables, and the page layout. Folio remembers the setting on your device. The bundled OpenDyslexic typeface is by Abelardo Gonzalez and is distributed with its [license notices](ui/OpenDyslexic-LICENSE.txt).
+
 ## Known limitations
 
-Slides are rendered as page images with a text layer where text can be extracted. Reading order and structure from the original document may be incomplete. Image-only scans and captured diagrams may have no text for assistive technology to read. Screen-reader support has not been fully audited across platforms.
+Reading text follows the document’s extracted text order. Complex slides, tables, and multicolumn pages can read out of order or lose formatting. Pages with no extractable text stay in their original image view. Images and captured diagrams keep their original lettering. Screen-reader support has not been fully audited across platforms.
 
 ## Report an accessibility barrier
 

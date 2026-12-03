@@ -21,9 +21,11 @@
 :root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+@font-face { font-family:OpenDyslexic; src:url("OpenDyslexic-Regular.woff") format("woff"); font-display:swap; }
 html,body { margin:0; height:100%; }
 body { display:flex; flex-direction:column; background:var(--bg); color:var(--ink); font:14px -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; overflow:hidden; }
-button,input,textarea { font:inherit; color:inherit; }
+.dyslexia-mode body { font-family:OpenDyslexic, system-ui, sans-serif; }
+button,input,textarea,select { font:inherit; color:inherit; }
 button { cursor:pointer; }
 button:disabled { cursor:default; opacity:.43; }
 button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
@@ -277,7 +279,23 @@ h1,h2,p { margin:0; }
 .dark-paper .sheet-face img { filter:invert(1) hue-rotate(180deg) contrast(.88) brightness(.87); }
 .sheet-face .placeholder { position:absolute; inset:0; display:grid; place-content:center; text-align:center; font-size:13px; padding:20px; }
 .words { position:absolute; inset:0; user-select:none; touch-action:pan-y; overflow:hidden; }
-.word { position:absolute; display:block; min-width:1px; cursor:text; }
+.word { position:absolute; display:block; min-width:1px; cursor:text; color:transparent; font-size:0; }
+.reading-text-view .sheet-face.has-reading-text { display:grid; aspect-ratio:auto; background:var(--surface); color:var(--ink); }
+.reading-text-view .sheet-face.has-reading-text::before { content:""; grid-area:1 / 1; aspect-ratio:var(--ratio); pointer-events:none; }
+.reading-text-view .sheet-face.has-reading-text > :is(img,.mark) { display:none; }
+.reading-text-view .sheet-face.has-reading-text > .words { position:relative; grid-area:1 / 1; min-width:0; overflow:visible; }
+.reading-text-view .sheet-face.has-reading-text > .words,.compilation-reading-text {
+  padding:clamp(16px,4vw,42px); font-size:calc(1rem * var(--reading-zoom,1)); line-height:1.85;
+  letter-spacing:.035em; word-spacing:.12em; white-space:pre-line; overflow-wrap:anywhere;
+}
+.reading-text-view .sheet-face.has-reading-text .word { position:static; display:inline; color:inherit; font-size:inherit; }
+.reading-text-view .sheet-face.has-reading-text .word[data-color]:not(.chosen,.find-match,.find-current) {
+  text-decoration:underline 2px var(--mark-line); text-underline-offset:.18em;
+}
+.reading-text-view .sheet-face[data-ready="false"] { min-height:var(--reading-placeholder-height,0px); }
+.compilation-reading-text { font-size:.9rem; padding:10px; color:var(--ink); }
+#pdfTextView { flex:none; font-size:11px; padding-inline:8px; }
+.dyslexia-mode .toolbar,.dyslexia-mode .toolbar .tools-right { flex-wrap:wrap; }
 .words.selecting { cursor:text; }
 .word.chosen { background:var(--selection); }
 .word.find-match { background:#f4c84573; border-bottom:1px solid #87510d; }
@@ -405,6 +423,7 @@ dialog p { color:var(--muted); line-height:1.55; }
 .theme-swatches i { width:9px; height:9px; border:1px solid var(--muted); border-radius:3px; }
 .settings-card .settings-option { background:var(--bg); }
 .settings-card .settings-option:has(input:checked) { border-color:var(--focus); }
+.settings-accessibility { margin-top:10px; }
 #settingsDialog .settings-footer { justify-content:space-between; flex-wrap:wrap; padding-top:11px; margin-top:12px; border-top:1px solid var(--line); }
 .settings-about { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
 .settings-about h3,.settings-about p { margin:0; }
