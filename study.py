@@ -59,6 +59,15 @@ def identifier(path):
     return hashlib.sha256(os.fsencode(path)).hexdigest()
 
 
+def folder_files(path):
+    if not path.is_dir():
+        raise ValueError("Choose a folder containing PDF or PowerPoint decks.")
+    return sorted((item for item in path.iterdir()
+                   if not item.name.startswith((".", "~$")) and item.is_file()
+                   and item.suffix.lower() in SUPPORTED),
+                  key=lambda item: (natural_key(item.name), item.name))
+
+
 @lru_cache(maxsize=12)
 def render_page(pdf, signature, number, resolution):
     png = command(["pdftocairo", "-f", str(number), "-l", str(number), "-singlefile",
@@ -145,6 +154,7 @@ class Study:
                 );
                 CREATE TABLE IF NOT EXISTS collection_titles (path TEXT PRIMARY KEY, title TEXT);
                 CREATE TABLE IF NOT EXISTS deck_orders (path TEXT PRIMARY KEY, filenames TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS folder_inventory (path TEXT PRIMARY KEY, decisions TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, position INTEGER);
                 CREATE TABLE IF NOT EXISTS pages (
                     id TEXT, page INTEGER, milliseconds INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
@@ -219,12 +229,7 @@ class Study:
     def collection(self, source, kind, scope=None):
         path = Path(source).expanduser().resolve(strict=True)
         if kind == "folder":
-            if not path.is_dir():
-                raise ValueError("Choose a folder containing PDF or PowerPoint decks.")
-            files = sorted((item for item in path.iterdir()
-                            if not item.name.startswith((".", "~$")) and item.is_file()
-                            and item.suffix.lower() in SUPPORTED),
-                           key=lambda item: (natural_key(item.name), item.name))
+            files = folder_files(path)
         else:
             files = [path] if path.is_file() and path.suffix.lower() in SUPPORTED else []
         if not files:
@@ -244,6 +249,16 @@ class Study:
             db.execute("INSERT OR REPLACE INTO recent VALUES (?, ?, ?, ?)",
                        (str(path), kind, title, time.time()))
             custom = db.execute("SELECT title FROM collection_titles WHERE path = ?", (str(path),)).fetchone()
+            pending = []
+            if kind == "folder":
+                inventory = db.execute("SELECT decisions FROM folder_inventory WHERE path = ?", (str(path),)).fetchone()
+                if inventory is None:
+                    db.execute("INSERT INTO folder_inventory VALUES (?, ?)",
+                               (str(path), json.dumps({entry["filename"]: True for entry in entries})))
+                else:
+                    decisions = json.loads(inventory[0])
+                    pending = [entry["filename"] for entry in entries if entry["filename"] not in decisions]
+                    entries = [entry for entry in entries if decisions.get(entry["filename"])]
             saved_order = db.execute("SELECT filenames FROM deck_orders WHERE path = ?", (str(path),)).fetchone()
             if kind == "folder" and saved_order:
                 ranks = {name: index for index, name in enumerate(json.loads(saved_order[0]))}
@@ -267,8 +282,53 @@ class Study:
                     "SELECT page, description FROM bookmarks WHERE doc = ? AND description <> ''", (entry["id"],)))
         return {"path": str(path), "scope": scope, "kind": kind, "title": custom[0] if custom else title,
                 "originalTitle": title, "docs": entries, "clock": clock,
+                "pendingFiles": pending,
                 "previouslyOpened": bool(previous),
                 "resume": resume[0] if resume else None}
+
+    def folder_additions(self, path):
+        with closing(self.connect()) as db:
+            inventory = db.execute("SELECT decisions FROM folder_inventory WHERE path = ?", (path,)).fetchone()
+        if inventory is None:
+            return []
+        decisions = json.loads(inventory[0])
+        return [item.name for item in folder_files(Path(path)) if item.name not in decisions]
+
+    def resolve_folder_additions(self, path, filenames, placement, before=None):
+        if placement not in ("skip", "start", "end", "filename", "custom"):
+            raise ValueError("Choose where to put the new decks.")
+        if not isinstance(filenames, list) or any(not isinstance(name, str) for name in filenames):
+            raise ValueError("Invalid new deck selection.")
+        available = {item.name: item for item in folder_files(Path(path))}
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            inventory = db.execute("SELECT decisions FROM folder_inventory WHERE path = ?", (path,)).fetchone()
+            if inventory is None:
+                raise ValueError("Open the folder before adding decks.")
+            decisions = json.loads(inventory[0])
+            added = [name for name in available if name in filenames and name not in decisions]
+            if not added:
+                return 0
+            if placement != "skip":
+                saved = db.execute("SELECT filenames FROM deck_orders WHERE path = ?", (path,)).fetchone()
+                order = [name for name in json.loads(saved[0]) if decisions.get(name)] if saved else []
+                order.extend(name for name in available if decisions.get(name) and name not in order)
+                if placement == "filename":
+                    order.extend(added)
+                    order.sort(key=lambda name: (natural_key(name), name))
+                else:
+                    if placement == "custom" and before not in order:
+                        raise ValueError("That deck is no longer in the reading order.")
+                    index = 0 if placement == "start" else order.index(before) if placement == "custom" else len(order)
+                    order[index:index] = added
+                db.execute("INSERT OR REPLACE INTO deck_orders VALUES (?, ?)", (path, json.dumps(order)))
+                # A new deck is unread even when placed before already-read decks in cumulative mode.
+                db.executemany("""INSERT OR IGNORE INTO reached (path, doc, page, last_page, rereading)
+                    VALUES (?, ?, 0, 1, 1)""",
+                               [(path, identifier(available[name].resolve())) for name in added])
+            decisions.update(dict.fromkeys(added, placement != "skip"))
+            db.execute("UPDATE folder_inventory SET decisions = ? WHERE path = ?", (json.dumps(decisions), path))
+        return len(added)
 
     def reorder_decks(self, path, filenames):
         if not isinstance(filenames, list) or any(not isinstance(name, str) for name in filenames):

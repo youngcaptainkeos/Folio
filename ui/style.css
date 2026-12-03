@@ -333,6 +333,10 @@ h1,h2,p { margin:0; }
 #deckMenu { position:fixed; z-index:40; padding:4px; background:var(--surface);
   border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 22px #0004; }
 #deckMenu button { width:100%; text-align:left; }
+#folderAdditionsFiles { max-height:150px; overflow:auto; margin:10px 0 15px; padding-left:20px; overflow-wrap:anywhere; }
+#folderAdditionsFiles li + li { margin-top:4px; }
+#folderAdditionsDialog select { width:100%; }
+#folderAdditionsCustom, #folderAdditionsSortHint { margin-top:10px; }
 .clock-actions .button { min-height:28px; padding:0 10px; }
 #toast { position:fixed; z-index:20; top:72px; right:13px; max-width:min(420px,85vw); padding:12px 15px; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:11px; box-shadow:0 5px 20px var(--shadow); }
 #finishCelebration { position:fixed; inset:0; z-index:22; pointer-events:none; overflow:hidden; }
@@ -428,7 +432,7 @@ dialog p { color:var(--muted); line-height:1.55; }
 .settings-option input { accent-color:var(--aux); margin:3px 0 0; }
 .settings-option small { display:block; color:var(--muted); margin-top:3px; line-height:1.45; }
 .settings-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:38px; font-size:13px; }
-.settings-row select { min-width:0; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+.settings-row select, #folderAdditionsDialog select { min-width:0; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
 #hotkeysDialog { width:min(510px,calc(100% - 32px)); }
 .hotkeys-list { display:grid; gap:4px; margin-top:12px; }
 .hotkeys-list .settings-row + .settings-row { border-top:1px solid var(--line); padding-top:4px; }

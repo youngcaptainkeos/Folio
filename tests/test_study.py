@@ -102,6 +102,10 @@ class TestStudy(unittest.TestCase):
         service.reorder_decks(original["path"], [review["filename"], intro["filename"]])
         sample_pdf(self.folder / "1. New.pdf")
         reopened = study.Study()
+        pending = reopened.collection(self.folder, "folder")
+        self.assertEqual(pending["pendingFiles"], ["1. New.pdf"])
+        self.assertEqual([doc["title"] for doc in pending["docs"]], ["10. Review", "2. Intro"])
+        reopened.resolve_folder_additions(original["path"], pending["pendingFiles"], "end")
         result = reopened.collection(self.folder, "folder")
         self.assertEqual([doc["title"] for doc in result["docs"]], ["10. Review", "2. Intro", "1. New"])
         self.assertEqual(result["resume"], review["id"])
@@ -115,6 +119,29 @@ class TestStudy(unittest.TestCase):
         (self.folder / intro["filename"]).unlink()
         remaining = reopened.collection(self.folder, "folder")
         self.assertEqual([doc["title"] for doc in remaining["docs"]], ["10. Review", "1. New"])
+
+    def test_new_folder_files_support_placement_and_persistent_skip(self):
+        service = study.Study()
+        path = service.collection(self.folder, "folder")["path"]
+        for filename, placement, before, expected in [
+            ("4. Start.pdf", "start", None, ["4. Start", "2. Intro", "10. Review"]),
+            ("8. Custom.pdf", "custom", "2. Intro.pdf", ["4. Start", "8. Custom", "2. Intro", "10. Review"]),
+            ("3. Sorted.pdf", "filename", None, ["2. Intro", "3. Sorted", "4. Start", "8. Custom", "10. Review"]),
+            ("6. Skipped.pdf", "skip", None, ["2. Intro", "3. Sorted", "4. Start", "8. Custom", "10. Review"]),
+        ]:
+            with self.subTest(placement=placement):
+                sample_pdf(self.folder / filename)
+                self.assertEqual(service.folder_additions(path), [filename])
+                self.assertEqual(service.resolve_folder_additions(path, [filename], placement, before), 1)
+                self.assertEqual(service.resolve_folder_additions(path, [filename], placement, before), 0)
+                service = study.Study()
+                folder = service.collection(self.folder, "folder")
+                self.assertEqual(folder["pendingFiles"], [])
+                self.assertEqual([doc["title"] for doc in folder["docs"]], expected)
+                if placement != "skip":
+                    added = next(doc for doc in folder["docs"] if doc["filename"] == filename)
+                    self.assertEqual(added["reached"], 0)
+                    self.assertTrue(added["rereading"])
 
     def test_alias_is_path_specific_and_keeps_progress(self):
         other = self.root / "Other" / self.folder.name
