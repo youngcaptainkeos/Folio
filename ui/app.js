@@ -98,6 +98,7 @@ function call(method, ...args) {
 }
 
 let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single"};
+let showOriginalPdf = false;
 let collection, recent = [], current = null;
 const collectionTabs = [];
 let collectionTabDrag = null;
@@ -1060,6 +1061,10 @@ function trimPages() {
     sheet.rendered = false;
     sheet.words = null;
     const face = sheet.firstElementChild;
+    if (face.classList.contains("has-reading-text") && $("pages").classList.contains("reading-text-view")) {
+      face.style.setProperty("--reading-placeholder-height", face.offsetHeight + "px");
+    }
+    face.classList.remove("has-reading-text");
     face.dataset.ready = "false";
     face.innerHTML = '<div class="placeholder">Loading page…</div>';
   }
@@ -1082,19 +1087,26 @@ async function loadPage(doc, sheet) {
     layer.className = "words";
     layer.setAttribute("aria-label", "Select or click slide text to annotate");
     const fragment = document.createDocumentFragment();
-    data.words.forEach(([word, x, y, w, h], index) => {
+    data.words.forEach(([word, x, y, w, h, line], index) => {
       const hit = document.createElement("span");
       hit.className = "word";
       hit.dataset.word = index;
       hit.title = word;
+      hit.textContent = word;
+      if (index) fragment.append(data.words[index - 1][5] === line ? " " : "\n");
       setRect(hit, [x,y,w,h]);
       fragment.append(hit);
     });
     layer.append(fragment);
     sheet.words = data.words;
     sheet.rendered = true;
-    face.dataset.ready = "true";
-    face.replaceChildren(image, layer);
+    const showPage = () => {
+      face.dataset.ready = "true";
+      face.classList.toggle("has-reading-text", Boolean(data.words.length));
+      face.replaceChildren(image, layer);
+    };
+    if ($("pages").classList.contains("reading-text-view")) anchorLayout(showPage);
+    else showPage();
     drawMarks(doc, sheet);
     drawFindMarks(sheet);
     revealFindMatch(sheet);
@@ -1163,7 +1175,10 @@ function resizePages() {
   const scroll = $("scroll");
   if (!scroll.clientWidth) return;
   const width = Math.max(250, Math.min(1370, scroll.clientWidth - 42)) * zoom;
-  anchorLayout(() => $("pages").style.setProperty("--page-width", width + "px"));
+  anchorLayout(() => {
+    $("pages").style.setProperty("--page-width", width + "px");
+    $("pages").style.setProperty("--reading-zoom", zoom);
+  });
 }
 new ResizeObserver(resizePages).observe($("scroll"));
 
@@ -2116,6 +2131,16 @@ function drawMarks(doc, sheet) {
   const face = sheet.firstElementChild;
   face.querySelectorAll(".mark").forEach(mark => mark.remove());
   const notes = doc.notes.filter(note => note.page === Number(sheet.dataset.page));
+  if (settings.dyslexiaMode || face.querySelector(".word[data-color]")) {
+    const words = face.querySelectorAll(".word");
+    const textMarks = notes.filter(note => !note.image && note.rects.length);
+    sheet.words.forEach(([, x, y, w, h], index) => {
+      const mark = textMarks.find(note => note.rects.some(([left, top, width, height]) =>
+        x + w / 2 >= left && x + w / 2 <= left + width && y + h / 2 >= top && y + h / 2 <= top + height));
+      if (mark) words[index].dataset.color = mark.color;
+      else words[index].removeAttribute("data-color");
+    });
+  }
   for (const note of notes) {
     note.rects.forEach(([x,y,w,h], index) => {
       const mark = document.createElement("button");
@@ -2143,6 +2168,20 @@ function clearSelection() {
 function closestWord(layer, words, clientX, clientY) {
   const direct = document.elementFromPoint(clientX, clientY)?.closest(".word");
   if (direct?.parentElement === layer) return Number(direct.dataset.word);
+  if (layer.closest(".reading-text-view")) {
+    let nearest = null, distance = Infinity;
+    for (const word of layer.children) {
+      const rect = word.getBoundingClientRect();
+      const dx = Math.max(rect.left - clientX, clientX - rect.right, 0);
+      const dy = Math.max(rect.top - clientY, clientY - rect.bottom, 0);
+      const score = dx * dx + 3 * dy * dy;
+      if (score < distance) {
+        distance = score;
+        nearest = Number(word.dataset.word);
+      }
+    }
+    return nearest;
+  }
   const bounds = layer.getBoundingClientRect();
   const x = (clientX - bounds.left) / bounds.width;
   const y = (clientY - bounds.top) / bounds.height;
@@ -2349,6 +2388,10 @@ $("captureDiagram").onclick = () => {
   if ($("pages").classList.contains("capturing-diagram")) {
     stopDiagramCapture();
     return;
+  }
+  if (settings.dyslexiaMode && !showOriginalPdf) {
+    showOriginalPdf = true;
+    applyDyslexiaMode();
   }
   clearSelection();
   $("captureDiagram").setAttribute("aria-pressed", "true");
@@ -2624,7 +2667,17 @@ async function loadCompilationSlide(slot, doc, number) {
     const image = document.createElement("img");
     image.alt = noteLocation({doc, note:{page:number}});
     image.src = page.image;
-    slot.replaceChildren(image);
+    if (settings.dyslexiaMode && page.words.length) {
+      const reading = document.createElement("div");
+      reading.className = "compilation-reading-text";
+      reading.textContent = page.words.map(([word,,,,,line], index) =>
+        (index ? (page.words[index - 1][5] === line ? " " : "\n") : "") + word).join("");
+      const original = document.createElement("details");
+      const title = document.createElement("summary");
+      title.textContent = "Original page";
+      original.append(title, image);
+      slot.replaceChildren(reading, original);
+    } else slot.replaceChildren(image);
   } catch (error) {
     slot.textContent = "Couldn’t load the source page. " + error.message;
   }
@@ -3492,8 +3545,34 @@ $("settingsButton").onclick = () => {
   $("pageLayout").value = settings.pageLayout;
   $("cumulativeProgress").checked = settings.progressMode === "cumulative";
   $("readProgress").checked = settings.progressMode === "read";
+  $("dyslexiaMode").checked = Boolean(settings.dyslexiaMode);
   $("settingsDialog").showModal();
 };
+$("dyslexiaMode").onchange = event => {
+  preference("dyslexiaMode", event.target.checked);
+  showOriginalPdf = false;
+  applyDyslexiaMode();
+  for (const doc of collection?.docs || []) {
+    for (const sheet of doc.sheets) drawMarks(doc, sheet);
+  }
+  if (activeTab?.notesCollection) void renderNoteCompilation(activeTab);
+};
+$("pdfTextView").onclick = () => {
+  showOriginalPdf = !showOriginalPdf;
+  applyDyslexiaMode();
+};
+function applyDyslexiaMode() {
+  clearSelection();
+  stopDiagramCapture();
+  const enabled = Boolean(settings.dyslexiaMode);
+  const reading = enabled && !showOriginalPdf;
+  anchorLayout(() => {
+    document.documentElement.classList.toggle("dyslexia-mode", enabled);
+    $("pages").classList.toggle("reading-text-view", reading);
+    $("pdfTextView").hidden = !enabled;
+    $("pdfTextView").textContent = reading ? "Original PDF" : "Reading text";
+  });
+}
 $("pageLayout").onchange = event => {
   preference("pageLayout", event.target.value === "dual" ? "dual" : "single");
   applyPageLayout();
@@ -3989,6 +4068,7 @@ async function boot() {
     recent = data.recent;
     appearance();
     applyPageLayout();
+    applyDyslexiaMode();
     showRecent();
     const active = await call("booted");
     focused = localWindow ? document.hasFocus() : active;
