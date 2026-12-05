@@ -99,6 +99,7 @@ function call(method, ...args) {
 
 let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single"};
 let showOriginalPdf = false;
+let guidedTour = null;
 let collection, recent = [], current = null;
 const collectionTabs = [];
 let collectionTabDrag = null;
@@ -291,6 +292,7 @@ function showHome() {
   $("homeButton").textContent = "Back to reader";
   for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
   drawCollectionTabs();
+  renderGuidedTour();
   const activeCollection = collection;
   call("recent").then(items => { recent = items; if (activeCollection === collection) showRecent(); }).catch(() => {});
 }
@@ -310,6 +312,7 @@ function showReader() {
   updateDeckIndex();
   lastTick = performance.now();
   drawCollectionTabs();
+  renderGuidedTour();
   scheduleReadingSync();
 }
 
@@ -552,6 +555,7 @@ async function switchCollectionTab(tab) {
     $("noteTabTitle").textContent = "Notes · " + displayTitle(tab.notesCollection);
     void renderNoteCompilation(tab);
     drawCollectionTabs();
+    renderGuidedTour();
     return;
   }
   if (activeTab === tab) {
@@ -563,8 +567,9 @@ async function switchCollectionTab(tab) {
   activeTab = tab;
   collection = tab.collection;
   const view = tab.view;
-  const first = view?.current?.doc || collection.docs.find(doc => doc.id === collection.resume) || collection.docs[0];
-  current = view?.current || {doc:first, number:1};
+  const saved = collection.docs.includes(view?.current?.doc) ? view.current : null;
+  const first = saved?.doc || collection.docs.find(doc => doc.id === collection.resume) || collection.docs[0];
+  current = saved || {doc:first, number:1};
   ready = false;
   zoom = view?.zoom ?? 1;
   selectedNote = view?.selectedNote ?? null;
@@ -599,18 +604,19 @@ async function switchCollectionTab(tab) {
   await done;
   if (batch !== generation || current !== start) return;
   if (!first.total) revealSection(first);
-  else if (view?.offset != null && view.pageLayout === settings.pageLayout) {
+  else if (saved && view.offset != null && view.pageLayout === settings.pageLayout) {
     placePage(first, current.number, view.offset);
     $("scroll").scrollLeft = view.scrollLeft;
   } else {
     const restartingAtSavedPage = !view && !tab.requestedPage && collection.resume === first.id && first.reached === 0;
-    jumpTo(first, tab.requestedPage || view?.current?.number || first.position || 1, !restartingAtSavedPage);
+    jumpTo(first, tab.requestedPage || saved?.number || first.position || 1, !restartingAtSavedPage);
   }
   tab.requestedPage = null;
 }
 
 function closeCollectionTab(index) {
   const [tab] = collectionTabs.splice(index, 1);
+  if (guidedTour?.tab === tab) guidedTour = null;
   if (tab !== activeTab) {
     drawCollectionTabs();
     return;
@@ -685,26 +691,46 @@ async function resolveNewDecks(open, files) {
 }
 
 function updateOpenFolder(open, fresh) {
+  open.removedFiles = fresh.removedFiles;
   const previous = new Map(open.docs.map(doc => [doc.filename, doc]));
   const order = fresh.docs.map(doc => {
     const existing = previous.get(doc.filename);
     previous.delete(doc.filename);
     return existing || doc;
   });
-  // Keep a removed file available in the current reader until the folder is reopened.
-  order.push(...previous.values());
+  // Keep files missing from disk in view until reopen, unless the user removed them from the collection.
+  const excluded = new Set(fresh.removedFiles);
+  const removed = [...previous.values()].filter(doc => excluded.has(doc.filename));
+  order.push(...[...previous.values()].filter(doc => !excluded.has(doc.filename)));
+  if (open === collection) updateRestoreDecks();
   if (order.length === open.docs.length && order.every((doc, index) => doc === open.docs[index])) return;
   const added = order.filter(doc => !open.docs.includes(doc));
+  const successor = removed.includes(current?.doc) ? order[Math.min(open.docs.indexOf(current.doc), order.length - 1)] : null;
   open.docs = order;
-  if (open !== collection || $("reader").hidden) return;
+  open.estimate = null;
+  if (open !== collection) return;
   finishDeckDrag(false);
   closeDeckMenu();
   closeFind(false);
-  anchorLayout(buildSections);
+  activeTab.readingHistory = activeTab.readingHistory.filter(location => !removed.includes(location.doc));
+  if (removed.length) deckIntention += 1;
+  anchorLayout(() => {
+    for (const doc of removed) {
+      for (const sheet of doc.sheets) {
+        nearPages.unobserve(sheet);
+        loaded.delete(sheet);
+      }
+      chunks.delete(doc.section);
+      doc.section?.remove();
+    }
+    buildSections();
+  });
   delete $("deckList").dataset.generation;
+  if (successor) void openDeck(successor, null, false, false);
   drawIndex();
   drawBookmarks();
   updateHeader();
+  updateReadingBack();
   updateProgress();
   void loadCollectionOrder(added, generation);
 }
@@ -754,7 +780,11 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       }
       return;
     }
-    if (!result.docs.length) throw new Error("This folder has no decks in its reading order.");
+    if (!result.docs.length) {
+      if (!result.removedFiles.length) throw new Error("This folder has no decks in its reading order.");
+      showRestoreDeckDialog(result, () => { void openCollection(path, kind, requestedPage, scope); });
+      return;
+    }
     if (kind === "folder" && result.previouslyOpened && await confirmFolderResume(result.title) === "reset") {
       clock();
       flushTime();
@@ -764,6 +794,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       result.docs.forEach(doc => { doc.reached = 0; doc.rereading = false; });
     }
     if (ticket !== request) return;
+    if (!settings.tourWelcomeSeen) dismissTourWelcome();
     const tab = {collection:result, requestedPage, readingHistory:[]};
     collectionTabs.push(tab);
     await switchCollectionTab(tab);
@@ -872,14 +903,14 @@ function revealSection(doc) {
   scrollToReadingTop(scroll.scrollTop + doc.section.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12);
 }
 
-async function openDeck(doc, page, recordJump = false) {
+async function openDeck(doc, page, recordJump = false, countProgress = true) {
   if (!doc) return;
   const batch = generation;
   const intention = ++deckIntention;
   const origin = recordJump ? readingLocation() : null;
   if (!doc.total) {
     revealSection(doc);
-    activate(doc, 1);
+    activate(doc, 1, countProgress);
     findReveal = null;
     if (origin) findReturnSaved = false;
     rememberReadingLocation(origin);
@@ -889,7 +920,7 @@ async function openDeck(doc, page, recordJump = false) {
     return;
   }
   if (batch === generation && intention === deckIntention && doc.total) {
-    jumpTo(doc, deckOpeningPage(doc, page, recordJump));
+    jumpTo(doc, deckOpeningPage(doc, page, recordJump), countProgress);
   }
 }
 
@@ -3642,16 +3673,19 @@ $("paper").onclick = () => {
   appearance();
 };
 function updateDeckIndex() {
-  if (!settings.sidebar) {
+  const guideNeedsDecks = guidedTour && guidedTour.tab === activeTab && [1, 3].includes(guidedTour.step);
+  const visible = settings.sidebar || guideNeedsDecks;
+  if (!visible) {
     finishDeckDrag(false);
     closeDeckMenu();
   }
-  $("sidebar").hidden = !settings.sidebar;
-  $("sidebarButton").setAttribute("aria-expanded", settings.sidebar);
-  $("compactSidebarButton").setAttribute("aria-expanded", settings.sidebar);
+  $("sidebar").hidden = !visible;
+  $("sidebarButton").setAttribute("aria-expanded", visible);
+  $("compactSidebarButton").setAttribute("aria-expanded", visible);
+  updateRestoreDecks();
 }
 function toggleDeckIndex() {
-  preference("sidebar", $("sidebar").hidden);
+  preference("sidebar", !settings.sidebar);
   updateDeckIndex();
 }
 $("sidebarButton").onclick = $("compactSidebarButton").onclick = toggleDeckIndex;
@@ -3659,14 +3693,63 @@ $("showDecks").onclick = () => showSidebarView("decks");
 $("showBookmarks").onclick = () => showSidebarView("bookmarks");
 const deckList = $("deckList");
 let deckMenuTarget;
+let changingDeckMembership = false;
+function updateRestoreDecks() {
+  $("restoreDecks").hidden = !collection?.removedFiles?.length;
+}
+async function changeDeckMembership(open, filename, included) {
+  if (changingDeckMembership) return false;
+  changingDeckMembership = true;
+  try {
+    await deckOrderWrites;
+    await call("set_deck_included", open.path, filename, included);
+    const tabs = collectionTabs.filter(tab => tab.collection?.path === open.path);
+    for (const tab of tabs) {
+      const item = tab.collection;
+      const fresh = await call("collection", item.path, item.kind, item.scope);
+      updateOpenFolder(item, fresh);
+    }
+    tell(included ? "Deck restored." : "Deck removed from this collection.");
+    return true;
+  } catch (error) {
+    tell(error.message);
+    return false;
+  } finally {
+    changingDeckMembership = false;
+  }
+}
+function showRestoreDeckDialog(open, onRestored) {
+  const list = $("removedDeckList");
+  const dialog = $("restoreDeckDialog");
+  list.replaceChildren(...open.removedFiles.map(filename => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button";
+    button.textContent = filename;
+    button.onclick = async () => {
+      list.querySelectorAll("button").forEach(item => { item.disabled = true; });
+      if (await changeDeckMembership(open, filename, true)) {
+        if (dialog.open) dialog.close();
+        onRestored(filename);
+      } else list.querySelectorAll("button").forEach(item => { item.disabled = false; });
+    };
+    return button;
+  }));
+  dialog.showModal();
+}
+$("restoreDecks").onclick = () => {
+  const open = collection;
+  showRestoreDeckDialog(open, filename => {
+    if (collection === open) deckList.children[open.docs.findIndex(doc => doc.filename === filename)]?.focus();
+  });
+};
 function closeDeckMenu(restoreFocus = false) {
   const target = deckMenuTarget;
   deckMenuTarget = null;
   $("deckMenu").hidden = true;
   if (restoreFocus) target?.row.focus({preventScroll:true});
 }
-deckList.addEventListener("contextmenu", event => {
-  const row = event.target.closest("[data-deck]");
+function showDeckMenu(row, event) {
   const doc = collection?.docs[Number(row?.dataset.deck)];
   if (!doc || deckDrag?.started) return;
   event.preventDefault();
@@ -3674,11 +3757,25 @@ deckList.addEventListener("contextmenu", event => {
   const bounds = row.getBoundingClientRect();
   const atPointer = event.clientX || event.clientY;
   deckMenuTarget = {doc, row};
+  const remove = $("removeDeck");
+  remove.hidden = collection.kind !== "folder";
+  remove.disabled = collection.docs.length < 2;
+  remove.title = remove.disabled ? "Keep at least one deck in the collection" : "";
   menu.hidden = false;
   menu.style.left = between(atPointer ? event.clientX : bounds.left, 4, window.innerWidth - menu.offsetWidth - 4) + "px";
   menu.style.top = between(atPointer ? event.clientY : bounds.bottom, 4, window.innerHeight - menu.offsetHeight - 4) + "px";
   $("resetDeckProgress").focus({preventScroll:true});
-});
+}
+deckList.addEventListener("contextmenu", event => showDeckMenu(event.target.closest("[data-deck]"), event));
+$("removeDeck").onclick = async () => {
+  const target = deckMenuTarget;
+  const open = collection;
+  const index = Number(target?.row.dataset.deck);
+  closeDeckMenu(true);
+  if (target && await changeDeckMembership(open, target.doc.filename, false) && collection === open) {
+    deckList.children[Math.min(index, open.docs.length - 1)]?.focus({preventScroll:true});
+  }
+};
 document.addEventListener("pointerdown", event => {
   if (deckMenuTarget && !$("deckMenu").contains(event.target)) closeDeckMenu();
 }, true);
@@ -3740,6 +3837,10 @@ deckList.addEventListener("lostpointercapture", event => {
 });
 window.addEventListener("blur", () => finishDeckDrag(false));
 deckList.onkeydown = event => {
+  if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") {
+    showDeckMenu(event.target.closest("[data-deck]"), event);
+    return;
+  }
   if (!deckList.classList.contains("reorderable") || deckDrag ||
       !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
   const direction = {ArrowUp:-1, ArrowDown:1}[event.key];
@@ -4056,6 +4157,101 @@ setInterval(flushTime, 2000);
 setInterval(() => { void checkFolderAdditions(); }, 6000);
 window.addEventListener("focus", () => { void checkFolderAdditions(); });
 
+const tourSteps = [
+  {
+    title:"Meet the two headers",
+    description:"The top bar has tabs, Home, Settings, theme, Spotify, and window controls. The reader bar has page navigation and Rewind me, AFK and Focus, Mark as read, bookmarks, search, zoom, page colours, and margin notes.",
+    targets:["#appHeader", "#reader .toolbar"],
+  },
+  {
+    title:"Reorder and remove decks",
+    description:"Drag a deck in the left sidebar, or select it and press Alt+Shift+↑ or ↓. Right-click a deck (Shift+F10 on the keyboard) and choose Remove from collection. Use Restore a deck to bring it back. The files stay on disk.",
+    targets:["#deckList", "#restoreDecks"],
+  },
+  {
+    title:"See how progress works",
+    description:"Click the ✓ to mark a page as read. Each deck has its own count in the sidebar. Open the bottom progress bar for the whole collection, study time, and the estimated finish time. In Settings, Cumulative counts through your furthest page and Pages read counts pages marked read.",
+    targets:["#markRead", "#progressPill"],
+  },
+  {
+    title:"Highlight and save a note",
+    description:"Drag across a sentence in the demo and choose Add note or Highlight. Open Margin notes to revisit this page’s notes, or All notes in the sidebar to see notes across the collection.",
+    targets:["#notesButton", "#allNotes"],
+  },
+  {
+    title:"Make it comfortable to read",
+    description:"Try the theme control or change the page colours with the half-filled circle in the reader bar. In Settings → Accessibility, Dyslexia-friendly mode changes Folio’s font and adds a spaced reading view for extractable text.",
+    targets:["#theme", "#paper", "#settingsButton"],
+  },
+];
+
+function dismissTourWelcome() {
+  $("tourWelcome").hidden = true;
+  if (!settings.tourWelcomeSeen) preference("tourWelcomeSeen", true);
+}
+
+function renderGuidedTour() {
+  document.querySelectorAll(".tour-target").forEach(target => target.classList.remove("tour-target"));
+  const visible = guidedTour && guidedTour.tab === activeTab && !$("reader").hidden;
+  $("guidedTour").hidden = !visible;
+  if (!visible) return;
+  const {step} = guidedTour;
+  const {title, description, targets} = tourSteps[step];
+  $("tourTitle").textContent = title;
+  $("tourDescription").textContent = description;
+  $("tourStepCount").textContent = (step + 1) + " of " + tourSteps.length;
+  $("nextTourStep").textContent = step === tourSteps.length - 1 ? "Finish" : "Next";
+  targets.forEach(selector => document.querySelector(selector).classList.add("tour-target"));
+}
+
+async function startGuidedTour() {
+  const ticket = ++request;
+  const buttons = ["startTour", "startDemo", "openFolder", "openFile"].map($);
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const result = await call("demo_collection");
+    if (ticket !== request) return;
+    dismissTourWelcome();
+    let tab = collectionTabs.find(item => item.collection?.path === result.path);
+    if (!tab) {
+      tab = {collection:result, requestedPage:1, readingHistory:[]};
+      collectionTabs.push(tab);
+    }
+    guidedTour = {tab, step:0};
+    await switchCollectionTab(tab);
+    if (guidedTour?.tab === tab && tab === activeTab && !$("reader").hidden) $("nextTourStep").focus();
+  } catch (error) {
+    tell("Couldn’t open the demo. " + error.message);
+  } finally {
+    buttons.slice(0, 2).forEach(button => { button.disabled = false; });
+    if (ticket === request) buttons.slice(2).forEach(button => { button.disabled = false; });
+  }
+}
+
+function exitGuidedTour() {
+  const index = collectionTabs.indexOf(guidedTour.tab);
+  guidedTour = null;
+  if (index !== -1) closeCollectionTab(index);
+  showHome();
+  $("startDemo").focus();
+}
+
+$("startDemo").onclick = $("startTour").onclick = () => { void startGuidedTour(); };
+$("skipTour").onclick = () => { dismissTourWelcome(); $("startDemo").focus(); };
+$("quitTour").onclick = exitGuidedTour;
+$("nextTourStep").onclick = () => {
+  if (guidedTour.step === tourSteps.length - 1) {
+    exitGuidedTour();
+    return;
+  }
+  guidedTour.step += 1;
+  if (controlsHidden) setControlsHidden(false);
+  if (headerCollapsed) setHeaderCollapsed(false);
+  updateDeckIndex();
+  if (guidedTour.step === 1 || guidedTour.step === 3) showSidebarView("decks");
+  renderGuidedTour();
+};
+
 async function boot() {
   try {
     const data = await call("boot");
@@ -4076,6 +4272,7 @@ async function boot() {
     spotifyReady = true;
     syncSpotifyVisibility();
     if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
+    else $("tourWelcome").hidden = Boolean(settings.tourWelcomeSeen || recent.length);
   } catch (error) {
     tell("Folio couldn’t start. " + error.message);
     call("startupError", error.message).catch(() => {});

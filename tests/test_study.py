@@ -143,6 +143,47 @@ class TestStudy(unittest.TestCase):
                     self.assertEqual(added["reached"], 0)
                     self.assertTrue(added["rereading"])
 
+    def test_removed_deck_can_be_restored_with_study_data(self):
+        service = study.Study()
+        folder = service.collection(self.folder, "folder")
+        intro, review = folder["docs"]
+        path = folder["path"]
+        service.reorder_decks(path, [review["filename"], intro["filename"]])
+        note = {"id": "review-note", "page": 1, "body": "Remember this"}
+        service.note(review["id"], note)
+        service.bookmark(review["id"], 1, "Review")
+        service.progress(review["id"], 1, 3000, True, path)
+        service.set_deck_included(path, review["filename"], False)
+
+        service = study.Study()
+        reopened = service.collection(self.folder, "folder")
+        self.assertEqual([doc["id"] for doc in reopened["docs"]], [intro["id"]])
+        self.assertEqual(reopened["removedFiles"], [review["filename"]])
+        self.assertEqual(service.folder_additions(path), [])
+        self.assertTrue(self.pdf.is_file())
+        with self.assertRaisesRegex(ValueError, "Keep at least one deck"):
+            service.set_deck_included(path, intro["filename"], False)
+
+        service.set_deck_included(path, review["filename"], True)
+        restored = service.collection(self.folder, "folder")
+        self.assertEqual([doc["id"] for doc in restored["docs"]], [review["id"], intro["id"]])
+        self.assertEqual(restored["removedFiles"], [])
+        self.assertEqual(restored["docs"][0]["bookmarks"], {1: "Review"})
+        self.assertEqual(service.collection_notes([review["id"]])[review["id"]], [note])
+        self.assertEqual(service.reading_status(path, [(review["id"], 1)])[review["id"]]["pages"],
+                         {1: [3000, True]})
+
+    def test_demo_decks_are_available_without_mixing_with_the_study_library(self):
+        service = study.Study()
+        personal = service.collection(self.folder, "folder")
+        demo = service.demo_collection()
+        self.assertEqual(len(demo["docs"]), 3)
+        self.assertNotEqual(demo["scope"], personal["scope"])
+        self.assertEqual([item["path"] for item in service.recent()], [personal["path"]])
+        for doc in demo["docs"]:
+            self.assertTrue(Path(doc["path"]).read_bytes().startswith(b"%PDF-"))
+        self.assertEqual(study.Study().demo_collection()["docs"], demo["docs"])
+
     def test_alias_is_path_specific_and_keeps_progress(self):
         other = self.root / "Other" / self.folder.name
         other.mkdir(parents=True)

@@ -31,7 +31,7 @@ ASSETS = {
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "reorder_decks", "metadata", "page", "find_text", "position", "bookmark", "reset_progress", "reading_status",
                  "write_clock", "reset_clock", "reset_deck_progress", "folder_additions", "resolve_folder_additions",
-                 "progress", "collection_notes", "note", "delete_note", "setting"}
+                 "progress", "collection_notes", "note", "delete_note", "setting", "demo_collection", "set_deck_included"}
 
 
 def picker(*args):
