@@ -4193,11 +4193,11 @@ function saveLibrarySession() {
   });
 }
 
-async function continueLibrarySession() {
+async function restoreLibrarySession() {
   const session = previousLibrarySession;
   if (!session?.tabs.length) return;
-  const button = $("continueSession");
-  const controls = [button, $("openFile"), $("openFolder"), $("startDemo"), $("startTour")];
+  const promptControls = [$("restoreSession"), $("dismissSessionRestore")];
+  const controls = [...promptControls, $("openFile"), $("openFolder"), $("startDemo"), $("startTour")];
   const ticket = ++request;
   controls.forEach(control => { control.disabled = true; });
   try {
@@ -4244,18 +4244,22 @@ async function continueLibrarySession() {
     const other = collectionTabs.filter(tab => !available.includes(tab));
     collectionTabs.splice(0, collectionTabs.length, ...new Set([...available, ...other]));
     previousLibrarySession = null;
-    button.hidden = true;
+    $("sessionRestore").hidden = true;
     dismissTourWelcome();
     await switchCollectionTab(restored[session.active] || available[0]);
     if (available.length !== restored.length) tell("Some tabs couldn’t reopen. Check that their files are still available.");
   } catch (error) {
     tell("Couldn’t restore the last session. " + error.message);
   } finally {
-    if (ticket === request) controls.forEach(control => { control.disabled = false; });
-    else button.disabled = false;
+    const enabled = ticket === request ? controls : promptControls;
+    enabled.forEach(control => { control.disabled = false; });
   }
 }
-$("continueSession").onclick = () => { void continueLibrarySession(); };
+$("restoreSession").onclick = () => { void restoreLibrarySession(); };
+$("dismissSessionRestore").onclick = () => {
+  $("sessionRestore").hidden = true;
+  $("openFolder").focus({preventScroll:true});
+};
 
 const tourSteps = [
   {
@@ -4448,7 +4452,6 @@ async function boot() {
     librarySessionEnabled = !data.initial?.scope;
     if (librarySessionEnabled && Array.isArray(settings.librarySession?.tabs) && settings.librarySession.tabs.length) {
       previousLibrarySession = settings.librarySession;
-      $("continueSession").hidden = false;
     }
     appearance();
     applyPageLayout();
@@ -4461,6 +4464,7 @@ async function boot() {
     syncSpotifyVisibility();
     if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
     else $("tourWelcome").hidden = Boolean(settings.tourWelcomeSeen || recent.length);
+    $("sessionRestore").hidden = !previousLibrarySession;
   } catch (error) {
     tell("Folio couldn’t start. " + error.message);
     call("startupError", error.message).catch(() => {});
