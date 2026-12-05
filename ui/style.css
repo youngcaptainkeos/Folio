@@ -406,6 +406,12 @@ h1,h2,p { margin:0; }
 .collapsed-header .top { display:none; }
 dialog { width:min(450px,calc(100% - 32px)); padding:20px; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:15px; box-shadow:0 12px 36px var(--shadow); }
 dialog::backdrop { background:rgba(12,10,20,.62); }
+#updateDialog { width:min(480px,calc(100% - 32px)); }
+#updateSummary { margin-top:8px; }
+#updateChanges { margin-top:15px; border-top:1px solid var(--line); padding-top:11px; }
+#updateChanges h3 { margin:0 0 7px; font-size:13px; }
+#updateNotes { max-height:min(250px,35vh); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5; }
+#updateDialog .dialog-actions { flex-wrap:wrap; }
 #studyPausedDialog {
   width:min(360px,calc(100% - 32px)); padding:26px 20px; border-radius:20px;
   text-align:center; background:var(--glass);

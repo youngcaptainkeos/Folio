@@ -19,6 +19,7 @@ install -d "$app/ui" "$stage/DEBIAN" "$stage/usr/bin" \
 install -m 755 "$root/Folio" "$app/Folio"
 install -m 644 "$root/"*.py "$app/"
 install -m 644 "$root/ui/"* "$app/ui/"
+printf '%s\n' "$version" > "$app/version.txt"
 install -m 644 "$root/ui/icon.svg" "$stage/usr/share/icons/hicolor/scalable/apps/$icon.svg"
 install -m 644 "$root/README.md" "$stage/usr/share/doc/folio-reader/README.md"
 ln -s ../lib/folio-reader/Folio "$stage/usr/bin/folio-reader"
@@ -46,7 +47,7 @@ Priority: optional
 Architecture: all
 Maintainer: Folio Reader
 Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, poppler-utils, libreoffice-impress, zenity
-Recommends: wmctrl, x11-utils
+Recommends: wmctrl, x11-utils, pkexec | policykit-1
 Description: Local study reader for PDFs and PowerPoint decks
  Folio is a desktop reader with ordered deck collections, continuous scrolling,
  margin notes, text highlights, a focus timer, and study progress.

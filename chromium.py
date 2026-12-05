@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from folio_paths import open_creator_profile
 from study import Study
 from spotify import spotify
+from updater import Updater, UPDATE_METHODS
 from x11_window import find_window, handle_window
 
 UI = Path(__file__).resolve().parent / "ui"
@@ -47,6 +48,7 @@ def picker(*args):
 class LocalReader(ThreadingHTTPServer):
     def __init__(self, browser=None, profile=None, study=None):
         self.study = study if study is not None else Study()
+        self.updater = Updater()
         self.browser = browser
         self.profile = profile
         self.secret = secrets.token_urlsafe(32)
@@ -81,6 +83,8 @@ class LocalReader(ThreadingHTTPServer):
             return open_creator_profile()
         if method == "spotify":
             return spotify(*args)
+        if method in UPDATE_METHODS:
+            return getattr(self.updater, method)(*args)
         if method in STUDY_METHODS:
             return getattr(self.study, method)(*args)
         if method == "boot":

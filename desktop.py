@@ -18,6 +18,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 from folio_paths import open_creator_profile
 from study import Study, SUPPORTED
 from spotify import spotify
+from updater import Updater, UPDATE_METHODS
 
 HERE = Path(__file__).resolve().parent
 UI = (HERE / "ui/index.html").as_uri()
@@ -28,6 +29,7 @@ class Reader(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.study = Study()
+        self.updater = Updater()
         self.pool = ThreadPoolExecutor(max_workers=4)
 
     def do_activate(self):
@@ -253,6 +255,9 @@ class ReaderWindow(Gtk.ApplicationWindow):
             worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
         elif method == "spotify":
             worker = self.app.pool.submit(spotify, *args)
+            worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
+        elif method in UPDATE_METHODS:
+            worker = self.app.pool.submit(getattr(self.app.updater, method), *args)
             worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
         elif method in {"collection", "recent", "metadata", "page", "find_text", "position", "progress", "bookmark",
                         "reading_status", "reset_progress", "rename_collection", "reorder_decks", "write_clock", "reset_clock",
