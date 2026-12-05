@@ -89,6 +89,7 @@
   </div>
 </header>
 
+<div id="tourBackdrop" aria-hidden="true" hidden></div>
 <section id="guidedTour" class="tour-panel" aria-labelledby="tourTitle" hidden>
   <div class="tour-copy" aria-live="polite">
     <div class="tour-heading"><h2 id="tourTitle"></h2><span id="tourStepCount"></span></div>
@@ -344,6 +345,7 @@
       <h1>Study library</h1>
       <p>Read, annotate, and track your progress across a whole folder of slides.</p>
       <div class="hero-actions">
+        <button id="continueSession" class="button primary" type="button" hidden>Continue where you left off</button>
         <button id="openFolder" class="button primary" type="button">Open study folder</button>
         <button id="openFile" class="button secondary" type="button">Open a document</button>
         <button id="startDemo" class="button secondary" type="button">Try the demo</button>
