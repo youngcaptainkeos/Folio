@@ -20,6 +20,7 @@ from folio_paths import find_libreoffice, study_directories
 
 SUPPORTED = {".pdf", ".ppt", ".pptx"}
 STATE, CACHE = study_directories()
+REMOVED_DECK = "removed"
 
 
 def command(args, timeout=40, *, log=None):
@@ -210,7 +211,26 @@ class Study:
                     for path, kind, title, original in db.execute("""SELECT recent.path, kind,
                         COALESCE(collection_titles.title, recent.title), recent.title FROM recent
                         LEFT JOIN collection_titles ON recent.path = collection_titles.path
-                        ORDER BY touched DESC LIMIT 10""")]
+                        WHERE recent.path <> ? ORDER BY touched DESC LIMIT 10""",
+                        (str((STATE / "Folio demo").resolve()),))]
+
+    def demo_collection(self):
+        folder = STATE / "Folio demo"
+        folder.mkdir(exist_ok=True)
+        assets = Path(__file__).resolve().parent / "ui"
+        for name in ("01 - Plan a session.pdf", "02 - Read actively.pdf", "03 - Review and reset.pdf"):
+            source = assets / ("demo-" + name[:2] + ".pdf")
+            destination = folder / name
+            if not destination.exists():
+                contents = source.read_bytes()
+                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as temporary:
+                    staged = Path(temporary.name)
+                    temporary.write(contents)
+                try:
+                    staged.replace(destination)
+                finally:
+                    staged.unlink(missing_ok=True)
+        return self.collection(folder, "folder")
 
     def rename_collection(self, path, name):
         name = name.strip()
@@ -250,6 +270,7 @@ class Study:
                        (str(path), kind, title, time.time()))
             custom = db.execute("SELECT title FROM collection_titles WHERE path = ?", (str(path),)).fetchone()
             pending = []
+            removed = []
             if kind == "folder":
                 inventory = db.execute("SELECT decisions FROM folder_inventory WHERE path = ?", (str(path),)).fetchone()
                 if inventory is None:
@@ -258,7 +279,9 @@ class Study:
                 else:
                     decisions = json.loads(inventory[0])
                     pending = [entry["filename"] for entry in entries if entry["filename"] not in decisions]
-                    entries = [entry for entry in entries if decisions.get(entry["filename"])]
+                    removed = [entry["filename"] for entry in entries
+                               if decisions.get(entry["filename"]) == REMOVED_DECK]
+                    entries = [entry for entry in entries if decisions.get(entry["filename"]) is True]
             saved_order = db.execute("SELECT filenames FROM deck_orders WHERE path = ?", (str(path),)).fetchone()
             if kind == "folder" and saved_order:
                 ranks = {name: index for index, name in enumerate(json.loads(saved_order[0]))}
@@ -282,7 +305,7 @@ class Study:
                     "SELECT page, description FROM bookmarks WHERE doc = ? AND description <> ''", (entry["id"],)))
         return {"path": str(path), "scope": scope, "kind": kind, "title": custom[0] if custom else title,
                 "originalTitle": title, "docs": entries, "clock": clock,
-                "pendingFiles": pending,
+                "pendingFiles": pending, "removedFiles": removed,
                 "previouslyOpened": bool(previous),
                 "resume": resume[0] if resume else None}
 
@@ -293,6 +316,20 @@ class Study:
             return []
         decisions = json.loads(inventory[0])
         return [item.name for item in folder_files(Path(path)) if item.name not in decisions]
+
+    def set_deck_included(self, path, filename, included):
+        available = {item.name for item in folder_files(Path(path))}
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT decisions FROM folder_inventory WHERE path = ?", (path,)).fetchone()
+            decisions = json.loads(row[0]) if row else {}
+            expected = REMOVED_DECK if included else True
+            if filename not in available or decisions.get(filename) != expected:
+                raise ValueError("This deck is no longer available for that action.")
+            if not included and sum(decisions.get(name) is True for name in available) < 2:
+                raise ValueError("Keep at least one deck in the collection.")
+            decisions[filename] = True if included else REMOVED_DECK
+            db.execute("UPDATE folder_inventory SET decisions = ? WHERE path = ?", (json.dumps(decisions), path))
 
     def resolve_folder_additions(self, path, filenames, placement, before=None):
         if placement not in ("skip", "start", "end", "filename", "custom"):
@@ -311,8 +348,8 @@ class Study:
                 return 0
             if placement != "skip":
                 saved = db.execute("SELECT filenames FROM deck_orders WHERE path = ?", (path,)).fetchone()
-                order = [name for name in json.loads(saved[0]) if decisions.get(name)] if saved else []
-                order.extend(name for name in available if decisions.get(name) and name not in order)
+                order = [name for name in json.loads(saved[0]) if decisions.get(name) is True] if saved else []
+                order.extend(name for name in available if decisions.get(name) is True and name not in order)
                 if placement == "filename":
                     order.extend(added)
                     order.sort(key=lambda name: (natural_key(name), name))

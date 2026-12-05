@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark" data-palette="vscode-2026">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data: https://i.scdn.co/image/; connect-src 'self'; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; font-src 'self' file:; img-src 'self' file: data: https://i.scdn.co/image/; connect-src 'self'; base-uri 'none'; form-action 'none';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folio — Study reader</title>
 <link rel="stylesheet" href="style.css">
@@ -88,6 +88,17 @@
     </div>
   </div>
 </header>
+
+<section id="guidedTour" class="tour-panel" aria-labelledby="tourTitle" hidden>
+  <div class="tour-copy" aria-live="polite">
+    <div class="tour-heading"><h2 id="tourTitle"></h2><span id="tourStepCount"></span></div>
+    <p id="tourDescription"></p>
+  </div>
+  <div class="tour-actions">
+    <button id="quitTour" class="button small" type="button">Quit tour</button>
+    <button id="nextTourStep" class="button small primary" type="button">Next</button>
+  </div>
+</section>
 
 <dialog id="renameTabDialog" aria-labelledby="renameTabTitle">
   <h2 id="renameTabTitle">Rename tab</h2>
@@ -244,7 +255,14 @@
 
 <div id="deckMenu" hidden>
   <button id="resetDeckProgress" class="button small" type="button">Reset deck progress</button>
+  <button id="removeDeck" class="button small" type="button" hidden>Remove from collection</button>
 </div>
+
+<dialog id="restoreDeckDialog" aria-labelledby="restoreDeckTitle">
+  <h2 id="restoreDeckTitle">Restore a deck</h2>
+  <div id="removedDeckList"></div>
+  <form class="dialog-actions" method="dialog"><button class="button small">Done</button></form>
+</dialog>
 
 <dialog id="bookmarkDialog" aria-labelledby="bookmarkTitle">
   <h2 id="bookmarkTitle">Bookmark this page</h2>
@@ -328,7 +346,16 @@
       <div class="hero-actions">
         <button id="openFolder" class="button primary" type="button">Open study folder</button>
         <button id="openFile" class="button secondary" type="button">Open a document</button>
+        <button id="startDemo" class="button secondary" type="button">Try the demo</button>
       </div>
+    </div>
+  </section>
+  <section id="tourWelcome" class="tour-welcome" aria-labelledby="tourWelcomeTitle" hidden>
+    <h2 id="tourWelcomeTitle">Let’s get started</h2>
+    <p>Try Folio’s main features in a sample study folder. The guided tour takes about two minutes.</p>
+    <div class="tour-actions">
+      <button id="skipTour" class="button small" type="button">Skip for now</button>
+      <button id="startTour" class="button small primary" type="button">Start tour</button>
     </div>
   </section>
   <section id="recentSection" class="recent" hidden>
@@ -352,6 +379,7 @@
       </nav>
       <div id="deckList" class="deck-list"></div>
       <div id="bookmarkList" class="deck-list" hidden></div>
+      <button id="restoreDecks" class="button export" type="button" aria-haspopup="dialog" hidden>Restore a deck</button>
       <button id="resetSidebarProgress" class="button export" type="button">Reset progress</button>
       <button id="allNotes" class="button export" type="button" aria-haspopup="dialog">All notes</button>
       <button id="exportNotes" class="button export" type="button">Export notes</button>

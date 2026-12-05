@@ -351,6 +351,22 @@ h1,h2,p { margin:0; }
 #deckMenu { position:fixed; z-index:40; padding:4px; background:var(--surface);
   border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 22px #0004; }
 #deckMenu button { width:100%; text-align:left; }
+#deckMenu button + button { margin-top:3px; }
+#removedDeckList { display:grid; gap:6px; margin-top:12px; max-height:40vh; overflow:auto; }
+#removedDeckList button { text-align:start; overflow-wrap:anywhere; }
+.tour-panel,.tour-welcome {
+  color:var(--ink); background:var(--raised); border:1px solid var(--line);
+}
+.tour-panel { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:8px 18px;
+  padding:9px clamp(12px,2vw,26px); border-width:0 0 1px; }
+.tour-copy { flex:1 1 320px; }
+.tour-heading,.tour-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.tour-heading h2,.tour-welcome h2 { font-size:15px; }
+.tour-heading span,.tour-panel p,.tour-welcome p { color:var(--muted); font-size:12px; }
+.tour-panel p,.tour-welcome p { margin-top:4px; line-height:1.45; }
+.tour-welcome { margin:12px auto; width:min(650px,calc(100% - 32px)); padding:16px; border-radius:12px; }
+.tour-welcome .tour-actions { margin-top:12px; }
+.tour-target { outline:2px solid var(--focus); outline-offset:-2px; }
 #folderAdditionsFiles { max-height:150px; overflow:auto; margin:10px 0 15px; padding-left:20px; overflow-wrap:anywhere; }
 #folderAdditionsFiles li + li { margin-top:4px; }
 #folderAdditionsDialog select { width:100%; }
