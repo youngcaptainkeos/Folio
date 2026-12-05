@@ -4324,14 +4324,14 @@ function spotlightHoles(rectangles) {
 }
 
 function positionTourCard(panel, targets) {
-  const anchor = targets[0] || {left:0, right:innerWidth, top:0, bottom:0};
+  const anchors = targets.length ? targets : [{left:0, right:innerWidth, top:0, bottom:0}];
   const {offsetWidth:width, offsetHeight:height} = panel;
-  const middleX = (anchor.left + anchor.right - width) / 2;
-  const middleY = (anchor.top + anchor.bottom - height) / 2;
-  const candidates = [
-    [middleX, anchor.bottom + 12], [anchor.right + 12, middleY],
-    [middleX, anchor.top - height - 12], [anchor.left - width - 12, middleY],
-  ].map(([x, y]) => {
+  const candidates = anchors.flatMap(anchor => {
+    const middleX = (anchor.left + anchor.right - width) / 2;
+    const middleY = (anchor.top + anchor.bottom - height) / 2;
+    return [[middleX, anchor.bottom + 12], [anchor.right + 12, middleY],
+      [middleX, anchor.top - height - 12], [anchor.left - width - 12, middleY]];
+  }).map(([x, y]) => {
     const left = between(x, 12, Math.max(12, innerWidth - width - 12));
     const top = between(y, 12, Math.max(12, innerHeight - height - 12));
     const overlap = targets.reduce((area, target) => area +
