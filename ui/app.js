@@ -77,7 +77,8 @@ function call(method, ...args) {
     const body = JSON.stringify({method, args});
     return fetch("rpc", {method:"POST", headers:{"Content-Type":"application/json"},
       body, keepalive:method === "progress" || method === "write_clock" ||
-        ((method === "note" || method === "reorder_decks") && body.length < 10000)})
+        ((method === "note" || method === "reorder_decks" ||
+          (method === "setting" && args[0] === "librarySession")) && body.length < 60000)})
       .then(async response => {
         if (!response.ok) throw new Error("Folio’s local reader returned " + response.status + ".");
         const result = await response.json();
@@ -144,6 +145,7 @@ window.folioBridge = {
   async flush() {
     clock();
     flushTime(true);
+    saveLibrarySession();
     await writes;
     await call("closeReady");
   },
@@ -353,6 +355,7 @@ function drawCollectionTabs() {
   const selected = nav.querySelector('[aria-pressed="true"]');
   selected?.scrollIntoView({block:"nearest", inline:"nearest"});
   if (restoreFocus) (selected || nav.querySelector("button") || $("addCollectionTab")).focus({preventScroll:true});
+  saveLibrarySession();
 }
 
 function collectionTabIndex(element) {
@@ -362,6 +365,7 @@ function collectionTabIndex(element) {
 function moveCollectionTab(from, to) {
   const [tab] = collectionTabs.splice(from, 1);
   collectionTabs.splice(to, 0, tab);
+  saveLibrarySession();
 }
 
 function previewCollectionTabDrag(autoScroll = true) {
@@ -609,9 +613,11 @@ async function switchCollectionTab(tab) {
     $("scroll").scrollLeft = view.scrollLeft;
   } else {
     const restartingAtSavedPage = !view && !tab.requestedPage && collection.resume === first.id && first.reached === 0;
-    jumpTo(first, tab.requestedPage || saved?.number || first.position || 1, !restartingAtSavedPage);
+    jumpTo(first, tab.requestedPage || saved?.number || first.position || 1,
+      !restartingAtSavedPage && !tab.restoring);
   }
   tab.requestedPage = null;
+  tab.restoring = false;
 }
 
 function closeCollectionTab(index) {
@@ -951,6 +957,7 @@ function activate(doc, number, countProgress = true) {
     doc.reached = Math.max(doc.reached || 0, number);
     save("position", collection.path, doc.id, number, collection.scope);
   }
+  saveLibrarySession();
   updateHeader();
   drawIndex();
   updateNotes();
@@ -4132,7 +4139,10 @@ document.addEventListener("keydown", event => {
 document.addEventListener("visibilitychange", () => {
   syncSpotifyVisibility();
   lastTick = performance.now();
-  if (document.hidden) flushTime(true);
+  if (document.hidden) {
+    flushTime(true);
+    saveLibrarySession();
+  }
 });
 if (localWindow) {
   window.addEventListener("focus", () => window.folioBridge.focus(true));
@@ -4157,6 +4167,96 @@ setInterval(flushTime, 2000);
 setInterval(() => { void checkFolderAdditions(); }, 6000);
 window.addEventListener("focus", () => { void checkFolderAdditions(); });
 
+let previousLibrarySession = null;
+let librarySessionEnabled = false;
+let librarySessionWritten = null;
+let lastLibraryTab = null;
+
+function saveLibrarySession() {
+  if (!librarySessionEnabled) return;
+  const tabs = collectionTabs.filter(tab => !tab.demo && !tab.sourceTab?.demo);
+  if (!tabs.length && librarySessionWritten === null) return;
+  if (tabs.includes(activeTab)) lastLibraryTab = activeTab;
+  const entries = tabs.map(tab => {
+    const source = tab.sourceTab || tab;
+    const {path, kind, scope} = source.collection;
+    const location = source === activeTab ? current : source.view?.current;
+    return {path, kind, scope, notes:Boolean(tab.notesCollection),
+      filename:location?.doc.filename, page:location?.number ?? source.requestedPage};
+  });
+  const session = {tabs:entries, active:Math.max(0, tabs.indexOf(lastLibraryTab))};
+  const serialized = JSON.stringify(session);
+  if (serialized === librarySessionWritten) return;
+  librarySessionWritten = serialized;
+  save("setting", "librarySession", session).catch(() => {
+    if (librarySessionWritten === serialized) librarySessionWritten = null;
+  });
+}
+
+async function continueLibrarySession() {
+  const session = previousLibrarySession;
+  if (!session?.tabs.length) return;
+  const button = $("continueSession");
+  const controls = [button, $("openFile"), $("openFolder"), $("startDemo"), $("startTour")];
+  const ticket = ++request;
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    await writes;
+    const key = ({path, scope}) => JSON.stringify([path, scope]);
+    const sources = new Map();
+    // Reader entries carry the saved page even when their Notes tab precedes them.
+    for (const entry of [...session.tabs.filter(tab => !tab.notes), ...session.tabs.filter(tab => tab.notes)]) {
+      const id = key(entry);
+      if (sources.has(id)) continue;
+      const loaded = collectionTabs.find(tab => tab.collection && key(tab.collection) === id) ||
+        collectionTabs.find(tab => tab.sourceTab && key(tab.sourceTab.collection) === id)?.sourceTab;
+      if (loaded) {
+        sources.set(id, loaded);
+        continue;
+      }
+      sources.set(id, null);
+      try {
+        const result = await call("collection", entry.path, entry.kind, entry.scope);
+        if (ticket !== request) return;
+        if (!result.docs.length) continue;
+        const doc = result.docs.find(item => item.filename === entry.filename);
+        const view = doc && Number.isInteger(entry.page) && entry.page > 0
+          ? {current:{doc, number:entry.page}, suppressAutoRead:true} : null;
+        sources.set(id, {collection:result, view, restoring:true, readingHistory:[]});
+      } catch {
+        // Files moved or removed since the previous session remain available through Open.
+      }
+      if (ticket !== request) return;
+    }
+    if (ticket !== request) return;
+
+    const restored = session.tabs.map(entry => {
+      const source = sources.get(key(entry));
+      if (!source || !entry.notes) return source;
+      return collectionTabs.find(tab => tab.sourceTab === source) ||
+        {notesCollection:source.collection, sourceTab:source};
+    });
+    const available = restored.filter(Boolean);
+    if (!available.length) {
+      tell("The files or folders from your last session are unavailable.");
+      return;
+    }
+    const other = collectionTabs.filter(tab => !available.includes(tab));
+    collectionTabs.splice(0, collectionTabs.length, ...new Set([...available, ...other]));
+    previousLibrarySession = null;
+    button.hidden = true;
+    dismissTourWelcome();
+    await switchCollectionTab(restored[session.active] || available[0]);
+    if (available.length !== restored.length) tell("Some tabs couldn’t reopen. Check that their files are still available.");
+  } catch (error) {
+    tell("Couldn’t restore the last session. " + error.message);
+  } finally {
+    if (ticket === request) controls.forEach(control => { control.disabled = false; });
+    else button.disabled = false;
+  }
+}
+$("continueSession").onclick = () => { void continueLibrarySession(); };
+
 const tourSteps = [
   {
     title:"Meet the two headers",
@@ -4166,17 +4266,17 @@ const tourSteps = [
   {
     title:"Reorder and remove decks",
     description:"Drag a deck in the left sidebar, or select it and press Alt+Shift+↑ or ↓. Right-click a deck (Shift+F10 on the keyboard) and choose Remove from collection. Use Restore a deck to bring it back. The files stay on disk.",
-    targets:["#deckList", "#restoreDecks"],
+    targets:["#deckList", "#restoreDecks", "#deckMenu"],
   },
   {
     title:"See how progress works",
     description:"Click the ✓ to mark a page as read. Each deck has its own count in the sidebar. Open the bottom progress bar for the whole collection, study time, and the estimated finish time. In Settings, Cumulative counts through your furthest page and Pages read counts pages marked read.",
-    targets:["#markRead", "#progressPill"],
+    targets:["#progressDock", "#markRead", "#deckList"],
   },
   {
     title:"Highlight and save a note",
     description:"Drag across a sentence in the demo and choose Add note or Highlight. Open Margin notes to revisit this page’s notes, or All notes in the sidebar to see notes across the collection.",
-    targets:["#notesButton", "#allNotes"],
+    targets:[".sheet.active-page .sheet-face", "#notesButton", "#allNotes", "#selectionToolbar", "#notes"],
   },
   {
     title:"Make it comfortable to read",
@@ -4190,18 +4290,101 @@ function dismissTourWelcome() {
   if (!settings.tourWelcomeSeen) preference("tourWelcomeSeen", true);
 }
 
+function spotlightRect(element) {
+  const bounds = element.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return null;
+  const viewport = element.closest("#scroll")?.getBoundingClientRect();
+  const rect = {
+    left: Math.max(0, bounds.left - 4, viewport?.left ?? 0),
+    top: Math.max(0, bounds.top - 4, viewport?.top ?? 0),
+    right: Math.min(innerWidth, bounds.right + 4, viewport?.right ?? innerWidth),
+    bottom: Math.min(innerHeight, bounds.bottom + 4, viewport?.bottom ?? innerHeight),
+  };
+  return rect.left < rect.right && rect.top < rect.bottom ? rect : null;
+}
+
+function spotlightHoles(rectangles) {
+  const holes = [];
+  for (const rect of rectangles) {
+    let hole = {...rect};
+    for (let index = 0; index < holes.length;) {
+      const other = holes[index];
+      if (hole.left >= other.right || hole.right <= other.left || hole.top >= other.bottom || hole.bottom <= other.top) {
+        index += 1;
+        continue;
+      }
+      hole = {left:Math.min(hole.left, other.left), top:Math.min(hole.top, other.top),
+        right:Math.max(hole.right, other.right), bottom:Math.max(hole.bottom, other.bottom)};
+      holes.splice(index, 1);
+      index = 0;
+    }
+    holes.push(hole);
+  }
+  return holes;
+}
+
+function positionTourCard(panel, targets) {
+  const anchor = targets[0] || {left:0, right:innerWidth, top:0, bottom:0};
+  const {offsetWidth:width, offsetHeight:height} = panel;
+  const middleX = (anchor.left + anchor.right - width) / 2;
+  const middleY = (anchor.top + anchor.bottom - height) / 2;
+  const candidates = [
+    [middleX, anchor.bottom + 12], [anchor.right + 12, middleY],
+    [middleX, anchor.top - height - 12], [anchor.left - width - 12, middleY],
+  ].map(([x, y]) => {
+    const left = between(x, 12, Math.max(12, innerWidth - width - 12));
+    const top = between(y, 12, Math.max(12, innerHeight - height - 12));
+    const overlap = targets.reduce((area, target) => area +
+      Math.max(0, Math.min(left + width, target.right) - Math.max(left, target.left)) *
+      Math.max(0, Math.min(top + height, target.bottom) - Math.max(top, target.top)), 0);
+    return {left, top, overlap};
+  });
+  const {left, top} = candidates.sort((a, b) => a.overlap - b.overlap)[0];
+  panel.style.left = left + "px";
+  panel.style.top = top + "px";
+}
+
+let tourLayoutFrame = 0;
+function scheduleTourLayout() {
+  if ($("guidedTour").hidden || tourLayoutFrame) return;
+  tourLayoutFrame = requestAnimationFrame(() => {
+    tourLayoutFrame = 0;
+    const panel = $("guidedTour");
+    if (panel.hidden) return;
+    const targets = tourSteps[guidedTour.step].targets.flatMap(selector => {
+      const element = document.querySelector(selector);
+      const rect = element && spotlightRect(element);
+      return rect ? [rect] : [];
+    });
+    const outer = "M0 0H" + innerWidth + "V" + innerHeight + "H0Z";
+    const holes = spotlightHoles(targets).map(({left,top,right,bottom}) =>
+      "M" + left + " " + top + "H" + right + "V" + bottom + "H" + left + "Z").join("");
+    $("tourBackdrop").style.clipPath = 'path(evenodd,"' + outer + holes + '")';
+    positionTourCard(panel, targets);
+  });
+}
+const tourLayoutObserver = new MutationObserver(scheduleTourLayout);
+const tourLayoutResize = new ResizeObserver(scheduleTourLayout);
+window.addEventListener("resize", scheduleTourLayout);
+document.addEventListener("scroll", scheduleTourLayout, true);
+document.addEventListener("animationend", scheduleTourLayout);
+document.addEventListener("transitionend", scheduleTourLayout);
+
 function renderGuidedTour() {
-  document.querySelectorAll(".tour-target").forEach(target => target.classList.remove("tour-target"));
   const visible = guidedTour && guidedTour.tab === activeTab && !$("reader").hidden;
-  $("guidedTour").hidden = !visible;
+  $("tourBackdrop").hidden = $("guidedTour").hidden = !visible;
+  tourLayoutObserver.disconnect();
+  tourLayoutResize.disconnect();
   if (!visible) return;
   const {step} = guidedTour;
-  const {title, description, targets} = tourSteps[step];
+  const {title, description} = tourSteps[step];
   $("tourTitle").textContent = title;
   $("tourDescription").textContent = description;
   $("tourStepCount").textContent = (step + 1) + " of " + tourSteps.length;
   $("nextTourStep").textContent = step === tourSteps.length - 1 ? "Finish" : "Next";
-  targets.forEach(selector => document.querySelector(selector).classList.add("tour-target"));
+  tourLayoutObserver.observe(document.body, {subtree:true, attributes:true, attributeFilter:["hidden","class"]});
+  for (const element of [$("appHeader"), $("reader"), $("scroll"), $("guidedTour")]) tourLayoutResize.observe(element);
+  scheduleTourLayout();
 }
 
 async function startGuidedTour() {
@@ -4214,7 +4397,7 @@ async function startGuidedTour() {
     dismissTourWelcome();
     let tab = collectionTabs.find(item => item.collection?.path === result.path);
     if (!tab) {
-      tab = {collection:result, requestedPage:1, readingHistory:[]};
+      tab = {collection:result, requestedPage:1, readingHistory:[], demo:true};
       collectionTabs.push(tab);
     }
     guidedTour = {tab, step:0};
@@ -4262,6 +4445,11 @@ async function boot() {
     }
     focused = data.focused;
     recent = data.recent;
+    librarySessionEnabled = !data.initial?.scope;
+    if (librarySessionEnabled && Array.isArray(settings.librarySession?.tabs) && settings.librarySession.tabs.length) {
+      previousLibrarySession = settings.librarySession;
+      $("continueSession").hidden = false;
+    }
     appearance();
     applyPageLayout();
     applyDyslexiaMode();
