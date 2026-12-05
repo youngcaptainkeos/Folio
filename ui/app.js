@@ -4439,6 +4439,110 @@ $("nextTourStep").onclick = () => {
   renderGuidedTour();
 };
 
+let updateCheckRunning = false;
+let updateInstalling = false;
+let pendingUpdate = null;
+let offeredUpdateVersion = null;
+
+function showUpdate(result) {
+  const dialog = $("updateDialog");
+  offeredUpdateVersion = result.canInstall ? result.latest : null;
+  $("updateTitle").textContent = "Folio " + result.latest + " is available";
+  $("updateSummary").textContent = result.canInstall
+    ? "You’re on " + result.current + ". Update to keep your settings, notes, and reading progress."
+    : result.reason;
+  $("updateNotes").textContent = result.notes || "See GitHub Releases for details.";
+  $("updateChanges").hidden = false;
+  $("installUpdate").hidden = !result.canInstall;
+  $("viewReleases").hidden = false;
+  $("laterUpdate").textContent = "Later";
+  if (!dialog.open) dialog.showModal();
+}
+
+function offerPendingUpdate() {
+  if (!pendingUpdate || document.hidden || guidedTour || document.querySelector("dialog[open]")) return;
+  const release = pendingUpdate;
+  pendingUpdate = null;
+  showUpdate(release);
+}
+
+async function checkForUpdates(automatic = false) {
+  if (updateCheckRunning || updateInstalling) return;
+  updateCheckRunning = true;
+  $("checkUpdates").disabled = true;
+  const dialog = $("updateDialog");
+  if (!automatic) {
+    pendingUpdate = null;
+    $("updateTitle").textContent = "Folio updates";
+    $("updateSummary").textContent = "Checking GitHub Releases…";
+    $("updateChanges").hidden = $("installUpdate").hidden = $("viewReleases").hidden = true;
+    $("laterUpdate").textContent = "Close";
+    dialog.showModal();
+  }
+  try {
+    const result = await call("check_update", automatic);
+    if (automatic) {
+      if (result?.available) {
+        pendingUpdate = result;
+        offerPendingUpdate();
+      }
+    } else if (dialog.open) {
+      if (result.available) showUpdate(result);
+      else {
+        $("updateSummary").textContent = result.knownVersion
+          ? "You’re up to date with Folio " + result.current + "."
+          : "The latest release is Folio " + result.latest + ". " + result.reason;
+        $("viewReleases").hidden = result.knownVersion;
+      }
+    }
+  } catch (error) {
+    if (!automatic && dialog.open) $("updateSummary").textContent = error.message;
+  } finally {
+    updateCheckRunning = false;
+    $("checkUpdates").disabled = false;
+  }
+}
+
+$("checkUpdates").onclick = () => { void checkForUpdates(); };
+$("laterUpdate").onclick = () => $("updateDialog").close();
+$("updateDialog").addEventListener("cancel", event => { if (updateInstalling) event.preventDefault(); });
+$("viewReleases").onclick = async () => {
+  try {
+    if (!await call("open_releases")) throw new Error("Couldn’t open GitHub Releases.");
+  } catch (error) {
+    $("updateSummary").textContent = error.message;
+  }
+};
+$("installUpdate").onclick = async () => {
+  if (updateInstalling) return;
+  updateInstalling = true;
+  const controls = ["installUpdate", "laterUpdate", "viewReleases"].map($);
+  controls.forEach(button => { button.disabled = true; });
+  $("updateSummary").textContent = "Downloading and verifying the installer. Keep Folio open.";
+  try {
+    const result = await call("install_update", offeredUpdateVersion);
+    $("installUpdate").hidden = true;
+    if (result.relaunch) {
+      $("updateSummary").textContent = "Installer verified. Folio will close, update, and reopen.";
+      clock();
+      flushTime(true);
+      saveLibrarySession();
+      await writes;
+      await call("closeForUpdate");
+    } else {
+      $("updateTitle").textContent = "Folio update installed";
+      $("updateSummary").textContent = "Close and reopen Folio to start the new version.";
+      $("laterUpdate").textContent = "Done";
+    }
+  } catch (error) {
+    $("updateSummary").textContent = error.message;
+  } finally {
+    updateInstalling = false;
+    controls.forEach(button => { button.disabled = false; });
+  }
+};
+setInterval(offerPendingUpdate, 3000);
+
 async function boot() {
   try {
     const data = await call("boot");
@@ -4465,6 +4569,7 @@ async function boot() {
     if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
     else $("tourWelcome").hidden = Boolean(settings.tourWelcomeSeen || recent.length);
     $("sessionRestore").hidden = !previousLibrarySession;
+    if (!data.initial?.scope) setTimeout(() => { void checkForUpdates(true); }, 1200);
   } catch (error) {
     tell("Folio couldn’t start. " + error.message);
     call("startupError", error.message).catch(() => {});

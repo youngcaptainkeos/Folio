@@ -169,6 +169,7 @@
       <p id="creatorProfileStatus" role="status"></p>
     </div>
     <div class="settings-about-actions">
+      <button id="checkUpdates" class="button small" type="button" aria-haspopup="dialog" aria-controls="updateDialog">Check for updates</button>
       <button id="openTerms" class="button small" type="button" aria-haspopup="dialog" aria-controls="termsDialog">Terms of Use</button>
       <button id="openPrivacy" class="button small" type="button" aria-haspopup="dialog" aria-controls="privacyDialog">Privacy Policy</button>
     </div>
@@ -177,6 +178,20 @@
     <button id="openHotkeys" class="button small" type="button">Hotkeys</button>
     <button id="openCoffee" class="button small" type="button" aria-haspopup="dialog" aria-controls="coffeeDialog"><span id="coffeeIcon" aria-hidden="true"></span>Buy me a coffee</button>
     <button id="settingsDone" class="button primary" type="button">Done</button>
+  </div>
+</dialog>
+
+<dialog id="updateDialog" aria-labelledby="updateTitle" aria-describedby="updateSummary">
+  <h2 id="updateTitle">Folio updates</h2>
+  <p id="updateSummary" role="status"></p>
+  <section id="updateChanges" aria-labelledby="updateChangesTitle" hidden>
+    <h3 id="updateChangesTitle">What’s new</h3>
+    <div id="updateNotes" tabindex="0"></div>
+  </section>
+  <div class="dialog-actions">
+    <button id="viewReleases" class="button small" type="button" hidden>GitHub Releases</button>
+    <button id="laterUpdate" class="button small" type="button" autofocus>Later</button>
+    <button id="installUpdate" class="button primary" type="button" hidden>Update</button>
   </div>
 </dialog>
 
@@ -201,6 +216,7 @@
   <p class="policy-date">Last updated December 2, 2026</p>
   <h3>What Folio keeps on your device</h3>
   <p>Folio opens and processes your study files locally. It saves recent file and folder paths, settings, reading positions and progress, study time, bookmarks, highlights, notes, and captured diagrams on your device. It can also cache converted PowerPoint files. Folio does not require an account or send this study data to the developer. The desktop app does not include usage analytics or automatic crash reporting.</p>
+  <p>Desktop builds check Folio’s public GitHub Releases for updates. GitHub receives the network request and, if you choose to install an update, the installer download request. These requests do not include your documents or study data.</p>
   <h3>Spotify and UPI</h3>
   <p>The Spotify integration reads playback information from the local desktop session and sends playback commands when you use its controls. Folio may request cover art from Spotify’s image servers. If you scan the coffee QR code, your UPI app and payment providers handle the payment under their own privacy policies. Folio does not receive your UPI PIN or collect payment details in the app.</p>
   <h3>Keeping or removing your data</h3>

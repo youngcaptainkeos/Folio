@@ -14,8 +14,9 @@ python=${FOLIO_BUILD_PYTHON:-python3}
 
 "$python" packaging/make_icons.py
 printf 'import faulthandler\nfaulthandler.enable()\n' > "$work/folio_diagnostics.py"
+printf '%s\n' "$version" > "$work/version.txt"
 "$python" -m PyInstaller --noconfirm --name Folio --onedir --distpath "$work/dist" --workpath "$work/pyinstaller" --specpath "$work" \
-  --runtime-hook "$work/folio_diagnostics.py" --add-data "$root/spotify.py:." --add-data "$root/ui:ui" --add-data "$root/build/icons/folio.png:ui" "$root/qt_desktop.py"
+  --runtime-hook "$work/folio_diagnostics.py" --add-data "$work/version.txt:." --add-data "$root/spotify.py:." --add-data "$root/ui:ui" --add-data "$root/build/icons/folio.png:ui" "$root/qt_desktop.py"
 
 archive=libreoffice/stable/26.8.3/deb/x86_64/LibreOffice_26.8.3_Linux_x86-64_deb.tar.gz
 checksum=e7cd3538e85818ff9dd9bb65386769fde927011242aace5a144989f4000dcabf

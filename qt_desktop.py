@@ -188,6 +188,13 @@ class DesktopWindows(QObject):
     def window_action(self, key, action):
         self.windows[key].action(action)
 
+    def close_for_update(self):
+        def close_windows():
+            for window in list(self.windows.values()):
+                window.close()
+
+        QTimer.singleShot(100, close_windows)
+
     def copy_text(self, text):
         QApplication.clipboard().setText(text)
 
@@ -211,6 +218,9 @@ class QtReader(LocalReader):
             return sys.platform != "darwin"
         if method in {"windowAction", "closeReady"}:
             desktop.invoke(desktop.window_action, window, "close" if method == "closeReady" else args[0])
+            return True
+        if method == "closeForUpdate":
+            desktop.invoke(desktop.close_for_update)
             return True
         if method == "choose":
             return desktop.invoke(desktop.choose, window, args[0])

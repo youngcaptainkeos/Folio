@@ -124,15 +124,17 @@ fi
 
 ### Updating
 
-| Install method | How to update |
-| --- | --- |
-| Windows | Quit Folio and run the newer Setup executable. |
-| macOS | Quit Folio and replace it in **Applications** with the app from the newer DMG. |
-| Linux AppImage | Run the newer AppImage with `--install`, or replace the old file if you run it portably. |
-| Linux Debian package | Install the newer `.deb` through your software installer or `apt`. |
-| Linux source | Pull the latest changes and run `./Folio --install` again. |
+Folio checks GitHub Releases at launch. If a newer stable version is available, it shows the release notes and offers **Update** or **Later**. You can also go to **Settings → About Folio → Check for updates**. Update downloads the package for your installation, verifies it, and installs it in place. Notes, bookmarks, progress, and preferences stay in your [study data folder](#data-and-troubleshooting).
 
-Your notes, bookmarks, and progress are kept in the [study data folder](#data-and-troubleshooting).
+| Install method | What to expect |
+| --- | --- |
+| Windows installer | Folio closes and the Setup program upgrades the same installation. Folio then reopens. |
+| macOS app | Folio closes and replaces the app bundle. If it is on a disk image or you cannot write to its folder, download the new DMG and install it manually. |
+| Linux AppImage | Folio replaces the AppImage you launched, including the copy in your applications menu if installed there. Close and reopen Folio to use the update. |
+| Linux Debian package | Authorize the system package installer if prompted. Close and reopen Folio after installation. If the system authorization tool is unavailable, install the new `.deb` in your package manager. |
+| Source checkout | Use Git to update the checkout. On Linux, rerun `./Folio --install` if you registered it in the applications menu. |
+
+If your copy predates in-app updates, install a newer package once from [GitHub Releases](https://github.com/youngcaptainkeos/Folio/releases).
 
 <details>
 <summary>Advanced setup and bundled software</summary>
