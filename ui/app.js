@@ -896,6 +896,7 @@ function buildDeckSheets(doc) {
     sheet.innerHTML = '<div class="sheet-face" data-ready="false"><div class="placeholder">Loading page…</div></div>' +
       '<div class="sheet-caption"><span>Page ' + (index + 1) + " / " + doc.total + '</span><span class="caption-status"></span></div>';
     sheet.firstElementChild.style.setProperty("--ratio", w + " / " + h);
+    drawPageBookmark(doc, sheet);
     spread.append(sheet);
     return sheet;
   });
@@ -1213,9 +1214,13 @@ function resizePages() {
   const scroll = $("scroll");
   if (!scroll.clientWidth) return;
   const width = Math.max(250, Math.min(1370, scroll.clientWidth - 42)) * zoom;
+  const gutter = (scroll.clientWidth - width) / 2;
   anchorLayout(() => {
-    $("pages").style.setProperty("--page-width", width + "px");
-    $("pages").style.setProperty("--reading-zoom", zoom);
+    const pages = $("pages");
+    pages.style.setProperty("--page-width", width + "px");
+    pages.style.setProperty("--reading-zoom", zoom);
+    pages.style.setProperty("--bookmark-gutter", gutter + "px");
+    pages.classList.toggle("bookmark-gutters", gutter >= 136);
   });
 }
 new ResizeObserver(resizePages).observe($("scroll"));
@@ -1510,6 +1515,10 @@ async function persistBookmark(doc, number, title, description = "", alsoPage = 
     }
   }
   if (collection?.docs.includes(doc)) {
+    anchorLayout(() => {
+      drawPageBookmark(doc, doc.sheets?.[number - 1]);
+      if (result?.partner) drawPageBookmark(doc, doc.sheets?.[result.partner[0] - 1]);
+    });
     drawBookmarks();
     updateHeader();
   }
@@ -1532,6 +1541,27 @@ async function saveBookmark(title, description = "") {
 
 function drawCaption(doc, sheet) {
   sheet.querySelector(".caption-status").textContent = doc.pages?.[sheet.dataset.page]?.[1] ? "Read ✓" : "";
+}
+
+function drawPageBookmark(doc, sheet) {
+  if (!sheet) return;
+  const {page} = sheet.dataset;
+  const title = doc.bookmarks?.[page];
+  const existing = sheet.querySelector(".page-bookmark");
+  if (!title) {
+    existing?.remove();
+    return;
+  }
+  const description = doc.bookmarkDescriptions?.[page];
+  const marker = existing || document.createElement("aside");
+  marker.className = "page-bookmark";
+  marker.setAttribute("aria-label", "Bookmark for page " + page);
+  if (description) marker.tabIndex = 0;
+  else marker.removeAttribute("tabindex");
+  marker.innerHTML = '<div class="page-bookmark-label">' + icon("bookmark") + '<span>Bookmarked</span></div>' +
+    (title === "Page " + page ? "" : '<strong>' + html(title) + '</strong>') +
+    (description ? '<p>' + html(description) + '</p>' : '');
+  if (!existing) sheet.append(marker);
 }
 
 function completion() {

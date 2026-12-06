@@ -315,6 +315,23 @@ h1,h2,p { margin:0; }
 .dark-paper .mark { mix-blend-mode:screen; }
 .mark:hover,.mark.selected { outline:1px solid var(--mark-line); z-index:1; }
 .sheet-caption { display:flex; justify-content:space-between; align-items:center; padding:6px 2px 0; color:var(--muted); font-size:10px; }
+.page-bookmark {
+  width:fit-content; max-width:min(400px,100%); margin:7px 0 0 auto; padding:7px 9px;
+  border:1px solid var(--line); border-radius:7px; background:var(--surface);
+  color:var(--ink); font-size:12px; line-height:1.45; overflow-wrap:anywhere;
+}
+.page-bookmark-label { display:flex; align-items:center; gap:5px; font-size:11px; font-weight:650; }
+.page-bookmark-label svg { width:13px; height:13px; color:var(--aux); }
+.page-bookmark strong { display:block; margin-top:4px; }
+.page-bookmark p { margin-top:4px; white-space:pre-wrap; }
+.page-bookmark:focus-visible { outline-offset:-2px; }
+.bookmark-gutters .page-bookmark {
+  position:absolute; inset-block-start:0; inset-inline-start:calc(100% + 10px); margin:0;
+  max-width:min(205px,calc(var(--bookmark-gutter) - 18px)); max-height:100%; overflow:auto;
+}
+.bookmark-gutters.dual-pages .sheet:first-child:not(:only-child) > .page-bookmark {
+  inset-inline-start:auto; inset-inline-end:calc(100% + 10px);
+}
 .placeholder button { margin:12px auto 0; }
 .bookmark { position:absolute; z-index:4; display:flex; align-items:center; padding:4px; gap:3px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 6px 25px var(--shadow); }
 .bookmark button { background:transparent; border:0; border-radius:8px; padding:7px 9px; font-size:12px; white-space:nowrap; }
@@ -512,7 +529,7 @@ dialog .button.primary { background:var(--accent); color:var(--accent-ink); }
 #bookmarkDescription { resize:vertical; min-height:65px; }
 .hide-controls .top,.hide-controls .sidebar,.hide-controls .notes,.hide-controls .toolbar,.hide-controls .find-bar,
 .hide-controls .bookmark,.hide-controls .progress-dock,.hide-controls .deck-divider,
-.hide-controls .sheet-caption,.hide-controls .words,.hide-controls .mark,
+.hide-controls .sheet-caption,.hide-controls .page-bookmark,.hide-controls .words,.hide-controls .mark,
 .hide-controls #toast { display:none !important; }
 .hide-controls .scroll { scrollbar-width:none; outline:none; }
 .hide-controls .scroll::-webkit-scrollbar { display:none; }
