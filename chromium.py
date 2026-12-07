@@ -13,6 +13,7 @@ import threading
 from urllib.parse import urlsplit
 
 from folio_paths import open_creator_profile
+from nearby import Nearby, METHODS as NEARBY_METHODS
 from study import Study
 from spotify import spotify
 from updater import Updater, UPDATE_METHODS
@@ -48,6 +49,7 @@ def picker(*args):
 class LocalReader(ThreadingHTTPServer):
     def __init__(self, browser=None, profile=None, study=None):
         self.study = study if study is not None else Study()
+        self.nearby = Nearby(self.study)
         self.updater = Updater()
         self.browser = browser
         self.profile = profile
@@ -87,6 +89,8 @@ class LocalReader(ThreadingHTTPServer):
             return getattr(self.updater, method)(*args)
         if method in STUDY_METHODS:
             return getattr(self.study, method)(*args)
+        if method in NEARBY_METHODS:
+            return getattr(self.nearby, method)(*args)
         if method == "boot":
             return {"settings": self.study.settings(), "recent": self.study.recent(),
                     "initial": self.windows[window], "focused": False}

@@ -46,7 +46,7 @@ Section: office
 Priority: optional
 Architecture: all
 Maintainer: Folio Reader
-Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, poppler-utils, libreoffice-impress, zenity
+Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, poppler-utils, libreoffice-impress, zenity, python3-cryptography, python3-qrcode
 Recommends: wmctrl, x11-utils, pkexec | policykit-1
 Description: Local study reader for PDFs and PowerPoint decks
  Folio is a desktop reader with ordered deck collections, continuous scrolling,
