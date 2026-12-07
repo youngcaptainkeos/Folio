@@ -120,7 +120,10 @@
   <img id="nearbyQr" alt="Folio nearby pairing QR code" hidden>
   <div id="nearbyCodeField" hidden>
     <label for="nearbyCode">Pairing code</label>
-    <input id="nearbyCode" type="text" readonly spellcheck="false">
+    <div class="nearby-code-actions">
+      <input id="nearbyCode" type="text" readonly spellcheck="false">
+      <button id="copyNearbyCode" class="button small" type="button">Copy code</button>
+    </div>
   </div>
   <div class="dialog-actions">
     <button id="nearbyClose" class="button small" type="button">Close</button>

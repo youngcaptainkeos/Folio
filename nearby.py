@@ -10,6 +10,7 @@ import secrets
 import shutil
 import socket
 import ssl
+import subprocess
 import tempfile
 import threading
 
@@ -209,6 +210,28 @@ class Session:
         self.server.server_close()
 
 
+def pairing_qr(code):
+    try:
+        import qrcode
+        from qrcode.image.svg import SvgPathImage
+    except ImportError:
+        encoder = shutil.which("qrencode")
+        if encoder is None:
+            return None
+        try:
+            svg = subprocess.run(
+                [encoder, "-t", "SVG", "-l", "M", "-o", "-"],
+                input=code.encode("ascii"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=5, check=True,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+    else:
+        qr = qrcode.make(code, image_factory=SvgPathImage)
+        svg = qr.to_string()
+    return "data:image/svg+xml;base64," + base64.b64encode(svg).decode("ascii")
+
+
 class Nearby:
     def __init__(self, study):
         self.study = study
@@ -234,16 +257,7 @@ class Nearby:
                 self.study.setting("nearby_device", peer)
             self.session = Session(self.study, doc, scope, file, mode, peer, addresses)
             session = self.session
-        info = {"id": session.id, "code": session.code, "seconds": LIFETIME}
-        try:
-            import qrcode
-            from qrcode.image.svg import SvgPathImage
-
-            qr = qrcode.make(session.code, image_factory=SvgPathImage)
-            info["qr"] = "data:image/svg+xml;base64," + base64.b64encode(qr.to_string()).decode()
-        except ImportError:
-            pass  # The pairing code also works with source installs lacking the QR dependency.
-        return info
+        return {"id": session.id, "code": session.code, "seconds": LIFETIME, "qr": pairing_qr(session.code)}
 
     def nearby_status(self, session_id):
         session = self.session

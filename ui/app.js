@@ -3975,7 +3975,9 @@ async function startNearby(mode) {
       return;
     }
     nearbySession = session;
-    $("nearbyStatus").textContent = "In Folio on Android, open Nearby and scan this code. It expires in five minutes.";
+    $("nearbyStatus").textContent = session.qr
+      ? "In Folio on Android, open Nearby and tap Scan QR. The code expires in five minutes."
+      : "Copy the pairing code and paste it into Nearby on Android. The code expires in five minutes.";
     $("nearbyCode").value = session.code;
     $("nearbyCodeField").hidden = false;
     if (session.qr) {
@@ -4021,6 +4023,18 @@ $("nearbyButton").onclick = () => {
 $("nearbyClose").onclick = () => nearbyDialog.close();
 nearbyDialog.addEventListener("close", stopNearby);
 $("nearbyCode").addEventListener("focus", event => event.target.select());
+$("copyNearbyCode").onclick = async () => {
+  const field = $("nearbyCode");
+  field.focus();
+  field.select();
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(field.value);
+    else if (!document.execCommand("copy")) return;
+    tell("Pairing code copied.");
+  } catch {
+    if (document.execCommand("copy")) tell("Pairing code copied.");
+  }
+};
 $("nearbyShare").onclick = () => { void startNearby("file"); };
 $("nearbySync").onclick = () => { void startNearby("sync"); };
 $("resumeContinue").onclick = () => $("resumeDialog").close("continue");
