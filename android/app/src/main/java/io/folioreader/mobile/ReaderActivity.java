@@ -1,9 +1,11 @@
 package io.folioreader.mobile;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -11,6 +13,7 @@ import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.text.InputFilter;
 import android.text.SpannableString;
@@ -43,6 +46,7 @@ import java.util.concurrent.Executors;
 public final class ReaderActivity extends Activity {
     private static final int OPEN_PDF = 11;
     private static final int OPEN_FOLDER = 12;
+    private static final int CAMERA_PERMISSION = 13;
     private SharedPreferences settings;
     private FolioStyle style;
     private StudyLibrary demoLibrary;
@@ -498,11 +502,53 @@ public final class ReaderActivity extends Activity {
         content.addView(code);
         dialog().setTitle("Nearby").setView(content)
                 .setNegativeButton("Cancel", null)
-                .setNeutralButton("Scan QR", (dialog, button) -> new IntentIntegrator(this)
-                        .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                        .setPrompt("Scan the Folio pairing code").setBeepEnabled(false).initiateScan())
+                .setNeutralButton("Scan QR", (dialog, button) -> requestScanner())
                 .setPositiveButton("Connect", (dialog, button) -> previewNearby(code.getText().toString()))
                 .show();
+    }
+
+    private void requestScanner() {
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            dialog().setTitle("Camera unavailable")
+                    .setMessage("Paste the pairing code to connect to your desktop.")
+                    .setPositiveButton("Enter code", (ignored, which) -> showReceive())
+                    .setNegativeButton("Cancel", null).show();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchScanner();
+        } else {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != CAMERA_PERMISSION || isFinishing()) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            launchScanner();
+            return;
+        }
+        AlertDialog.Builder denied = dialog().setTitle("Camera access is off")
+                .setMessage("Allow camera access to scan the QR code, or paste the pairing code from desktop Folio.")
+                .setPositiveButton("Enter code", (ignored, which) -> showReceive())
+                .setNegativeButton("Cancel", null);
+        if (results.length > 0 && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            denied.setNeutralButton("App settings", (ignored, which) -> startActivity(
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", getPackageName(), null))));
+        }
+        denied.show();
+    }
+
+    private void launchScanner() {
+        try {
+            new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                    .setPrompt("Scan the Folio pairing code").setBeepEnabled(false).initiateScan();
+        } catch (android.content.ActivityNotFoundException error) {
+            showError(new IOException("Couldn’t open the scanner. Paste the pairing code in Nearby.", error));
+            showReceive();
+        }
     }
 
     private void previewNearby(String code) {
