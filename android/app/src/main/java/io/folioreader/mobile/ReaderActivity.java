@@ -21,6 +21,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.zxing.integration.android.IntentIntegrator;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -104,6 +106,7 @@ public final class ReaderActivity extends Activity {
         screen();
         root.addView(text("Folio", 27));
         root.addView(button("Import PDF", this::pickPdf));
+        root.addView(button("Nearby", this::showReceive));
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = column();
         scroll.addView(list);
@@ -129,6 +132,11 @@ public final class ReaderActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        var scan = IntentIntegrator.parseActivityResult(request, result, data);
+        if (scan != null) {
+            if (scan.getContents() != null) previewNearby(scan.getContents());
+            return;
+        }
         if (request != OPEN_PDF || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         background(() -> {
@@ -142,6 +150,53 @@ public final class ReaderActivity extends Activity {
                 StudyLibrary.Document imported = library.receive(stream, title, null, -1);
                 runOnUiThread(() -> { if (!isDestroyed()) open(imported); });
             }
+        });
+    }
+
+    private void showReceive() {
+        if (busy) return;
+        EditText code = field("Pairing code", "", 2048);
+        code.setSingleLine(true);
+        LinearLayout content = column();
+        content.addView(text("Open a PDF on your computer and choose Nearby. Keep both devices on the same Wi-Fi or hotspot.", 15));
+        content.addView(code);
+        new AlertDialog.Builder(this).setTitle("Nearby").setView(content)
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Scan QR", (dialog, button) -> new IntentIntegrator(this)
+                        .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE_TYPES)
+                        .setPrompt("Scan the Folio pairing code").setBeepEnabled(false).initiateScan())
+                .setPositiveButton("Connect", (dialog, button) -> previewNearby(code.getText().toString()))
+                .show();
+    }
+
+    private void previewNearby(String code) {
+        Toast.makeText(this, "Looking for the paired desktop…", Toast.LENGTH_SHORT).show();
+        background(() -> {
+            NearbyClient peer = new NearbyClient(code.trim());
+            JSONObject preview = peer.preview();
+            boolean sync = "sync".equals(preview.getString("mode"));
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                new AlertDialog.Builder(this).setTitle(preview.optString("name", "PDF"))
+                        .setMessage(sync ? "Exchange bookmarks, text notes and reading progress with this desktop."
+                                : "Receive a local copy of this PDF.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton(sync ? "Sync" : "Receive", (dialog, button) -> receiveNearby(peer))
+                        .show();
+            });
+        });
+    }
+
+    private void receiveNearby(NearbyClient peer) {
+        Toast.makeText(this, "Transferring with Folio…", Toast.LENGTH_SHORT).show();
+        background(() -> {
+            NearbyClient.Received received = peer.receive(library);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                open(received.document);
+                if (received.conflicts > 0) Toast.makeText(this, "Synced. Kept the desktop version of " +
+                        received.conflicts + " conflicting changes.", Toast.LENGTH_LONG).show();
+            });
         });
     }
 
@@ -219,8 +274,8 @@ public final class ReaderActivity extends Activity {
                 JSONObject note = notes.getJSONObject(keys.next());
                 if (note.optInt("page") == number) {
                     String words = note.optString("quote");
-                    pageContent.addView(text(words.isEmpty() ? note.optString("body") :
-                            words + "\n" + note.optString("body"), 14));
+                    pageContent.addView(button(words.isEmpty() ? note.optString("body") :
+                            words + "\n" + note.optString("body"), () -> editNote(number, bitmap, note)));
                 }
             }
             Button read = button(StudyLibrary.isRead(document, number) ? "Read ✓" : "Mark read", () -> {
@@ -230,7 +285,7 @@ public final class ReaderActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             actions.addView(read, new LinearLayout.LayoutParams(0, -2, 1));
             actions.addView(button("Bookmark", () -> editBookmark(number, bitmap)), new LinearLayout.LayoutParams(0, -2, 1));
-            actions.addView(button("Add note", () -> addNote(number, bitmap)), new LinearLayout.LayoutParams(0, -2, 1));
+            actions.addView(button("Add note", () -> editNote(number, bitmap, null)), new LinearLayout.LayoutParams(0, -2, 1));
             root.addView(actions);
         } catch (Exception error) {
             showError(error);
@@ -270,18 +325,26 @@ public final class ReaderActivity extends Activity {
         dialog.show();
     }
 
-    private void addNote(int number, Bitmap bitmap) {
-        EditText note = field("Page note", "", 4000);
-        new AlertDialog.Builder(this).setTitle("Add note").setView(note).setNegativeButton("Cancel", null)
+    private void editNote(int number, Bitmap bitmap, JSONObject existing) {
+        EditText note = field("Page note", existing == null ? "" : existing.optString("body"), 24000);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(existing == null ? "Add note" : "Edit note")
+                .setView(note).setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (ignored, which) -> {
                     String body = note.getText().toString().trim();
-                    if (body.isEmpty()) return;
-                    String id = UUID.randomUUID().toString();
-                    changeState(() -> document.state.getJSONObject("notes").put(id,
-                            new JSONObject().put("id", id).put("page", number).put("body", body)
-                                    .put("rects", new JSONArray()).put("color", "lime").put("kind", "page")));
+                    if (existing != null) changeState(() -> existing.put("body", body).put("annotate", true));
+                    else if (!body.isEmpty()) {
+                        String id = UUID.randomUUID().toString();
+                        changeState(() -> document.state.getJSONObject("notes").put(id,
+                                new JSONObject().put("id", id).put("page", number).put("body", body)
+                                        .put("rects", new JSONArray()).put("color", "lime").put("annotate", true)));
+                    }
                     showReader(bitmap, number);
-                }).show();
+                });
+        if (existing != null) dialog.setNeutralButton("Remove", (ignored, which) -> {
+            changeState(() -> document.state.getJSONObject("notes").remove(existing.getString("id")));
+            showReader(bitmap, number);
+        });
+        dialog.show();
     }
 
     private interface Operation { void run() throws Exception; }
