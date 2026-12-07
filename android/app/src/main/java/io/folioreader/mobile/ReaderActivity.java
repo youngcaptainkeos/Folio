@@ -85,6 +85,7 @@ public final class ReaderActivity extends Activity {
         super.onCreate(state);
         settings = getSharedPreferences("appearance", MODE_PRIVATE);
         applyStyle();
+        zoom = ReaderSettings.ZOOM_VALUES[ReaderSettings.defaultZoomIndex(settings)];
         initialize(state == null ? null : state.getString("document"),
                 state == null ? null : state.getStringArrayList("collection"));
     }
@@ -209,7 +210,7 @@ public final class ReaderActivity extends Activity {
         collection = new ArrayList<>();
         rewindDocument = null;
         readingOnly = false;
-        zoom = 1;
+        zoom = ReaderSettings.ZOOM_VALUES[ReaderSettings.defaultZoomIndex(settings)];
         screen();
         addHeader();
         ScrollView scroll = new ScrollView(this);
@@ -374,46 +375,15 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showSettings() {
-        if (style.themes.length() == 0) {
-            showError(new IOException("The bundled color themes couldn’t be loaded."));
-            return;
-        }
-        LinearLayout content = column();
-        content.addView(text("Appearance", 17));
-        List<String> ids = new ArrayList<>();
-        List<String> names = new ArrayList<>();
-        style.themes.keys().forEachRemaining(id -> {
-            ids.add(id);
-            names.add(style.themes.optJSONObject(id).optString("label", id));
-        });
-        android.widget.Spinner palettes = new android.widget.Spinner(content.getContext(),
-                android.widget.Spinner.MODE_DROPDOWN);
-        setChoices(palettes, names.toArray(new String[0]),
-                ids.indexOf(settings.getString("palette", "vscode-2026")));
-        palettes.setContentDescription("Color theme");
-        content.addView(palettes);
-        android.widget.Spinner modes = new android.widget.Spinner(content.getContext());
-        String[] modeIds = {"dark", "light", "system"};
-        setChoices(modes, new String[]{"Dark", "Light", "Follow system"},
-                java.util.Arrays.asList(modeIds).indexOf(settings.getString("mode", "dark")));
-        modes.setContentDescription("Theme mode");
-        content.addView(modes);
-        dialog().setTitle("Settings").setView(content).setNegativeButton("Cancel", null)
-                .setPositiveButton("Done", (ignored, which) -> {
-                    settings.edit().putString("palette", ids.get(palettes.getSelectedItemPosition()))
-                            .putString("mode", modeIds[modes.getSelectedItemPosition()]).apply();
-                    applyStyle();
-                    if (document == null) showLibrary();
-                    else showPage(document.state.optInt("position", 1));
-                }).show();
-    }
-
-    private void setChoices(android.widget.Spinner spinner, String[] labels, int selected) {
-        var adapter = new android.widget.ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, labels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setSelection(Math.max(0, selected));
+        int previousZoom = ReaderSettings.defaultZoomIndex(settings);
+        new ReaderSettings(this, style, settings, () -> {
+            int selectedZoom = ReaderSettings.defaultZoomIndex(settings);
+            if (selectedZoom != previousZoom) zoom = ReaderSettings.ZOOM_VALUES[selectedZoom];
+            applyStyle();
+            if (document == null) showLibrary();
+            else if (pageList != null) showReader(currentPage);
+            else showPage(document.state.optInt("position", 1));
+        }).show();
     }
 
     private void startDemo(boolean guided) {
@@ -904,8 +874,8 @@ public final class ReaderActivity extends Activity {
     }
 
     private void chooseZoom() {
-        String[] labels = {"Fit to width", "125%", "150%", "200%"};
-        float[] sizes = {1, 1.25f, 1.5f, 2};
+        String[] labels = ReaderSettings.ZOOM_LABELS;
+        float[] sizes = ReaderSettings.ZOOM_VALUES;
         int selected = 0;
         for (int i = 0; i < sizes.length; i++) if (sizes[i] == zoom) selected = i;
         dialog().setTitle("Zoom").setSingleChoiceItems(labels, selected, (list, index) -> {
