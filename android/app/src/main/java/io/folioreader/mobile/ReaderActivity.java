@@ -29,7 +29,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.zxing.integration.android.IntentIntegrator;
+import com.journeyapps.barcodescanner.ScanIntentResult;
+import com.journeyapps.barcodescanner.ScanOptions;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -47,6 +48,7 @@ public final class ReaderActivity extends Activity {
     private static final int OPEN_PDF = 11;
     private static final int OPEN_FOLDER = 12;
     private static final int CAMERA_PERMISSION = 13;
+    private static final int SCAN_QR = 14;
     private SharedPreferences settings;
     private FolioStyle style;
     private StudyLibrary demoLibrary;
@@ -470,8 +472,8 @@ public final class ReaderActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        var scan = IntentIntegrator.parseActivityResult(request, result, data);
-        if (scan != null) {
+        if (request == SCAN_QR) {
+            ScanIntentResult scan = ScanIntentResult.parseActivityResult(result, data);
             if (scan.getContents() != null) previewNearby(scan.getContents());
             return;
         }
@@ -549,8 +551,9 @@ public final class ReaderActivity extends Activity {
 
     private void launchScanner() {
         try {
-            new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                    .setPrompt("Scan the Folio pairing code").setBeepEnabled(false).initiateScan();
+            ScanOptions options = new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Scan the Folio pairing code").setBeepEnabled(false);
+            startActivityForResult(options.createScanIntent(this), SCAN_QR);
         } catch (android.content.ActivityNotFoundException error) {
             showError(new IOException("Couldn’t open the scanner. Paste the pairing code in Nearby.", error));
             showReceive();

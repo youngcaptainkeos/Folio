@@ -1,12 +1,12 @@
 # Folio for Android
 
-The Android preview reads PDFs offline and saves notes, bookmarks, and reading progress on the device. Import a PDF through the system file picker. Folio keeps an app-private copy, so moving the original file leaves the library intact.
+The Android preview reads PDFs offline and saves notes, bookmarks, and reading progress on the device. Open a PDF or a folder of PDFs through the system file picker. Folio keeps an app-private copy, so moving the originals leaves the library intact. Try the guided tour to practice on the bundled sample slides.
 
 ## Nearby
 
 1. Put your desktop and phone on the same Wi-Fi network or hotspot.
-2. Open a PDF on desktop Folio and select **Nearby**. Choose **Send PDF only** to share a copy, or **Sync PDF and notes** to also exchange text notes, highlights, bookmarks, read marks, and the last page.
-3. On Android, open **Nearby**, scan the code or paste it, then confirm the transfer. The code expires in five minutes. Repeat this step next time you want to sync.
+2. Open a PDF on desktop Folio and select the phone icon beside **Settings**. Choose **Send PDF only** to share a copy, or **Sync PDF and notes** to also exchange text notes, highlights, bookmarks, read marks, and the last page.
+3. In Android Folio, tap the phone icon beside **Settings**, then **Scan QR**. Allow camera access when prompted. You can also copy the pairing code from desktop Folio and paste it on Android. Confirm the transfer. The code expires in five minutes.
 
 Folio uses an encrypted local connection and checks the PDF's SHA-256 digest before opening it. PDFs with identical content are transferred only once. The first sync combines study data. Later syncs use the last shared state to apply edits and removals. Desktop changes win if both devices changed the same item differently. Captured diagrams and study timers stay on the device where they were created.
 
