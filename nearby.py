@@ -1,4 +1,4 @@
-"""Short-lived, user-initiated nearby transfer for one explicitly selected PDF."""
+"""Short-lived, user-initiated nearby transfer for explicitly selected decks."""
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -21,6 +21,7 @@ from nearby_state import exchange_state
 
 METHODS = {"nearby_start", "nearby_status", "nearby_stop"}
 LIFETIME = 300
+MAX_DECKS = 200
 MAX_PDF = 250 * 1024 * 1024
 MAX_STATE = 4 * 1024 * 1024
 NETWORKS = tuple(ipaddress.ip_network(value) for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -83,7 +84,7 @@ def configured_port(saved_port=None):
     return port
 
 
-def tls_identity():
+def tls_identity(lifetime=LIFETIME):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -95,7 +96,7 @@ def tls_identity():
     certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
                    .public_key(key.public_key()).serial_number(x509.random_serial_number())
                    .not_valid_before(now - timedelta(minutes=10))
-                   .not_valid_after(now + timedelta(seconds=LIFETIME + 120)).sign(key, hashes.SHA256()))
+                   .not_valid_after(now + timedelta(seconds=lifetime + 120)).sign(key, hashes.SHA256()))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     with tempfile.TemporaryDirectory(prefix="folio-nearby-") as folder:
@@ -144,27 +145,30 @@ class NearbyHandler(BaseHTTPRequestHandler):
         session = self.server.session
         if self.path == "/v1/hello":
             self.send_json(session.manifest)
-        elif self.path == "/v1/document":
-            with session.file.open("rb") as source:
-                if not session.unchanged():
-                    self.send_json({"error": "The PDF changed. Start a new pairing."}, 409)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Type", "application/pdf")
-                self.send_header("Content-Length", str(session.manifest["size"]))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                shutil.copyfileobj(source, self.wfile, 64 * 1024)
-        else:
+            return
+        deck = session.deck_for(self.path, "/v1/document")
+        if deck is None:
             self.send_error(404)
+            return
+        with deck.file.open("rb") as source:
+            if not deck.unchanged():
+                self.send_json({"error": "The PDF changed. Start a new pairing."}, 409)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Length", str(deck.info["size"]))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            shutil.copyfileobj(source, self.wfile, 64 * 1024)
 
     def do_POST(self):
         session = self.server.session
         if not self.authorized():
             self.send_error(403)
             return
-        expected_path = "/v1/sync" if session.manifest["mode"] == "sync" else "/v1/received"
-        if self.path != expected_path:
+        endpoint = "/v1/sync" if session.mode == "sync" else "/v1/received"
+        deck = session.deck_for(self.path, endpoint)
+        if deck is None:
             self.send_error(404)
             return
         try:
@@ -172,33 +176,18 @@ class NearbyHandler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_STATE:
                 raise ValueError("The study update is too large.")
             payload = self.rfile.read(length)
-            incoming = json.loads(payload)
-            if not isinstance(incoming, dict) or incoming.get("document") != session.manifest["document"] or not session.unchanged():
-                raise ValueError("The PDF changed. Start a new pairing.")
-            if expected_path == "/v1/received":
-                session.update({"shared": True})
-                self.send_json(session.result)
-                return
-            with session.lock:
-                fingerprint = hashlib.sha256(payload).digest()
-                if session.closed or (session.result and session.request_fingerprint != fingerprint):
-                    raise ValueError("This pairing has already been used. Start a new pairing.")
-                if session.result is None:
-                    state, conflicts = exchange_state(session.study, session.doc, session.scope, session.total,
-                                                      incoming.get("state"), incoming.get("baseline"))
-                    session.result = {"state": state, "conflicts": conflicts}
-                    session.request_fingerprint = fingerprint
-            self.send_json(session.result)
+            self.send_json(session.finish_deck(deck, payload))
         except (ValueError, UnicodeError, RecursionError) as error:
             self.send_json({"error": str(error)}, 400)
 
 
-class Session:
-    def __init__(self, study, doc, scope, file, mode, peer, addresses, host="0.0.0.0", port=0):
-        self.study, self.doc, self.scope, self.file = study, doc, scope, file
-        self.signature = (file.stat().st_size, file.stat().st_mtime_ns)
-        if not 0 < self.signature[0] <= MAX_PDF:
-            raise ValueError("Nearby transfer supports PDFs up to 250 MB.")
+class TransferDeck:
+    def __init__(self, study, doc, scope, file, peer, title=None):
+        self.doc, self.file = doc, file
+        stat = file.stat()
+        self.signature = (stat.st_size, stat.st_mtime_ns)
+        if not 0 < stat.st_size <= MAX_PDF:
+            raise ValueError("Nearby supports PDFs up to 250 MB per deck.")
         digest = hashlib.sha256()
         with file.open("rb") as stream:
             for chunk in iter(lambda: stream.read(64 * 1024), b""):
@@ -208,16 +197,35 @@ class Session:
         self.total = len(study.page_sizes(str(file)))
         if not self.total:
             raise ValueError("The PDF has no readable pages.")
-        self.manifest = {"document": digest.hexdigest(), "name": file.name, "size": self.signature[0], "mode": mode,
-                         "peer": hashlib.sha256(f"{peer}\0{doc}\0{scope}".encode()).hexdigest()}
+        self.info = {"document": digest.hexdigest(), "name": title or file.name, "size": stat.st_size,
+                     "peer": hashlib.sha256(f"{peer}\0{doc}\0{scope}".encode()).hexdigest()}
+        self.result = None
+        self.request_fingerprint = None
+
+    def unchanged(self):
+        stat = self.file.stat()
+        return (stat.st_size, stat.st_mtime_ns) == self.signature
+
+
+class Session:
+    def __init__(self, study, doc, scope, file, mode, peer, addresses, host="0.0.0.0", port=0,
+                 title=None, extras=(), deck_title=None):
+        self.study, self.scope, self.mode = study, scope, mode
+        self.decks = [TransferDeck(study, doc, scope, file, peer, deck_title)]
+        self.decks.extend(TransferDeck(study, item, scope, source, peer, name) for item, source, name in extras)
+        self.batch = len(self.decks) > 1
+        self.lifetime = LIFETIME * 3 if self.batch else LIFETIME
+        if self.batch:
+            self.manifest = {"name": title or "Nearby decks", "mode": mode,
+                             "decks": [deck.info for deck in self.decks]}
+        else:
+            self.manifest = {**self.decks[0].info, "mode": mode}
         self.id = secrets.token_hex(16)
         secret = secrets.token_urlsafe(32)
         self.authorization = f"Bearer {secret}".encode()
-        self.result = None
-        self.request_fingerprint = None
         self.closed = False
         self.lock = threading.Lock()
-        context, fingerprint = tls_identity()
+        context, fingerprint = tls_identity(self.lifetime)
         try:
             self.server = NearbyServer((host, port), NearbyHandler)
         except OSError as error:
@@ -230,18 +238,49 @@ class Session:
                    "fingerprint": fingerprint, "key": secret}
         self.code = "FOLIO1:" + base64.urlsafe_b64encode(json.dumps(pairing, separators=(",", ":")).encode()).decode()
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.timer = threading.Timer(LIFETIME, self.close)
+        self.timer = threading.Timer(self.lifetime, self.close)
         self.timer.daemon = True
         self.thread.start()
         self.timer.start()
 
-    def unchanged(self):
-        stat = self.file.stat()
-        return (stat.st_size, stat.st_mtime_ns) == self.signature
+    def deck_for(self, path, endpoint):
+        if not self.batch:
+            return self.decks[0] if path == endpoint else None
+        prefix, _, number = path.rpartition("/")
+        if prefix == endpoint and number.isascii() and number.isdigit() and len(number) < 4:
+            index = int(number)
+            if index < len(self.decks):
+                return self.decks[index]
+        return None
 
-    def update(self, result):
+    def finish_deck(self, deck, payload):
+        incoming = json.loads(payload)
+        if not isinstance(incoming, dict) or incoming.get("document") != deck.info["document"] or not deck.unchanged():
+            raise ValueError("The PDF changed. Start a new pairing.")
         with self.lock:
-            self.result = result
+            fingerprint = hashlib.sha256(payload).digest()
+            if self.closed or (deck.result and deck.request_fingerprint != fingerprint):
+                raise ValueError("This pairing has already been used. Start a new pairing.")
+            if deck.result is None:
+                if self.mode == "sync":
+                    state, conflicts = exchange_state(self.study, deck.doc, self.scope, deck.total,
+                                                      incoming.get("state"), incoming.get("baseline"))
+                    deck.result = {"state": state, "conflicts": conflicts}
+                else:
+                    deck.result = {"shared": True}
+                deck.request_fingerprint = fingerprint
+            return deck.result
+
+    def status(self):
+        with self.lock:
+            complete = all(deck.result is not None for deck in self.decks)
+            result = None
+            if self.batch and (complete or self.closed):
+                result = {"decks": [{"doc": deck.doc, **deck.result} for deck in self.decks if deck.result],
+                          "complete": complete}
+            if not self.batch:
+                result = self.decks[0].result
+            return {"closed": self.closed, "result": result}
 
     def close(self):
         with self.lock:
@@ -281,36 +320,44 @@ class Nearby:
         self.lock = threading.Lock()
         self.session = None
 
-    def nearby_start(self, doc, scope, mode):
+    def nearby_start(self, doc, scope, mode, title=None):
         if mode not in ("sync", "file") or not isinstance(scope, str):
             raise ValueError("Choose a nearby transfer mode.")
+        docs = [doc] if isinstance(doc, str) else doc
+        if (not isinstance(docs, list) or not 1 <= len(docs) <= MAX_DECKS
+                or any(not isinstance(item, str) for item in docs) or len(set(docs)) != len(docs)
+                or (title is not None and not isinstance(title, str))):
+            raise ValueError(f"Select between 1 and {MAX_DECKS} different decks.")
         with self.study.lock:
-            file = self.study.documents.get(doc)
-        if file is None or file.suffix.lower() != ".pdf":
-            raise ValueError("Open a PDF to start a nearby transfer.")
+            files = [self.study.documents.get(item) for item in docs]
+        if any(file is None for file in files):
+            raise ValueError("Open the decks before starting a Nearby transfer.")
+        decks = [(item, self.study.pdf(item)[0], file.with_suffix(".pdf").name)
+                 for item, file in zip(docs, files)]
         addresses = nearby_addresses()
         if not addresses:
             raise ValueError("Connect both devices to the same Wi-Fi network or hotspot.")
-        settings = self.study.settings()
-        port = configured_port(settings.get("nearbyPort"))
         with self.lock:
+            settings = self.study.settings()
+            port = configured_port(settings.get("nearbyPort"))
             if self.session:
                 self.session.close()
             peer = settings.get("nearby_device")
             if not peer:
                 peer = secrets.token_hex(16)
                 self.study.setting("nearby_device", peer)
-            self.session = Session(self.study, doc, scope, file, mode, peer, addresses, port=port)
+            first, source, name = decks[0]
+            self.session = Session(self.study, first, scope, source, mode, peer, addresses, port=port,
+                                   title=title, extras=decks[1:], deck_title=name)
             session = self.session
-        return {"id": session.id, "code": session.code, "seconds": LIFETIME, "qr": pairing_qr(session.code),
+        return {"id": session.id, "code": session.code, "seconds": session.lifetime, "qr": pairing_qr(session.code),
                 "addresses": addresses, "port": session.server.server_port}
 
     def nearby_status(self, session_id):
         session = self.session
         if session is None or session.id != session_id:
             return {"closed": True}
-        with session.lock:
-            return {"closed": session.closed, "result": session.result}
+        return session.status()
 
     def nearby_stop(self, session_id):
         with self.lock:

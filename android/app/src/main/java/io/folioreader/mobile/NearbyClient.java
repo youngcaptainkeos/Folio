@@ -107,48 +107,72 @@ final class NearbyClient {
                     failed);
         }
         String mode = manifest.getString("mode");
-        if (!manifest.getString("document").matches("[0-9a-f]{64}") || !manifest.getString("peer").matches("[0-9a-f]{64}") ||
-                manifest.getLong("size") <= 0 || manifest.getLong("size") > StudyLibrary.MAX_PDF_BYTES ||
-                (!"sync".equals(mode) && !"file".equals(mode))) throw new IOException("Invalid PDF information.");
+        if (!"sync".equals(mode) && !"file".equals(mode)) throw new IOException("Invalid transfer mode.");
+        JSONArray decks = manifest.optJSONArray("decks");
+        if (decks == null) {
+            validateDeck(manifest);
+        } else {
+            if (decks.length() < 2 || decks.length() > 200) throw new IOException("Invalid deck selection.");
+            for (int index = 0; index < decks.length(); index++) validateDeck(decks.getJSONObject(index));
+        }
         return manifest;
     }
 
+    private static void validateDeck(JSONObject deck) throws Exception {
+        if (!deck.getString("document").matches("[0-9a-f]{64}") || !deck.getString("peer").matches("[0-9a-f]{64}") ||
+                deck.getLong("size") <= 0 || deck.getLong("size") > StudyLibrary.MAX_PDF_BYTES) {
+            throw new IOException("Invalid PDF information.");
+        }
+    }
+
     static final class Received {
-        final StudyLibrary.Document document;
+        final List<StudyLibrary.Document> documents;
+        final String title;
         final int conflicts;
 
-        Received(StudyLibrary.Document document, int conflicts) {
-            this.document = document;
+        Received(List<StudyLibrary.Document> documents, String title, int conflicts) {
+            this.documents = documents;
+            this.title = title;
             this.conflicts = conflicts;
         }
     }
 
     Received receive(StudyLibrary library) throws Exception {
-        String id = manifest.getString("document");
-        StudyLibrary.Document document = library.load(id);
-        if (document == null) {
-            HttpsURLConnection connection = connect("/v1/document");
-            try (InputStream stream = connection.getInputStream()) {
-                document = library.receive(stream, manifest.getString("name"), id, manifest.getLong("size"));
-            } finally {
-                connection.disconnect();
+        JSONArray batch = manifest.optJSONArray("decks");
+        java.util.Map<String, StudyLibrary.Document> documents = new java.util.LinkedHashMap<>();
+        int conflicts = 0;
+        for (int index = 0; index < (batch == null ? 1 : batch.length()); index++) {
+            JSONObject deck = batch == null ? manifest : batch.getJSONObject(index);
+            String suffix = batch == null ? "" : "/" + index;
+            String id = deck.getString("document");
+            StudyLibrary.Document document = library.load(id);
+            if (document == null) {
+                HttpsURLConnection connection = connect("/v1/document" + suffix);
+                try (InputStream stream = connection.getInputStream()) {
+                    document = library.receive(stream, deck.getString("name"), id, deck.getLong("size"));
+                } finally {
+                    connection.disconnect();
+                }
             }
+            if ("file".equals(manifest.getString("mode"))) {
+                json("/v1/received" + suffix, new JSONObject().put("document", id));
+            } else {
+                String peer = deck.getString("peer");
+                JSONObject baseline = document.baseline;
+                JSONObject payload = new JSONObject().put("document", id).put("state", document.state);
+                if (baseline != null && peer.equals(baseline.optString("peer"))) {
+                    payload.put("baseline", baseline.getJSONObject("state"));
+                }
+                JSONObject result = json("/v1/sync" + suffix, payload);
+                JSONObject state = result.getJSONObject("state");
+                document = new StudyLibrary.Document(id, document.title, state,
+                        new JSONObject().put("peer", peer).put("state", new JSONObject(state.toString())));
+                library.save(document);
+                conflicts += result.optInt("conflicts");
+            }
+            documents.put(id, document);
         }
-        if ("file".equals(manifest.getString("mode"))) {
-            json("/v1/received", new JSONObject().put("document", id));
-            return new Received(document, 0);
-        }
-        String peer = manifest.getString("peer");
-        JSONObject baseline = document.baseline;
-        JSONObject payload = new JSONObject().put("document", id).put("state", document.state);
-        if (baseline != null && peer.equals(baseline.optString("peer")))
-            payload.put("baseline", baseline.getJSONObject("state"));
-        JSONObject result = json("/v1/sync", payload);
-        JSONObject state = result.getJSONObject("state");
-        StudyLibrary.Document updated = new StudyLibrary.Document(id, document.title, state,
-                new JSONObject().put("peer", peer).put("state", new JSONObject(state.toString())));
-        library.save(updated);
-        return new Received(updated, result.optInt("conflicts"));
+        return new Received(new ArrayList<>(documents.values()), manifest.optString("name", "Nearby decks"), conflicts);
     }
 
     private HttpsURLConnection connect(String path) throws IOException {

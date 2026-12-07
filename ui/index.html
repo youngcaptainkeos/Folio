@@ -118,6 +118,11 @@
 <dialog id="nearbyDialog" aria-labelledby="nearbyTitle" aria-describedby="nearbyStatus">
   <h2 id="nearbyTitle">Nearby</h2>
   <p id="nearbyStatus" role="status">Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.</p>
+  <fieldset id="nearbyDeckPicker">
+    <legend>Decks in this tab</legend>
+    <button id="nearbySelectAll" class="button small" type="button">Select all</button>
+    <div id="nearbyDeckList"></div>
+  </fieldset>
   <details id="nearbyConnection">
     <summary>Connection settings</summary>
     <label for="nearbyPort">Fixed port</label>
@@ -135,8 +140,8 @@
   </div>
   <div class="dialog-actions">
     <button id="nearbyClose" class="button small" type="button">Close</button>
-    <button id="nearbyShare" class="button small" type="button">Send PDF only</button>
-    <button id="nearbySync" class="button small primary" type="button">Sync PDF and notes</button>
+    <button id="nearbyShare" class="button small" type="button">Send files</button>
+    <button id="nearbySync" class="button small primary" type="button">Sync files and notes</button>
   </div>
 </dialog>
 

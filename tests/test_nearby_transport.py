@@ -48,6 +48,32 @@ class NearbyAddressTest(unittest.TestCase):
 
 
 class NearbyTransportTest(unittest.TestCase):
+    def test_one_pairing_routes_and_completes_selected_decks(self):
+        from types import SimpleNamespace
+        with patch("nearby.tls_identity", return_value=(None, "a" * 64)), \
+                patch("nearby.NearbyServer") as server, patch("nearby.threading.Thread"), patch("nearby.threading.Timer"):
+            server.return_value.server_port = 38221
+            folder = Path(__file__).resolve().parents[1] / "ui"
+            service = SimpleNamespace(page_sizes=lambda _: [(400, 300)])
+            session = Session(service, "first", "scope", folder / "demo-01.pdf", "file", "peer",
+                              ["127.0.0.1"], title="Study tab", extras=[("second", folder / "demo-02.pdf", "Second.pdf")])
+            self.assertEqual(session.manifest["name"], "Study tab")
+            self.assertEqual([item["name"] for item in session.manifest["decks"]], ["demo-01.pdf", "Second.pdf"])
+            self.assertIsNone(session.deck_for("/v1/document", "/v1/document"))
+            self.assertIsNone(session.deck_for("/v1/document/2", "/v1/document"))
+            for index, doc in enumerate(("first", "second")):
+                deck = session.deck_for(f"/v1/document/{index}", "/v1/document")
+                self.assertEqual(deck.doc, doc)
+                payload = json.dumps({"document": deck.info["document"]}).encode()
+                self.assertEqual(session.finish_deck(deck, payload), {"shared": True})
+                self.assertEqual(session.finish_deck(deck, payload), {"shared": True})
+                if index == 0:
+                    self.assertIsNone(session.status()["result"])
+            self.assertEqual(session.status()["result"], {
+                "decks": [{"doc": "first", "shared": True}, {"doc": "second", "shared": True}],
+                "complete": True,
+            })
+
     def test_pinned_pdf_and_repeatable_two_way_sync(self):
         try:
             import cryptography  # noqa: F401

@@ -423,10 +423,7 @@ public final class ReaderActivity extends Activity {
             }
             if (decks.isEmpty()) throw new IOException("The folder has no readable PDFs.");
             decks.sort((first, second) -> first.title.compareToIgnoreCase(second.title));
-            JSONArray ids = new JSONArray();
-            for (StudyLibrary.Document deck : decks) ids.put(deck.id);
-            getSharedPreferences("folders", MODE_PRIVATE).edit().putString(tree.toString(),
-                    new JSONObject().put("title", title).put("ids", ids).toString()).apply();
+            saveFolder(tree.toString(), title, decks);
             int unreadable = skipped;
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing()) return;
@@ -435,6 +432,14 @@ public final class ReaderActivity extends Activity {
                         Toast.LENGTH_LONG).show();
             });
         });
+    }
+
+    private void saveFolder(String key, String title, List<StudyLibrary.Document> decks)
+            throws org.json.JSONException {
+        JSONArray ids = new JSONArray();
+        for (StudyLibrary.Document deck : decks) ids.put(deck.id);
+        getSharedPreferences("folders", MODE_PRIVATE).edit().putString(key,
+                new JSONObject().put("title", title).put("ids", ids).toString()).apply();
     }
 
     private void addRecentFolders(LinearLayout recent, List<StudyLibrary.Document> documents) {
@@ -591,11 +596,14 @@ public final class ReaderActivity extends Activity {
                 return;
             }
             boolean sync = "sync".equals(preview.getString("mode"));
+            JSONArray decks = preview.optJSONArray("decks");
+            String details = sync ? "Exchange bookmarks, text notes and reading progress."
+                    : "Receive local copies of the selected PDFs.";
+            String message = decks == null ? details : decks.length() + " decks. " + details;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 dialog().setTitle(preview.optString("name", "PDF"))
-                        .setMessage(sync ? "Exchange bookmarks, text notes and reading progress with this desktop."
-                                : "Receive a local copy of this PDF.")
+                        .setMessage(message)
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton(sync ? "Sync" : "Receive", (dialog, button) -> receiveNearby(peer))
                         .show();
@@ -607,9 +615,14 @@ public final class ReaderActivity extends Activity {
         Toast.makeText(this, "Transferring with Folio…", Toast.LENGTH_SHORT).show();
         background(() -> {
             NearbyClient.Received received = peer.receive(library);
+            if (received.documents.size() > 1) {
+                StringBuilder identity = new StringBuilder("nearby:");
+                for (StudyLibrary.Document item : received.documents) identity.append(item.id);
+                saveFolder(identity.toString(), received.title, received.documents);
+            }
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
-                openSingle(received.document);
+                openCollection(received.documents);
                 if (received.conflicts > 0) Toast.makeText(this, "Synced. Kept the desktop version of " +
                         received.conflicts + " conflicting changes.", Toast.LENGTH_LONG).show();
             });

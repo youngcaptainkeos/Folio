@@ -1308,7 +1308,7 @@ function updateHeader() {
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
   updateReadingBack();
   $("notesButton").disabled = !doc?.total;
-  $("nearbyButton").disabled = $("reader").hidden || !doc?.total || doc.type !== "PDF";
+  $("nearbyButton").disabled = $("reader").hidden || !doc?.total;
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
   $("bookmarkPage").setAttribute("aria-pressed", bookmarked);
@@ -3927,8 +3927,29 @@ const nearbyDialog = $("nearbyDialog");
 let nearbySession = null;
 let nearbyRequest = 0;
 
+function nearbySelection() {
+  return [...$("nearbyDeckList").querySelectorAll('input:checked')].map(box => box.value);
+}
+
 function nearbyButtons(enabled) {
-  for (const id of ["nearbyShare", "nearbySync"]) $(id).disabled = !enabled;
+  const available = enabled && nearbySelection().length > 0;
+  for (const id of ["nearbyShare", "nearbySync"]) $(id).disabled = !available;
+  $("nearbyDeckPicker").disabled = !enabled;
+  $("nearbyPort").disabled = !enabled;
+}
+
+function drawNearbyDecks() {
+  const boxes = collection.docs.map(doc => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = doc.id;
+    box.checked = doc === current?.doc;
+    label.append(box, displayTitle(doc));
+    return label;
+  });
+  $("nearbyDeckList").replaceChildren(...boxes);
+  $("nearbyDeckPicker").hidden = boxes.length === 1;
 }
 
 function clearNearbyCode() {
@@ -3963,40 +3984,37 @@ async function applyNearbyStudy(open, doc, state) {
 }
 
 async function startNearby(mode) {
-  const doc = current?.doc;
   const open = collection;
-  if (!doc || !open) return;
+  const selected = nearbySelection();
+  if (!open || !selected.length) return;
   const port = $("nearbyPort");
   if (!port.checkValidity()) {
     $("nearbyConnection").open = true;
     port.reportValidity();
     return;
   }
-  const selectedPort = port.value === "" ? null : port.valueAsNumber;
-  if (selectedPort !== (settings.nearbyPort ?? null)) {
-    try {
-      await save("setting", "nearbyPort", selectedPort);
-      settings.nearbyPort = selectedPort;
-    } catch (error) {
-      $("nearbyStatus").textContent = error.message;
-      return;
-    }
-  }
   const request = ++nearbyRequest;
   nearbyButtons(false);
   clearNearbyCode();
-  $("nearbyStatus").textContent = "Preparing the PDF…";
+  $("nearbyStatus").textContent = selected.length === 1 ? "Preparing the deck…" : "Preparing the selected decks…";
   try {
+    const selectedPort = port.value === "" ? null : port.valueAsNumber;
+    if (selectedPort !== (settings.nearbyPort ?? null)) {
+      await save("setting", "nearbyPort", selectedPort);
+      settings.nearbyPort = selectedPort;
+    }
     await writes;
-    const session = await call("nearby_start", doc.id, open.scope, mode);
+    if (request !== nearbyRequest) return;
+    const session = await call("nearby_start", selected, open.scope, mode, open.title);
     if (request !== nearbyRequest) {
       void call("nearby_stop", session.id).catch(() => {});
       return;
     }
     nearbySession = session;
-    $("nearbyStatus").textContent = session.qr
-      ? "In Folio on Android, open Nearby and tap Scan QR. The code expires in five minutes."
-      : "Copy the pairing code and paste it into Nearby on Android. The code expires in five minutes.";
+    const expiry = " The code expires in " + session.seconds / 60 + " minutes.";
+    $("nearbyStatus").textContent = (session.qr
+      ? "In Folio on Android, open Nearby and tap Scan QR."
+      : "Copy the pairing code and paste it into Nearby on Android.") + expiry;
     $("nearbyCode").value = session.code;
     $("nearbyCodeField").hidden = false;
     if (session.addresses?.length && session.port) {
@@ -4015,8 +4033,21 @@ async function startNearby(mode) {
         session.done = true;
         clearInterval(session.timer);
         clearNearbyCode();
-        if (result?.state) {
-          await applyNearbyStudy(open, doc, result.state);
+        if (result?.decks) {
+          for (const deck of result.decks) {
+            const doc = open.docs.find(item => item.id === deck.doc);
+            if (doc && deck.state) await applyNearbyStudy(open, doc, deck.state);
+          }
+          if (request !== nearbyRequest) return;
+          const count = result.decks.length;
+          const conflicts = result.decks.some(deck => deck.conflicts);
+          $("nearbyStatus").textContent = !result.complete
+            ? "Pairing expired. " + count + " of " + selected.length + " decks completed."
+            : mode === "file" ? count + " decks sent."
+            : count + (conflicts ? " decks synced. Desktop changes were kept where edits conflicted." : " decks synced.");
+        } else if (result?.state) {
+          const doc = open.docs.find(item => item.id === selected[0]);
+          if (doc) await applyNearbyStudy(open, doc, result.state);
           if (request !== nearbyRequest) return;
           $("nearbyStatus").textContent = result.conflicts
             ? "Synced. Desktop changes were kept where both devices changed the same item."
@@ -4039,6 +4070,7 @@ async function startNearby(mode) {
 }
 
 $("nearbyButton").onclick = () => {
+  drawNearbyDecks();
   clearNearbyCode();
   nearbyButtons(true);
   $("nearbyPort").value = settings.nearbyPort ?? "";
@@ -4046,6 +4078,11 @@ $("nearbyButton").onclick = () => {
   $("nearbyStatus").textContent = "Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.";
   nearbyDialog.showModal();
 };
+$("nearbySelectAll").onclick = () => {
+  for (const box of $("nearbyDeckList").querySelectorAll("input")) box.checked = true;
+  nearbyButtons(true);
+};
+$("nearbyDeckList").onchange = () => nearbyButtons(true);
 $("nearbyClose").onclick = () => nearbyDialog.close();
 nearbyDialog.addEventListener("close", stopNearby);
 $("nearbyCode").addEventListener("focus", event => event.target.select());

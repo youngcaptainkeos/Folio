@@ -430,6 +430,10 @@ h1,h2,p { margin:0; }
 dialog { width:min(450px,calc(100% - 32px)); padding:20px; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:15px; box-shadow:0 12px 36px var(--shadow); }
 dialog::backdrop { background:rgba(12,10,20,.62); }
 #nearbyDialog #nearbyStatus { margin-top:8px; }
+#nearbyDeckPicker { margin:14px 0 0; padding:8px; min-width:0; border:1px solid var(--line); border-radius:8px; }
+#nearbyDeckPicker legend { padding:0 4px; color:var(--muted); font-size:12px; }
+#nearbyDeckList { display:grid; gap:5px; margin-top:8px; max-height:24vh; overflow:auto; }
+#nearbyDeckList label { display:flex; align-items:center; gap:7px; padding:2px 4px; overflow-wrap:anywhere; }
 #nearbyConnection { margin-top:12px; color:var(--muted); font-size:12px; }
 #nearbyConnection summary { cursor:pointer; }
 #nearbyConnection input { width:95px; margin:6px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--raised); }
