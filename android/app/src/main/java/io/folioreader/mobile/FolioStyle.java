@@ -7,15 +7,18 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+import org.json.JSONException;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 final class FolioStyle {
@@ -24,21 +27,44 @@ final class FolioStyle {
     final JSONObject colors;
     final boolean light;
 
-    FolioStyle(Activity activity, String family, String mode) throws Exception {
+    FolioStyle(Activity activity, String family, String mode) {
         this.activity = activity;
         boolean systemLight = (activity.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
         light = "light".equals(mode) || ("system".equals(mode) && systemLight);
+        themes = loadThemes();
+        JSONObject palette = themes.optJSONObject(family);
+        if (palette == null) palette = themes.optJSONObject("vscode-2026");
+        JSONObject selected = palette == null ? null : palette.optJSONObject(light ? "light" : "dark");
+        colors = selected == null ? fallbackColors() : selected;
+    }
+
+    private JSONObject loadThemes() {
         try (InputStream input = activity.getAssets().open("themes.json");
              ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             int count;
             while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
-            themes = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+            return new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        } catch (IOException | JSONException error) {
+            Log.w("Folio", "Could not read bundled themes", error);
+            return new JSONObject();
         }
-        JSONObject palette = themes.optJSONObject(family);
-        if (palette == null) palette = themes.getJSONObject("vscode-2026");
-        colors = palette.getJSONObject(light ? "light" : "dark");
+    }
+
+    private JSONObject fallbackColors() {
+        java.util.Map<String, String> entries = new java.util.HashMap<>();
+        entries.put("bg", "#121314");
+        entries.put("surface", "#191a1b");
+        entries.put("raised", "#191a1b");
+        entries.put("line", "#2a2b2c");
+        entries.put("ink", "#bbbebf");
+        entries.put("muted", "#8c8c8c");
+        entries.put("accent", "#297aa0");
+        entries.put("bar", "#297aa0");
+        entries.put("aux", "#498eae");
+        entries.put("accent-ink", "#f8f9f9");
+        return new JSONObject(entries);
     }
 
     int dp(int value) {

@@ -79,7 +79,11 @@ final class StudyLibrary {
             return null;
         }
         JSONObject data = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-        return new Document(id, data.getString("title"), data.getJSONObject("state"), data.optJSONObject("baseline"));
+        JSONObject state = data.getJSONObject("state");
+        state.getJSONArray("read");
+        state.getJSONObject("bookmarks");
+        state.getJSONObject("notes");
+        return new Document(id, data.getString("title"), state, data.optJSONObject("baseline"));
     }
 
     void save(Document doc) throws Exception {
@@ -156,10 +160,10 @@ final class StudyLibrary {
         return result.toString();
     }
 
-    static boolean isRead(Document doc, int page) throws Exception {
-        JSONArray read = doc.state.getJSONArray("read");
-        for (int index = 0; index < read.length(); index++) {
-            if (read.getInt(index) == page) return true;
+    static boolean isRead(Document doc, int page) {
+        JSONArray read = doc.state.optJSONArray("read");
+        for (int index = 0; read != null && index < read.length(); index++) {
+            if (read.optInt(index) == page) return true;
         }
         return false;
     }
