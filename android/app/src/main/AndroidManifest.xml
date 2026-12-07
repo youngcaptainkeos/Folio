@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:allowBackup="false" android:label="Folio"
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Folio"
         android:icon="@drawable/folio_icon" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".ReaderActivity" android:exported="true">
             <intent-filter>

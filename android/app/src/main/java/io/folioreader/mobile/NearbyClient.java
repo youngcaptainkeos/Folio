@@ -1,0 +1,182 @@
+package io.folioreader.mobile;
+
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+
+final class NearbyClient {
+    private static final int MAX_STATE = 4 * 1024 * 1024;
+    private final List<String> hosts = new ArrayList<>();
+    private final int port;
+    private final String key;
+    private final SSLContext tls;
+    private String selectedHost;
+    private JSONObject manifest;
+
+    NearbyClient(String code) throws Exception {
+        if (!code.startsWith("FOLIO1:") || code.length() > 2048)
+            throw new IOException("Scan or paste a Folio pairing code.");
+        String decoded = new String(Base64.decode(code.substring(7), Base64.URL_SAFE), StandardCharsets.UTF_8);
+        JSONObject info = new JSONObject(decoded);
+        port = info.getInt("port");
+        key = info.getString("key");
+        String fingerprint = info.getString("fingerprint");
+        if (info.optInt("v") != 1 || port < 1 || port > 65535 || !key.matches("[A-Za-z0-9_-]{43}") ||
+                !fingerprint.matches("[0-9a-f]{64}")) throw new IOException("Invalid Folio pairing code.");
+        JSONArray addresses = info.getJSONArray("hosts");
+        if (addresses.length() == 0 || addresses.length() > 5) throw new IOException("Invalid pairing address.");
+        for (int index = 0; index < addresses.length(); index++) hosts.add(privateAddress(addresses.getString(index)));
+        tls = SSLContext.getInstance("TLS");
+        tls.init(null, new TrustManager[]{new X509TrustManager() {
+            @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                try {
+                    if (chain.length == 0) throw new CertificateException("Folio couldn't identify the desktop.");
+                    chain[0].checkValidity();
+                    String actual = StudyLibrary.hex(MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()));
+                    if (!actual.equals(fingerprint)) throw new CertificateException("The desktop identity doesn't match the pairing code.");
+                } catch (java.security.NoSuchAlgorithmException error) {
+                    throw new CertificateException(error);
+                }
+            }
+
+            @Override public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                throw new CertificateException("Folio only connects to the paired desktop.");
+            }
+
+            @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+        }}, null);
+    }
+
+    private static String privateAddress(String address) throws IOException {
+        if (!address.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) throw new IOException("Invalid pairing address.");
+        String[] components = address.split("\\.");
+        int[] octets = new int[4];
+        for (int index = 0; index < octets.length; index++) {
+            octets[index] = Integer.parseInt(components[index]);
+            if (octets[index] > 255 || !components[index].equals(String.valueOf(octets[index])))
+                throw new IOException("Invalid pairing address.");
+        }
+        if (octets[0] == 10 || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) ||
+                (octets[0] == 192 && octets[1] == 168)) return address;
+        throw new IOException("Nearby sync needs a private network address.");
+    }
+
+    JSONObject preview() throws Exception {
+        for (String host : hosts) {
+            selectedHost = host;
+            try {
+                manifest = json("/v1/hello", null);
+                break;
+            } catch (IOException ignored) {
+                // The desktop can have more than one adapter. Try its other local addresses.
+            }
+        }
+        if (manifest == null) throw new IOException("Couldn't reach the paired desktop. Check Wi-Fi and start a new pairing.");
+        String mode = manifest.getString("mode");
+        if (!manifest.getString("document").matches("[0-9a-f]{64}") || !manifest.getString("peer").matches("[0-9a-f]{64}") ||
+                manifest.getLong("size") <= 0 || manifest.getLong("size") > StudyLibrary.MAX_PDF_BYTES ||
+                (!"sync".equals(mode) && !"file".equals(mode))) throw new IOException("Invalid PDF information.");
+        return manifest;
+    }
+
+    static final class Received {
+        final StudyLibrary.Document document;
+        final int conflicts;
+
+        Received(StudyLibrary.Document document, int conflicts) {
+            this.document = document;
+            this.conflicts = conflicts;
+        }
+    }
+
+    Received receive(StudyLibrary library) throws Exception {
+        String id = manifest.getString("document");
+        StudyLibrary.Document document = library.load(id);
+        if (document == null) {
+            HttpsURLConnection connection = connect("/v1/document");
+            try (InputStream stream = connection.getInputStream()) {
+                document = library.receive(stream, manifest.getString("name"), id, manifest.getLong("size"));
+            } finally {
+                connection.disconnect();
+            }
+        }
+        if ("file".equals(manifest.getString("mode"))) {
+            json("/v1/received", new JSONObject().put("document", id));
+            return new Received(document, 0);
+        }
+        String peer = manifest.getString("peer");
+        JSONObject baseline = document.baseline;
+        JSONObject payload = new JSONObject().put("document", id).put("state", document.state);
+        if (baseline != null && peer.equals(baseline.optString("peer")))
+            payload.put("baseline", baseline.getJSONObject("state"));
+        JSONObject result = json("/v1/sync", payload);
+        JSONObject state = result.getJSONObject("state");
+        StudyLibrary.Document updated = new StudyLibrary.Document(id, document.title, state,
+                new JSONObject().put("peer", peer).put("state", new JSONObject(state.toString())));
+        library.save(updated);
+        return new Received(updated, result.optInt("conflicts"));
+    }
+
+    private HttpsURLConnection connect(String path) throws IOException {
+        HttpsURLConnection connection = (HttpsURLConnection) new URL("https", selectedHost, port, path).openConnection(Proxy.NO_PROXY);
+        connection.setSSLSocketFactory(tls.getSocketFactory());
+        // The trust manager verifies the certificate from the QR code in place of a DNS name.
+        connection.setHostnameVerifier((host, session) -> selectedHost.equals(host));
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(3500);
+        connection.setReadTimeout(25000);
+        connection.setRequestProperty("Authorization", "Bearer " + key);
+        return connection;
+    }
+
+    private JSONObject json(String path, JSONObject body) throws Exception {
+        HttpsURLConnection connection = connect(path);
+        try {
+            if (body != null) {
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                if (bytes.length > MAX_STATE) throw new IOException("The study update is too large.");
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(bytes.length);
+                try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+            }
+            int status = connection.getResponseCode();
+            if (status == 403) throw new IOException("The pairing has expired. Generate a new code.");
+            InputStream source = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            if (source == null) throw new IOException("The desktop could not complete the transfer.");
+            try (InputStream in = source; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (out.size() + count > MAX_STATE) throw new IOException("The desktop returned too much study data.");
+                    out.write(buffer, 0, count);
+                }
+                JSONObject response = new JSONObject(out.toString("UTF-8"));
+                if (status != 200) throw new IOException(response.optString("error", "Nearby transfer failed."));
+                return response;
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+}

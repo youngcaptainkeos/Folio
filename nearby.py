@@ -116,17 +116,16 @@ class NearbyHandler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 shutil.copyfileobj(source, self.wfile, 64 * 1024)
-                if session.manifest["mode"] == "file":
-                    session.update({"shared": True})
         else:
             self.send_error(404)
 
     def do_POST(self):
         session = self.server.session
-        if not self.authorized() or session.manifest["mode"] != "sync":
+        if not self.authorized():
             self.send_error(403)
             return
-        if self.path != "/v1/sync":
+        expected_path = "/v1/sync" if session.manifest["mode"] == "sync" else "/v1/received"
+        if self.path != expected_path:
             self.send_error(404)
             return
         try:
@@ -137,6 +136,10 @@ class NearbyHandler(BaseHTTPRequestHandler):
             incoming = json.loads(payload)
             if not isinstance(incoming, dict) or incoming.get("document") != session.manifest["document"] or not session.unchanged():
                 raise ValueError("The PDF changed. Start a new pairing.")
+            if expected_path == "/v1/received":
+                session.update({"shared": True})
+                self.send_json(session.result)
+                return
             with session.lock:
                 fingerprint = hashlib.sha256(payload).digest()
                 if session.closed or (session.result and session.request_fingerprint != fingerprint):

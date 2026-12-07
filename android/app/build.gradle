@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application' version '8.5.2'
 }
 
+dependencies {
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+}
+
 android {
     namespace 'io.folioreader.mobile'
     compileSdk 34
