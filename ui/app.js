@@ -591,7 +591,6 @@ async function switchCollectionTab(tab) {
   showReader();
   showSidebarView(view?.bookmarks ? "bookmarks" : "decks");
   buildSections();
-  resizePages();
   drawBookmarks();
   drawIndex();
   updateHeader();
@@ -1213,14 +1212,15 @@ function showFinishCelebration(message) {
 function resizePages() {
   const scroll = $("scroll");
   if (!scroll.clientWidth) return;
-  const width = Math.max(250, Math.min(1370, scroll.clientWidth - 42)) * zoom;
-  const gutter = (scroll.clientWidth - width) / 2;
+  const hasBookmarks = !controlsHidden && collection?.docs.some(doc => Object.keys(doc.bookmarks || {}).length);
+  const rail = hasBookmarks ? between(Math.round(scroll.clientWidth * .12), 126, 160) : 0;
+  const spreadRail = settings.pageLayout === "dual" ? rail : 0;
+  const width = Math.max(250, Math.min(1370, scroll.clientWidth - 42 - rail - spreadRail)) * zoom + spreadRail;
   anchorLayout(() => {
     const pages = $("pages");
     pages.style.setProperty("--page-width", width + "px");
     pages.style.setProperty("--reading-zoom", zoom);
-    pages.style.setProperty("--bookmark-gutter", gutter + "px");
-    pages.classList.toggle("bookmark-gutters", gutter >= 136);
+    pages.style.setProperty("--bookmark-rail", rail + "px");
   });
 }
 new ResizeObserver(resizePages).observe($("scroll"));
@@ -1476,6 +1476,7 @@ function drawBookmarks() {
     }));
   $("bookmarkList").innerHTML = rows.join("") ||
     '<p class="bookmark-empty">Use the bookmark button above a page to save it here.</p>';
+  resizePages();
 }
 
 let bookmarkTarget;
@@ -3647,7 +3648,10 @@ $("pageLayout").onchange = event => {
   updateHeader();
 };
 function applyPageLayout() {
-  anchorLayout(() => $("pages").classList.toggle("dual-pages", settings.pageLayout === "dual"));
+  anchorLayout(() => {
+    $("pages").classList.toggle("dual-pages", settings.pageLayout === "dual");
+    resizePages();
+  });
 }
 $("themeOptions").onclick = event => {
   const choice = event.target.closest("[data-theme-choice]");
