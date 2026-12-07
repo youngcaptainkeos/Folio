@@ -9,9 +9,9 @@ import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.text.InputFilter;
+import android.util.Log;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
@@ -45,16 +45,40 @@ public final class ReaderActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        try {
-            library = new StudyLibrary(new java.io.File(getFilesDir(), "study"));
-            showLibrary();
-            if (state != null && state.containsKey("document")) {
-                StudyLibrary.Document previous = library.load(state.getString("document"));
-                if (previous != null) open(previous);
+        initialize(state == null ? null : state.getString("document"));
+    }
+
+    private void initialize(String previousId) {
+        screen();
+        root.addView(text("Opening your study library…", 16));
+        worker.execute(() -> {
+            try {
+                StudyLibrary opened = new StudyLibrary(new java.io.File(getFilesDir(), "study"));
+                StudyLibrary.Document previous = null;
+                if (previousId != null) {
+                    try {
+                        previous = opened.load(previousId);
+                    } catch (Exception error) {
+                        Log.w("Folio", "Could not restore the previous document", error);
+                    }
+                }
+                StudyLibrary.Document restored = previous;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    library = opened;
+                    showLibrary();
+                    if (restored != null) open(restored);
+                });
+            } catch (Exception error) {
+                Log.e("Folio", "Could not initialize the study library", error);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    screen();
+                    root.addView(text("Folio couldn’t open your study library.", 18));
+                    root.addView(button("Try again", () -> initialize(previousId)));
+                });
             }
-        } catch (Exception error) {
-            showError(error);
-        }
+        });
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -211,9 +235,9 @@ public final class ReaderActivity extends Activity {
         int request = ++renderRequest;
         int width = Math.min(1600, getResources().getDisplayMetrics().widthPixels);
         worker.execute(() -> {
-            try (PdfRenderer reader = new PdfRenderer(ParcelFileDescriptor.open(library.pdf(selected.id),
-                    ParcelFileDescriptor.MODE_READ_ONLY))) {
+            try (PdfRenderer reader = StudyLibrary.openPdf(library.pdf(selected.id))) {
                 int total = reader.getPageCount();
+                if (total == 0) throw new IOException("The PDF has no readable pages.");
                 int number = Math.max(1, Math.min(total, requested));
                 try (PdfRenderer.Page page = reader.openPage(number - 1)) {
                     double scale = Math.min((double) width / page.getWidth(), 2400.0 / page.getHeight());
@@ -369,6 +393,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showError(Exception error) {
+        Log.w("Folio", "Could not complete study action", error);
         Toast.makeText(this, error.getMessage() == null ? "Folio couldn't complete this action." : error.getMessage(),
                 Toast.LENGTH_LONG).show();
     }

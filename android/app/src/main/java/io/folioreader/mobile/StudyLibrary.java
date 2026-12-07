@@ -1,9 +1,13 @@
 package io.folioreader.mobile;
 
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONException;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -48,20 +52,24 @@ final class StudyLibrary {
         return new File(directory, id + ".pdf");
     }
 
-    List<Document> list() throws Exception {
+    List<Document> list() throws IOException {
         List<Document> documents = new ArrayList<>();
         File[] files = directory.listFiles((dir, name) -> name.matches("[0-9a-f]{64}\\.pdf"));
-        if (files == null) return documents;
+        if (files == null) throw new IOException("Couldn’t list the study library.");
         for (File file : files) {
             String id = file.getName().substring(0, 64);
-            Document document = load(id);
-            if (document != null) documents.add(document);
+            try {
+                Document document = load(id);
+                if (document != null) documents.add(document);
+            } catch (IOException | JSONException error) {
+                Log.w("Folio", "Could not read document metadata", error);
+            }
         }
         documents.sort((first, second) -> first.title.compareToIgnoreCase(second.title));
         return documents;
     }
 
-    Document load(String id) throws Exception {
+    Document load(String id) throws IOException, JSONException {
         if (!pdf(id).isFile()) return null;
         AtomicFile store = stateFile(id);
         byte[] bytes;
@@ -113,9 +121,7 @@ final class StudyLibrary {
                 throw new IOException("The PDF transfer could not be verified.");
             Document existing = load(id);
             if (existing != null) return existing;
-            try (android.os.ParcelFileDescriptor fd = android.os.ParcelFileDescriptor.open(temporary,
-                    android.os.ParcelFileDescriptor.MODE_READ_ONLY);
-                 android.graphics.pdf.PdfRenderer renderer = new android.graphics.pdf.PdfRenderer(fd.dup())) {
+            try (PdfRenderer renderer = openPdf(temporary)) {
                 if (renderer.getPageCount() == 0) throw new IOException("The PDF has no readable pages.");
             }
             if (!temporary.renameTo(pdf(id))) throw new IOException("Couldn't save the PDF.");
@@ -124,6 +130,20 @@ final class StudyLibrary {
             return document;
         } finally {
             temporary.delete();
+        }
+    }
+
+    static PdfRenderer openPdf(File file) throws IOException {
+        ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        try {
+            return new PdfRenderer(descriptor);
+        } catch (IOException | RuntimeException error) {
+            try {
+                descriptor.close();
+            } catch (IOException closeError) {
+                error.addSuppressed(closeError);
+            }
+            throw error;
         }
     }
 
