@@ -3933,7 +3933,7 @@ function nearbySelection() {
 
 function nearbyButtons(enabled) {
   const available = enabled && nearbySelection().length > 0;
-  for (const id of ["nearbyShare", "nearbySync"]) $(id).disabled = !available;
+  $("nearbySync").disabled = !available;
   $("nearbyDeckPicker").disabled = !enabled;
   $("nearbyPort").disabled = !enabled;
   const boxes = [...$("nearbyDeckList").querySelectorAll("input")];
@@ -3985,7 +3985,7 @@ async function applyNearbyStudy(open, doc, state) {
   await syncReading();
 }
 
-async function startNearby(mode) {
+async function startNearby() {
   const open = collection;
   const selected = nearbySelection();
   if (!open || !selected.length) return;
@@ -4007,7 +4007,7 @@ async function startNearby(mode) {
     }
     await writes;
     if (request !== nearbyRequest) return;
-    const session = await call("nearby_start", selected, open.scope, mode, open.title);
+    const session = await call("nearby_start", selected, open.scope, "sync", open.title);
     if (request !== nearbyRequest) {
       void call("nearby_stop", session.id).catch(() => {});
       return;
@@ -4045,7 +4045,6 @@ async function startNearby(mode) {
           const conflicts = result.decks.some(deck => deck.conflicts);
           $("nearbyStatus").textContent = !result.complete
             ? "Pairing expired. " + count + " of " + selected.length + " decks completed."
-            : mode === "file" ? count + " decks sent."
             : count + (conflicts ? " decks synced. Desktop changes were kept where edits conflicted." : " decks synced.");
         } else if (result?.state) {
           const doc = open.docs.find(item => item.id === selected[0]);
@@ -4054,7 +4053,7 @@ async function startNearby(mode) {
           $("nearbyStatus").textContent = result.conflicts
             ? "Synced. Desktop changes were kept where both devices changed the same item."
             : "PDF and study progress synced.";
-        } else $("nearbyStatus").textContent = result?.shared ? "PDF sent." : "Pairing expired. Start a new transfer.";
+        } else $("nearbyStatus").textContent = "Pairing expired. Start a new transfer.";
         nearbyButtons(true);
       } catch (error) {
         if (nearbySession !== session) return;
@@ -4102,8 +4101,7 @@ $("copyNearbyCode").onclick = async () => {
     if (document.execCommand("copy")) tell("Pairing code copied.");
   }
 };
-$("nearbyShare").onclick = () => { void startNearby("file"); };
-$("nearbySync").onclick = () => { void startNearby("sync"); };
+$("nearbySync").onclick = () => { void startNearby(); };
 $("resumeContinue").onclick = () => $("resumeDialog").close("continue");
 $("resumeReset").onclick = () => $("resumeDialog").close("reset");
 $("bookmarkPage").onclick = openBookmark;

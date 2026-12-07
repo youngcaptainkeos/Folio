@@ -166,8 +166,7 @@ class NearbyHandler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.send_error(403)
             return
-        endpoint = "/v1/sync" if session.mode == "sync" else "/v1/received"
-        deck = session.deck_for(self.path, endpoint)
+        deck = session.deck_for(self.path, "/v1/sync")
         if deck is None:
             self.send_error(404)
             return
@@ -214,8 +213,8 @@ class Session:
         self.decks = [TransferDeck(study, doc, scope, file, peer, deck_title)]
         self.decks.extend(TransferDeck(study, item, scope, source, peer, name) for item, source, name in extras)
         self.batch = len(self.decks) > 1
-        if mode == "sync" and len({deck.info["document"] for deck in self.decks}) != len(self.decks):
-            raise ValueError("Two selected decks contain the same PDF. Use Send files, or select one copy for sync.")
+        if len({deck.info["document"] for deck in self.decks}) != len(self.decks):
+            raise ValueError("Two selected decks contain the same PDF. Select one copy.")
         self.lifetime = LIFETIME * 3 if self.batch else LIFETIME
         if self.batch:
             self.manifest = {"name": title or "Nearby decks", "mode": mode,
@@ -264,12 +263,9 @@ class Session:
             if self.closed or (deck.result and deck.request_fingerprint != fingerprint):
                 raise ValueError("This pairing has already been used. Start a new pairing.")
             if deck.result is None:
-                if self.mode == "sync":
-                    state, conflicts = exchange_state(self.study, deck.doc, self.scope, deck.total,
-                                                      incoming.get("state"), incoming.get("baseline"))
-                    deck.result = {"state": state, "conflicts": conflicts}
-                else:
-                    deck.result = {"shared": True}
+                state, conflicts = exchange_state(self.study, deck.doc, self.scope, deck.total,
+                                                  incoming.get("state"), incoming.get("baseline"))
+                deck.result = {"state": state, "conflicts": conflicts}
                 deck.request_fingerprint = fingerprint
             return deck.result
 
@@ -323,8 +319,8 @@ class Nearby:
         self.session = None
 
     def nearby_start(self, doc, scope, mode, title=None):
-        if mode not in ("sync", "file") or not isinstance(scope, str):
-            raise ValueError("Choose a nearby transfer mode.")
+        if mode != "sync" or not isinstance(scope, str):
+            raise ValueError("Nearby transfers include notes and bookmarks.")
         docs = [doc] if isinstance(doc, str) else doc
         if (not isinstance(docs, list) or not 1 <= len(docs) <= MAX_DECKS
                 or any(not isinstance(item, str) for item in docs) or len(set(docs)) != len(docs)

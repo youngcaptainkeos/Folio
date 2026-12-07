@@ -615,17 +615,15 @@ public final class ReaderActivity extends Activity {
                 });
                 return;
             }
-            boolean sync = "sync".equals(preview.getString("mode"));
             JSONArray decks = preview.optJSONArray("decks");
-            String details = sync ? "Exchange bookmarks, text notes and reading progress."
-                    : "Receive local copies of the selected PDFs.";
+            String details = "Notes, bookmarks, highlights and reading progress are included.";
             String message = decks == null ? details : decks.length() + " decks. " + details;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 dialog().setTitle(preview.optString("name", "PDF"))
                         .setMessage(message)
                         .setNegativeButton("Cancel", null)
-                        .setPositiveButton(sync ? "Sync" : "Receive", (dialog, button) -> receiveNearby(peer))
+                        .setPositiveButton("Receive", (dialog, button) -> receiveNearby(peer))
                         .show();
             });
         });

@@ -107,7 +107,7 @@ final class NearbyClient {
                     failed);
         }
         String mode = manifest.getString("mode");
-        if (!"sync".equals(mode) && !"file".equals(mode)) throw new IOException("Invalid transfer mode.");
+        if (!"sync".equals(mode)) throw new IOException("Generate a Nearby code that includes notes and bookmarks.");
         JSONArray decks = manifest.optJSONArray("decks");
         if (decks == null) {
             validateDeck(manifest);
@@ -154,22 +154,18 @@ final class NearbyClient {
                     connection.disconnect();
                 }
             }
-            if ("file".equals(manifest.getString("mode"))) {
-                json("/v1/received" + suffix, new JSONObject().put("document", id));
-            } else {
-                String peer = deck.getString("peer");
-                JSONObject baseline = document.baseline;
-                JSONObject payload = new JSONObject().put("document", id).put("state", document.state);
-                if (baseline != null && peer.equals(baseline.optString("peer"))) {
-                    payload.put("baseline", baseline.getJSONObject("state"));
-                }
-                JSONObject result = json("/v1/sync" + suffix, payload);
-                JSONObject state = result.getJSONObject("state");
-                document = new StudyLibrary.Document(id, document.title, state,
-                        new JSONObject().put("peer", peer).put("state", new JSONObject(state.toString())));
-                library.save(document);
-                conflicts += result.optInt("conflicts");
+            String peer = deck.getString("peer");
+            JSONObject baseline = document.baseline;
+            JSONObject payload = new JSONObject().put("document", id).put("state", document.state);
+            if (baseline != null && peer.equals(baseline.optString("peer"))) {
+                payload.put("baseline", baseline.getJSONObject("state"));
             }
+            JSONObject result = json("/v1/sync" + suffix, payload);
+            JSONObject state = result.getJSONObject("state");
+            document = new StudyLibrary.Document(id, document.title, state,
+                    new JSONObject().put("peer", peer).put("state", new JSONObject(state.toString())));
+            library.save(document);
+            conflicts += result.optInt("conflicts");
             documents.put(id, document);
         }
         return new Received(new ArrayList<>(documents.values()), manifest.optString("name", "Nearby decks"), conflicts);

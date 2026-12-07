@@ -51,11 +51,12 @@ class NearbyTransportTest(unittest.TestCase):
     def test_one_pairing_routes_and_completes_selected_decks(self):
         from types import SimpleNamespace
         with patch("nearby.tls_identity", return_value=(None, "a" * 64)), \
-                patch("nearby.NearbyServer") as server, patch("nearby.threading.Thread"), patch("nearby.threading.Timer"):
+                patch("nearby.NearbyServer") as server, patch("nearby.threading.Thread"), patch("nearby.threading.Timer"), \
+                patch("nearby.exchange_state", return_value=(EMPTY_STATE, 0)) as exchange:
             server.return_value.server_port = 38221
             folder = Path(__file__).resolve().parents[1] / "ui"
             service = SimpleNamespace(page_sizes=lambda _: [(400, 300)])
-            session = Session(service, "first", "scope", folder / "demo-01.pdf", "file", "peer",
+            session = Session(service, "first", "scope", folder / "demo-01.pdf", "sync", "peer",
                               ["127.0.0.1"], title="Study tab", extras=[("second", folder / "demo-02.pdf", "Second.pdf")])
             self.assertEqual(session.manifest["name"], "Study tab")
             self.assertEqual([item["name"] for item in session.manifest["decks"]], ["demo-01.pdf", "Second.pdf"])
@@ -64,15 +65,16 @@ class NearbyTransportTest(unittest.TestCase):
             for index, doc in enumerate(("first", "second")):
                 deck = session.deck_for(f"/v1/document/{index}", "/v1/document")
                 self.assertEqual(deck.doc, doc)
-                payload = json.dumps({"document": deck.info["document"]}).encode()
-                self.assertEqual(session.finish_deck(deck, payload), {"shared": True})
-                self.assertEqual(session.finish_deck(deck, payload), {"shared": True})
+                payload = json.dumps({"document": deck.info["document"], "state": EMPTY_STATE}).encode()
+                self.assertEqual(session.finish_deck(deck, payload), {"state": EMPTY_STATE, "conflicts": 0})
+                self.assertEqual(session.finish_deck(deck, payload), {"state": EMPTY_STATE, "conflicts": 0})
                 if index == 0:
                     self.assertIsNone(session.status()["result"])
             self.assertEqual(session.status()["result"], {
-                "decks": [{"doc": "first", "shared": True}, {"doc": "second", "shared": True}],
+                "decks": [{"doc": doc, "state": EMPTY_STATE, "conflicts": 0} for doc in ("first", "second")],
                 "complete": True,
             })
+            self.assertEqual(exchange.call_count, 2)
 
     def test_batch_sync_rejects_identical_pdf_copies(self):
         from types import SimpleNamespace
