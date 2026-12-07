@@ -163,7 +163,7 @@ public final class ReaderActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Nearby").setView(content)
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton("Scan QR", (dialog, button) -> new IntentIntegrator(this)
-                        .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE_TYPES)
+                        .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
                         .setPrompt("Scan the Folio pairing code").setBeepEnabled(false).initiateScan())
                 .setPositiveButton("Connect", (dialog, button) -> previewNearby(code.getText().toString()))
                 .show();

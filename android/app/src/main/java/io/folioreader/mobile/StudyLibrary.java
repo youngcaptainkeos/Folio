@@ -6,6 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -63,8 +64,13 @@ final class StudyLibrary {
     Document load(String id) throws Exception {
         if (!pdf(id).isFile()) return null;
         AtomicFile store = stateFile(id);
-        if (!store.exists()) return null;
-        JSONObject data = new JSONObject(new String(store.readFully(), StandardCharsets.UTF_8));
+        byte[] bytes;
+        try {
+            bytes = store.readFully();
+        } catch (FileNotFoundException missing) {
+            return null;
+        }
+        JSONObject data = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
         return new Document(id, data.getString("title"), data.getJSONObject("state"), data.optJSONObject("baseline"));
     }
 
