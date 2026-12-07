@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -16,14 +17,15 @@ import sys
 import tempfile
 import threading
 
-from nearby_state import exchange_state
+from nearby_state import MAX_STUDY_BYTES, exchange_state, validate_state
+from study import identifier
 
 
-METHODS = {"nearby_start", "nearby_status", "nearby_stop"}
+METHODS = {"nearby_start", "nearby_receive", "nearby_status", "nearby_stop"}
 LIFETIME = 300
 MAX_DECKS = 200
 MAX_PDF = 250 * 1024 * 1024
-MAX_STATE = 4 * 1024 * 1024
+MAX_STATE = MAX_STUDY_BYTES
 NETWORKS = tuple(ipaddress.ip_network(value) for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
@@ -146,7 +148,7 @@ class NearbyHandler(BaseHTTPRequestHandler):
         if self.path == "/v1/hello":
             self.send_json(session.manifest)
             return
-        deck = session.deck_for(self.path, "/v1/document")
+        deck = session.deck_for(self.path, "/v1/document") if isinstance(session, Session) else None
         if deck is None:
             self.send_error(404)
             return
@@ -166,18 +168,26 @@ class NearbyHandler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.send_error(403)
             return
-        deck = session.deck_for(self.path, "/v1/sync")
-        if deck is None:
-            self.send_error(404)
-            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if isinstance(session, ReceiveSession):
+                if self.path != "/v1/upload":
+                    self.send_error(404)
+                    return
+                self.send_json(session.upload(self.rfile, length))
+                return
+            deck = session.deck_for(self.path, "/v1/sync")
+            if deck is None:
+                self.send_error(404)
+                return
             if not 0 < length <= MAX_STATE:
                 raise ValueError("The study update is too large.")
             payload = self.rfile.read(length)
             self.send_json(session.finish_deck(deck, payload))
-        except (ValueError, UnicodeError, RecursionError) as error:
+        except (ValueError, RecursionError) as error:
             self.send_json({"error": str(error)}, 400)
+        except OSError:
+            self.send_json({"error": "Folio couldn’t read or save the transferred PDF."}, 500)
 
 
 class TransferDeck:
@@ -206,21 +216,9 @@ class TransferDeck:
         return (stat.st_size, stat.st_mtime_ns) == self.signature
 
 
-class Session:
-    def __init__(self, study, doc, scope, file, mode, peer, addresses, host="0.0.0.0", port=0,
-                 title=None, extras=(), deck_title=None):
-        self.study, self.scope, self.mode = study, scope, mode
-        self.decks = [TransferDeck(study, doc, scope, file, peer, deck_title)]
-        self.decks.extend(TransferDeck(study, item, scope, source, peer, name) for item, source, name in extras)
-        self.batch = len(self.decks) > 1
-        if len({deck.info["document"] for deck in self.decks}) != len(self.decks):
-            raise ValueError("Two selected decks contain the same PDF. Select one copy.")
-        self.lifetime = LIFETIME * 3 if self.batch else LIFETIME
-        if self.batch:
-            self.manifest = {"name": title or "Nearby decks", "mode": mode,
-                             "decks": [deck.info for deck in self.decks]}
-        else:
-            self.manifest = {**self.decks[0].info, "mode": mode}
+class Pairing:
+    def __init__(self, addresses, host, port, lifetime):
+        self.lifetime = lifetime
         self.id = secrets.token_hex(16)
         secret = secrets.token_urlsafe(32)
         self.authorization = f"Bearer {secret}".encode()
@@ -243,6 +241,33 @@ class Session:
         self.timer.daemon = True
         self.thread.start()
         self.timer.start()
+
+    def close(self):
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+        self.timer.cancel()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class Session(Pairing):
+    def __init__(self, study, doc, scope, file, mode, peer, addresses, host="0.0.0.0", port=0,
+                 title=None, extras=(), deck_title=None):
+        self.study, self.scope, self.mode = study, scope, mode
+        self.decks = [TransferDeck(study, doc, scope, file, peer, deck_title)]
+        self.decks.extend(TransferDeck(study, item, scope, source, peer, name) for item, source, name in extras)
+        self.batch = len(self.decks) > 1
+        if len({deck.info["document"] for deck in self.decks}) != len(self.decks):
+            raise ValueError("Two selected decks contain the same PDF. Select one copy.")
+        lifetime = LIFETIME * 3 if self.batch else LIFETIME
+        if self.batch:
+            self.manifest = {"name": title or "Nearby decks", "mode": mode,
+                             "decks": [deck.info for deck in self.decks]}
+        else:
+            self.manifest = {**self.decks[0].info, "mode": mode}
+        super().__init__(addresses, host, port, lifetime)
 
     def deck_for(self, path, endpoint):
         if not self.batch:
@@ -274,20 +299,141 @@ class Session:
             complete = all(deck.result is not None for deck in self.decks)
             result = None
             if self.batch and (complete or self.closed):
-                result = {"decks": [{"doc": deck.doc, **deck.result} for deck in self.decks if deck.result],
-                          "complete": complete}
-            if not self.batch:
-                result = self.decks[0].result
+                result = {"decks": [{"doc": deck.doc, "conflicts": deck.result["conflicts"]}
+                                    for deck in self.decks if deck.result], "complete": complete}
+            if not self.batch and complete:
+                result = {"synced": True, "conflicts": self.decks[0].result["conflicts"]}
             return {"closed": self.closed, "result": result}
 
-    def close(self):
+
+
+def received_filename(name):
+    if not isinstance(name, str):
+        raise ValueError("Invalid PDF filename.")
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
+    if name.lower().endswith(".pdf"):
+        name = name[:-4].rstrip(" .")
+    name = name.encode("utf-8")[:140].decode("utf-8", "ignore") or "Received PDF"
+    if re.fullmatch(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]", name.split(".")[0], re.IGNORECASE):
+        name = "_" + name
+    return name
+
+
+def publish_received_pdf(temporary, folder, name, expected):
+    expected_bytes = temporary.stat().st_size
+    for number in range(1, 10000):
+        suffix = "" if number == 1 else f" ({number})"
+        candidate = folder / f"{name}{suffix}.pdf"
+        try:
+            os.link(temporary, candidate)
+            return candidate, True
+        except FileExistsError:
+            if (not candidate.is_symlink() and candidate.is_file()
+                    and candidate.stat().st_size == expected_bytes):
+                with candidate.open("rb") as existing:
+                    if hashlib.file_digest(existing, "sha256").hexdigest() == expected:
+                        return candidate, False
+        except OSError:
+            # Filesystems such as exFAT may not support hard links.
+            try:
+                output = candidate.open("xb")
+            except FileExistsError:
+                continue
+            try:
+                with output, temporary.open("rb") as source:
+                    shutil.copyfileobj(source, output, 64 * 1024)
+            except OSError:
+                candidate.unlink(missing_ok=True)
+                raise
+            return candidate, True
+    raise ValueError("Too many files have that name. Choose another destination folder.")
+
+
+class ReceiveSession(Pairing):
+    def __init__(self, study, folder, peer, addresses, host="0.0.0.0", port=0):
+        self.study, self.folder, self.peer = study, folder, peer
+        self.manifest = {"mode": "upload", "name": folder.name or "Desktop"}
+        self.result = None
+        self.reply = None
+        self.request_fingerprint = None
+        self.upload_lock = threading.Lock()
+        super().__init__(addresses, host, port, LIFETIME * 3)
+
+    def status(self):
         with self.lock:
-            if self.closed:
-                return
-            self.closed = True
-        self.timer.cancel()
-        self.server.shutdown()
-        self.server.server_close()
+            return {"closed": self.closed, "result": self.result}
+
+    def upload(self, source, length):
+        if not 4 < length <= 4 + MAX_STATE + MAX_PDF:
+            raise ValueError("Invalid PDF transfer size.")
+        if not self.upload_lock.acquire(blocking=False):
+            raise ValueError("This pairing is already receiving a PDF.")
+        try:
+            return self.receive_pdf(source, length)
+        finally:
+            self.upload_lock.release()
+
+    def receive_pdf(self, source, length):
+        header = source.read(4)
+        metadata_size = int.from_bytes(header, "big")
+        if len(header) != 4 or not 0 < metadata_size <= MAX_STATE or metadata_size >= length - 4:
+            raise ValueError("Invalid PDF transfer header.")
+        raw = source.read(metadata_size)
+        info = json.loads(raw)
+        size = length - 4 - metadata_size
+        if (len(raw) != metadata_size or not isinstance(info, dict) or info.get("size") != size
+                or not 0 < size <= MAX_PDF or not isinstance(info.get("document"), str)
+                or not re.fullmatch("[0-9a-f]{64}", info["document"])):
+            raise ValueError("Invalid PDF information.")
+        expected = info["document"]
+        name = received_filename(info.get("name"))
+        fingerprint = hashlib.sha256(raw).digest()
+        with tempfile.TemporaryDirectory(prefix=".folio-nearby-", dir=self.folder) as work:
+            temporary = Path(work) / "received.pdf"
+            digest = hashlib.sha256()
+            with temporary.open("wb") as output:
+                remaining = size
+                while remaining:
+                    if self.closed:
+                        raise ValueError("The receiving session ended.")
+                    chunk = source.read(min(remaining, 64 * 1024))
+                    if not chunk:
+                        raise ValueError("The PDF transfer ended early.")
+                    digest.update(chunk)
+                    output.write(chunk)
+                    remaining -= len(chunk)
+            if digest.hexdigest() != expected:
+                raise ValueError("The PDF didn’t match the selected file.")
+            try:
+                total = len(self.study.page_sizes(str(temporary)))
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                raise ValueError("The received file couldn’t be read as a PDF.") from error
+            if not total:
+                raise ValueError("The PDF has no readable pages.")
+            incoming = validate_state(info.get("state"), total)
+            with self.lock:
+                if self.closed:
+                    raise ValueError("The receiving session ended.")
+                if self.reply is not None:
+                    if self.request_fingerprint != fingerprint:
+                        raise ValueError("Start a new pairing to send another PDF.")
+                    return self.reply
+                path, created = publish_received_pdf(temporary, self.folder, name, expected)
+                scope = str(path)
+                doc = identifier(path)
+                peer = hashlib.sha256(f"{self.peer}\0{doc}\0{scope}".encode()).hexdigest()
+                baseline = info.get("baseline") if peer == info.get("peer") else None
+                try:
+                    state, conflicts = exchange_state(self.study, doc, scope, total, incoming, baseline)
+                except Exception:
+                    if created:
+                        path.unlink(missing_ok=True)
+                    raise
+                self.result = {"received": scope, "name": path.name, "position": state["position"],
+                               "conflicts": conflicts}
+                self.reply = {"state": state, "conflicts": conflicts, "peer": peer}
+                self.request_fingerprint = fingerprint
+                return self.reply
 
 
 def pairing_qr(code):
@@ -332,6 +478,21 @@ class Nearby:
             raise ValueError("Open the decks before starting a Nearby transfer.")
         decks = [(item, self.study.pdf(item)[0], file.with_suffix(".pdf").name)
                  for item, file in zip(docs, files)]
+        first, source, name = decks[0]
+        return self.start_session(lambda peer, addresses, port: Session(
+            self.study, first, scope, source, mode, peer, addresses, port=port,
+            title=title, extras=decks[1:], deck_title=name))
+
+    def nearby_receive(self, destination):
+        if not isinstance(destination, str) or not destination:
+            raise ValueError("Choose a folder for the received PDF.")
+        folder = Path(destination).expanduser().resolve(strict=True)
+        if not folder.is_dir():
+            raise ValueError("Choose a folder for the received PDF.")
+        return self.start_session(lambda peer, addresses, port: ReceiveSession(
+            self.study, folder, peer, addresses, port=port))
+
+    def start_session(self, prepare):
         addresses = nearby_addresses()
         if not addresses:
             raise ValueError("Connect both devices to the same Wi-Fi network or hotspot.")
@@ -344,10 +505,7 @@ class Nearby:
             if not peer:
                 peer = secrets.token_hex(16)
                 self.study.setting("nearby_device", peer)
-            first, source, name = decks[0]
-            self.session = Session(self.study, first, scope, source, mode, peer, addresses, port=port,
-                                   title=title, extras=decks[1:], deck_title=name)
-            session = self.session
+            session = self.session = prepare(peer, addresses, port)
         return {"id": session.id, "code": session.code, "seconds": session.lifetime, "qr": pairing_qr(session.code),
                 "addresses": addresses, "port": session.server.server_port}
 

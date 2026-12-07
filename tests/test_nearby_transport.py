@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import http.client
+from io import BytesIO
 import json
 from pathlib import Path
 import ssl
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import study
-from nearby import Session, configured_port, nearby_addresses
+from nearby import ReceiveSession, Session, configured_port, nearby_addresses
 from nearby_state import EMPTY_STATE
 
 
@@ -71,7 +72,7 @@ class NearbyTransportTest(unittest.TestCase):
                 if index == 0:
                     self.assertIsNone(session.status()["result"])
             self.assertEqual(session.status()["result"], {
-                "decks": [{"doc": doc, "state": EMPTY_STATE, "conflicts": 0} for doc in ("first", "second")],
+                "decks": [{"doc": doc, "conflicts": 0} for doc in ("first", "second")],
                 "complete": True,
             })
             self.assertEqual(exchange.call_count, 2)
@@ -83,6 +84,54 @@ class NearbyTransportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same PDF"):
             Session(service, "first", "scope", file, "sync", "peer", ["127.0.0.1"],
                     extras=[("second", file, "Second.pdf")])
+
+    def test_phone_upload_saves_annotations_and_preserves_existing_files(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(study, "STATE", Path(folder)), \
+                patch("nearby.tls_identity", return_value=(None, "a" * 64)), \
+                patch("nearby.NearbyServer") as server, patch("nearby.threading.Thread"), patch("nearby.threading.Timer"):
+            server.return_value.server_port = 38221
+            target = Path(folder) / "received"
+            target.mkdir()
+            existing = target / "Lecture.pdf"
+            existing.write_bytes(b"original file")
+            service = study.Study()
+            service.page_sizes = lambda _: [(400, 300), (400, 300)]
+            original_doc = "another-deck"
+            service.note(original_doc, {"id": "phone-note", "page": 1, "body": "Independent notes"})
+            pdf = (Path(__file__).resolve().parents[1] / "ui/demo-01.pdf").read_bytes()
+            study_data = {**EMPTY_STATE, "position": 2, "read": [2], "bookmarks": {"2": ["Lecture", "Revision"]},
+                          "notes": {"phone-note": {"id": "phone-note", "page": 2, "body": "Review"}}}
+
+            def upload(pairing, **updates):
+                metadata = json.dumps({"document": hashlib.sha256(pdf).hexdigest(), "name": "Lecture.pdf",
+                                       "size": len(pdf), "state": study_data, **updates}).encode()
+                body = len(metadata).to_bytes(4, "big") + metadata + pdf
+                return pairing.upload(BytesIO(body), len(body))
+
+            session = ReceiveSession(service, target, "desktop", ["127.0.0.1"], port=38221)
+            with self.assertRaisesRegex(ValueError, "match"):
+                upload(session, document="f" * 64)
+            self.assertEqual(list(target.iterdir()), [existing])
+            reply = upload(session)
+            self.assertEqual(reply, upload(session))
+            sent = target / "Lecture (2).pdf"
+            self.assertEqual(existing.read_bytes(), b"original file")
+            self.assertEqual(sent.read_bytes(), pdf)
+            self.assertEqual(reply["state"]["bookmarks"], study_data["bookmarks"])
+            self.assertEqual(reply["state"]["notes"]["phone-note"]["body"], "Review")
+            self.assertEqual(session.status()["result"]["received"], str(sent))
+            received = service.collection(sent, "file")["docs"][0]
+            self.assertEqual(received["bookmarks"], {2: "Lecture"})
+            other_note = service.collection_notes([original_doc])[original_doc][0]
+            self.assertEqual(other_note["body"], "Independent notes")
+
+            second = ReceiveSession(service, target, "desktop", ["127.0.0.1"], port=38221)
+            changed = {**reply["state"], "notes": {"phone-note": {
+                **reply["state"]["notes"]["phone-note"], "body": "Review again"}}}
+            upload(second, state=changed, baseline=reply["state"], peer=reply["peer"])
+            self.assertEqual(list(sorted(target.iterdir())), sorted([existing, sent]))
+            self.assertEqual([note["body"] for note in service.collection_notes([received["id"]])[received["id"]]],
+                             ["Review again"])
 
     def test_pinned_pdf_and_repeatable_two_way_sync(self):
         try:

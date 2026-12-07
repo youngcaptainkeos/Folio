@@ -6,6 +6,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,7 +28,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 final class NearbyClient {
-    private static final int MAX_STATE = 4 * 1024 * 1024;
+    private static final int MAX_STATE = 16 * 1024 * 1024;
     private final List<String> hosts = new ArrayList<>();
     private final int port;
     private final String key;
@@ -107,6 +110,7 @@ final class NearbyClient {
                     failed);
         }
         String mode = manifest.getString("mode");
+        if ("upload".equals(mode)) return manifest;
         if (!"sync".equals(mode)) throw new IOException("Generate a Nearby code that includes notes and bookmarks.");
         JSONArray decks = manifest.optJSONArray("decks");
         if (decks == null) {
@@ -171,6 +175,43 @@ final class NearbyClient {
         return new Received(new ArrayList<>(documents.values()), manifest.optString("name", "Nearby decks"), conflicts);
     }
 
+    int send(StudyLibrary library, StudyLibrary.Document selected) throws Exception {
+        File file = library.pdf(selected.id);
+        long size = file.length();
+        if (size <= 0 || size > StudyLibrary.MAX_PDF_BYTES) throw new IOException("This PDF cannot be sent.");
+        JSONObject info = new JSONObject().put("name", selected.title).put("document", selected.id)
+                .put("size", size).put("state", selected.state);
+        if (selected.baseline != null) {
+            info.put("peer", selected.baseline.getString("peer"))
+                    .put("baseline", selected.baseline.getJSONObject("state"));
+        }
+        byte[] metadata = info.toString().getBytes(StandardCharsets.UTF_8);
+        if (metadata.length > MAX_STATE) throw new IOException("The study data is too large to send.");
+        HttpsURLConnection connection = connect("/v1/upload");
+        try {
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Content-Type", "application/octet-stream");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(4L + metadata.length + size);
+            try (FileInputStream input = new FileInputStream(file);
+                 DataOutputStream output = new DataOutputStream(connection.getOutputStream())) {
+                output.writeInt(metadata.length);
+                output.write(metadata);
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            }
+            JSONObject result = readResponse(connection);
+            JSONObject state = result.getJSONObject("state");
+            library.save(new StudyLibrary.Document(selected.id, selected.title, state,
+                    new JSONObject().put("peer", result.getString("peer"))
+                            .put("state", new JSONObject(state.toString()))));
+            return result.optInt("conflicts");
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     private HttpsURLConnection connect(String path) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL("https", selectedHost, port, path).openConnection(Proxy.NO_PROXY);
         connection.setSSLSocketFactory(tls.getSocketFactory());
@@ -201,23 +242,27 @@ final class NearbyClient {
                 connection.setFixedLengthStreamingMode(bytes.length);
                 try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
             }
-            int status = connection.getResponseCode();
-            if (status == 403) throw new PairingRejected();
-            InputStream source = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            if (source == null) throw new IOException("The desktop could not complete the transfer.");
-            try (InputStream in = source; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = in.read(buffer)) != -1) {
-                    if (out.size() + count > MAX_STATE) throw new IOException("The desktop returned too much study data.");
-                    out.write(buffer, 0, count);
-                }
-                JSONObject response = new JSONObject(out.toString("UTF-8"));
-                if (status != 200) throw new IOException(response.optString("error", "Nearby transfer failed."));
-                return response;
-            }
+            return readResponse(connection);
         } finally {
             connection.disconnect();
+        }
+    }
+
+    private static JSONObject readResponse(HttpsURLConnection connection) throws Exception {
+        int status = connection.getResponseCode();
+        if (status == 403) throw new PairingRejected();
+        InputStream source = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+        if (source == null) throw new IOException("The desktop could not complete the transfer.");
+        try (InputStream in = source; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                if (out.size() + count > MAX_STATE) throw new IOException("The desktop returned too much study data.");
+                out.write(buffer, 0, count);
+            }
+            JSONObject response = new JSONObject(out.toString("UTF-8"));
+            if (status != 200) throw new IOException(response.optString("error", "Nearby transfer failed."));
+            return response;
         }
     }
 }

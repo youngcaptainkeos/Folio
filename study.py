@@ -420,8 +420,10 @@ class Study:
             pages = self.reading_pages(db, doc_id, scope, total)
             notes = [json.loads(data) for (data,) in db.execute(
                 "SELECT data FROM notes WHERE doc = ? AND page <= ? ORDER BY rowid", (doc_id, total))]
+            bookmarks = list(db.execute("SELECT page, title, description FROM bookmarks WHERE doc = ?", (doc_id,)))
         return {"total": total, "sizes": sizes, "position": min(position[0], total) if position else 1,
-                "pages": pages, "notes": notes}
+                "pages": pages, "notes": notes, "bookmarks": {page: title for page, title, _ in bookmarks},
+                "bookmarkDescriptions": {page: detail for page, _, detail in bookmarks if detail}}
 
     def page(self, doc_id, number, resolution=1700):
         pdf, signature = self.pdf(doc_id)

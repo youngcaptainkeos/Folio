@@ -5,10 +5,12 @@ The Android preview reads PDFs offline and saves notes, bookmarks, and reading p
 ## Nearby
 
 1. Put your desktop and phone on the same Wi-Fi network or hotspot.
-2. Open a PDF on desktop Folio and select the phone icon beside **Settings**. Check individual decks or choose **Select all** for the open tab. Choose **Send files** to share PDF copies, or **Sync files and notes** to also exchange text notes, highlights, bookmarks, read marks, and the last page. PowerPoint decks are sent as PDFs.
-3. In Android Folio, tap the phone icon beside **Settings**, then **Scan QR**. Allow camera access when prompted. You can also copy the pairing code from desktop Folio and paste it on Android. Confirm the transfer. A single-deck code expires in five minutes. A multi-deck code expires in fifteen minutes.
+2. On the desktop, open a PDF and tap the phone icon beside **Settings**. Select the decks and choose **Send to phone**. To send in the other direction, choose **Receive from phone** on the desktop and pick a destination folder.
+3. In Android Folio, tap the phone icon and choose **Scan QR**, or paste the pairing code. Confirm the incoming decks or choose a PDF from your phone’s Folio library to send.
 
-Folio uses an encrypted local connection and checks the PDF's SHA-256 digest before opening it. PDFs with identical content are transferred only once. The first sync combines study data. Later syncs use the last shared state to apply edits and removals. Desktop changes win if both devices changed the same item differently. Captured diagrams and study timers stay on the device where they were created.
+Nearby includes notes, diagram captures, highlights, bookmarks, read marks, and the last page automatically. PowerPoint decks are sent as PDFs. The connection is encrypted and verifies the PDF’s SHA-256 digest. Folio reuses an identical PDF in the destination folder and gives a different file a unique name. After receiving on desktop, choose **Open received PDF** to start reading.
+
+The first sync combines study data. Later syncs use the last shared state to apply edits and removals. Desktop changes win when both devices change the same item differently. Study timers stay on each device.
 
 Keep the Nearby dialog open on the desktop during the transfer. It shows the desktop addresses and port used for pairing. If Linux reports a Wi-Fi address but Android still can’t connect, try connecting the Linux computer to the phone’s hotspot. Guest Wi-Fi and a desktop firewall can block traffic between devices. No Folio account or online storage is used.
 

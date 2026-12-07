@@ -290,7 +290,6 @@ function showHome() {
   if (headerCollapsed) setHeaderCollapsed(false);
   rememberTab();
   $("reader").hidden = true;
-  $("nearbyButton").disabled = true;
   syncStudyPausedDialog();
   $("home").hidden = false;
   $("homeButton").hidden = !activeTab;
@@ -556,7 +555,6 @@ async function switchCollectionTab(tab) {
     $("home").hidden = $("reader").hidden = true;
     syncStudyPausedDialog();
     $("noteTabView").hidden = false;
-    $("nearbyButton").disabled = true;
     $("homeButton").hidden = false;
     $("homeButton").textContent = "Home";
     for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
@@ -1308,7 +1306,6 @@ function updateHeader() {
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
   updateReadingBack();
   $("notesButton").disabled = !doc?.total;
-  $("nearbyButton").disabled = $("reader").hidden || !doc?.total;
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
   $("bookmarkPage").setAttribute("aria-pressed", bookmarked);
@@ -3926,6 +3923,7 @@ $("newWindow").onclick = () => {
 const nearbyDialog = $("nearbyDialog");
 let nearbySession = null;
 let nearbyRequest = 0;
+let nearbyReceived = null;
 
 function nearbySelection() {
   return [...$("nearbyDeckList").querySelectorAll('input:checked')].map(box => box.value);
@@ -3934,6 +3932,7 @@ function nearbySelection() {
 function nearbyButtons(enabled) {
   const available = enabled && nearbySelection().length > 0;
   $("nearbySync").disabled = !available;
+  $("nearbyReceive").disabled = !enabled;
   $("nearbyDeckPicker").disabled = !enabled;
   $("nearbyPort").disabled = !enabled;
   const boxes = [...$("nearbyDeckList").querySelectorAll("input")];
@@ -3941,7 +3940,8 @@ function nearbyButtons(enabled) {
 }
 
 function drawNearbyDecks() {
-  const boxes = collection.docs.map(doc => {
+  const docs = !$("reader").hidden && current?.doc?.total ? collection.docs : [];
+  const boxes = docs.map(doc => {
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
@@ -3951,7 +3951,8 @@ function drawNearbyDecks() {
     return label;
   });
   $("nearbyDeckList").replaceChildren(...boxes);
-  $("nearbyDeckPicker").hidden = boxes.length === 1;
+  $("nearbyDeckPicker").hidden = boxes.length < 2;
+  $("nearbySync").hidden = !boxes.length;
 }
 
 function clearNearbyCode() {
@@ -3969,13 +3970,13 @@ function stopNearby() {
   void call("nearby_stop", id).catch(() => {});
 }
 
-async function applyNearbyStudy(open, doc, state) {
+async function applyNearbyStudy(open, doc) {
   const info = await call("metadata", doc.id, open.scope);
   if (collection !== open || !open.docs.includes(doc)) return;
   doc.notes = info.notes;
   doc.position = info.position;
-  doc.bookmarks = Object.fromEntries(Object.entries(state.bookmarks).map(([page, data]) => [page, data[0]]));
-  doc.bookmarkDescriptions = Object.fromEntries(Object.entries(state.bookmarks).map(([page, data]) => [page, data[1]]));
+  doc.bookmarks = info.bookmarks;
+  doc.bookmarkDescriptions = info.bookmarkDescriptions;
   doc.sheets.forEach(sheet => {
     drawPageBookmark(doc, sheet);
     drawMarks(doc, sheet);
@@ -3985,10 +3986,10 @@ async function applyNearbyStudy(open, doc, state) {
   await syncReading();
 }
 
-async function startNearby() {
+async function startNearby(receiving = false) {
   const open = collection;
   const selected = nearbySelection();
-  if (!open || !selected.length) return;
+  if (!receiving && (!open || !selected.length)) return;
   const port = $("nearbyPort");
   if (!port.checkValidity()) {
     $("nearbyConnection").open = true;
@@ -3998,8 +3999,18 @@ async function startNearby() {
   const request = ++nearbyRequest;
   nearbyButtons(false);
   clearNearbyCode();
-  $("nearbyStatus").textContent = selected.length === 1 ? "Preparing the deck…" : "Preparing the selected decks…";
+  $("nearbyOpenReceived").hidden = true;
+  nearbyReceived = null;
+  $("nearbyStatus").textContent = receiving ? "Choose where to save the PDF."
+    : selected.length === 1 ? "Preparing the deck…" : "Preparing the selected decks…";
   try {
+    const destination = receiving ? await call("choose", "folder") : null;
+    if (request !== nearbyRequest) return;
+    if (receiving && !destination) {
+      $("nearbyStatus").textContent = "Choose Receive from phone when you’re ready.";
+      nearbyButtons(true);
+      return;
+    }
     const selectedPort = port.value === "" ? null : port.valueAsNumber;
     if (selectedPort !== (settings.nearbyPort ?? null)) {
       await save("setting", "nearbyPort", selectedPort);
@@ -4007,7 +4018,8 @@ async function startNearby() {
     }
     await writes;
     if (request !== nearbyRequest) return;
-    const session = await call("nearby_start", selected, open.scope, "sync", open.title);
+    const session = receiving ? await call("nearby_receive", destination)
+      : await call("nearby_start", selected, open.scope, "sync", open.title);
     if (request !== nearbyRequest) {
       void call("nearby_stop", session.id).catch(() => {});
       return;
@@ -4035,10 +4047,16 @@ async function startNearby() {
         session.done = true;
         clearInterval(session.timer);
         clearNearbyCode();
-        if (result?.decks) {
+        if (result?.received) {
+          nearbyReceived = result;
+          $("nearbyOpenReceived").hidden = false;
+          $("nearbyStatus").textContent = result.conflicts
+            ? "Received " + result.name + ". Desktop edits were kept where changes conflicted."
+            : "Received " + result.name + " with notes and bookmarks.";
+        } else if (result?.decks) {
           for (const deck of result.decks) {
             const doc = open.docs.find(item => item.id === deck.doc);
-            if (doc && deck.state) await applyNearbyStudy(open, doc, deck.state);
+            if (doc) await applyNearbyStudy(open, doc);
           }
           if (request !== nearbyRequest) return;
           const count = result.decks.length;
@@ -4046,9 +4064,9 @@ async function startNearby() {
           $("nearbyStatus").textContent = !result.complete
             ? "Pairing expired. " + count + " of " + selected.length + " decks completed."
             : count + (conflicts ? " decks synced. Desktop changes were kept where edits conflicted." : " decks synced.");
-        } else if (result?.state) {
+        } else if (result?.synced) {
           const doc = open.docs.find(item => item.id === selected[0]);
-          if (doc) await applyNearbyStudy(open, doc, result.state);
+          if (doc) await applyNearbyStudy(open, doc);
           if (request !== nearbyRequest) return;
           $("nearbyStatus").textContent = result.conflicts
             ? "Synced. Desktop changes were kept where both devices changed the same item."
@@ -4071,6 +4089,8 @@ async function startNearby() {
 }
 
 $("nearbyButton").onclick = () => {
+  nearbyReceived = null;
+  $("nearbyOpenReceived").hidden = true;
   drawNearbyDecks();
   clearNearbyCode();
   nearbyButtons(true);
@@ -4102,6 +4122,13 @@ $("copyNearbyCode").onclick = async () => {
   }
 };
 $("nearbySync").onclick = () => { void startNearby(); };
+$("nearbyReceive").onclick = () => { void startNearby(true); };
+$("nearbyOpenReceived").onclick = () => {
+  if (!nearbyReceived) return;
+  const {received, position} = nearbyReceived;
+  nearbyDialog.close();
+  void openCollection(received, "file", position);
+};
 $("resumeContinue").onclick = () => $("resumeDialog").close("continue");
 $("resumeReset").onclick = () => $("resumeDialog").close("reset");
 $("bookmarkPage").onclick = openBookmark;

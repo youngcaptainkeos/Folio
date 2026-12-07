@@ -1,12 +1,17 @@
 """Merge the portable study state for one PDF without moving local paths or clocks."""
+import base64
+import binascii
 from contextlib import closing
 import json
 import math
 import re
+import uuid
 
 
 COLORS = {"lime", "violet", "aqua", "amber"}
 NOTE_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
+MAX_STUDY_BYTES = 16 * 1024 * 1024
+DIAGRAM_PREFIX = "data:image/jpeg;base64,"
 EMPTY_STATE = {"position": 1, "read": [], "bookmarks": {}, "notes": {}}
 
 
@@ -54,6 +59,17 @@ def validate_state(state, total):
                             "body": string(note.get("body", ""), 24000),
                             "quote": string(note.get("quote", ""), 24000), "rects": rects,
                             "color": color, "annotate": bool(note.get("annotate", True))}
+        image = note.get("image")
+        if image is not None:
+            if not isinstance(image, str) or len(image) > 4 * 1024 * 1024 or not image.startswith(DIAGRAM_PREFIX):
+                raise ValueError("Invalid or oversized diagram capture.")
+            try:
+                image_bytes = base64.b64decode(image[len(DIAGRAM_PREFIX):], validate=True)
+            except binascii.Error as error:
+                raise ValueError("Invalid diagram capture.") from error
+            if not image_bytes.startswith(b"\xff\xd8\xff") or not image_bytes.endswith(b"\xff\xd9"):
+                raise ValueError("Invalid diagram capture.")
+            clean_notes[key]["image"] = image
     return {"position": page_number(state.get("position")), "read": sorted({page_number(page) for page in read}),
             "bookmarks": clean_bookmarks, "notes": clean_notes}
 
@@ -90,6 +106,15 @@ def merge_state(desktop, mobile, baseline=None):
     return merged, conflicts
 
 
+def rename_notes(state, names):
+    if state is None or not names:
+        return state
+    return {**state, "notes": {
+        names.get(key, key): {**note, "id": names.get(key, key)}
+        for key, note in state["notes"].items()
+    }}
+
+
 def exchange_state(study, doc, scope, total, mobile, baseline=None):
     incoming = validate_state(mobile, total)
     previous = validate_state(baseline, total) if baseline is not None else None
@@ -102,16 +127,23 @@ def exchange_state(study, doc, scope, total, mobile, baseline=None):
                        "SELECT page, title, description FROM bookmarks WHERE doc = ? AND page BETWEEN 1 AND ?",
                        (doc, total))}, "notes": {}}
         for key, data in db.execute("SELECT id, data FROM notes WHERE doc = ? AND page BETWEEN 1 AND ?", (doc, total)):
-            note = json.loads(data)
-            if not note.get("image"):
-                desktop["notes"][key] = note
+            desktop["notes"][key] = json.loads(data)
         desktop = validate_state(desktop, total)
-        merged, conflicts = merge_state(desktop, incoming, previous)
 
-        # IDs are globally unique in the desktop database. An incoming ID cannot replace another deck's note.
+        # A PDF saved under another path needs its own IDs for notes that already exist on this desktop.
+        incoming_keys = incoming["notes"].keys() | (previous or EMPTY_STATE)["notes"].keys()
+        aliases = {key: uuid.uuid5(uuid.NAMESPACE_URL, f"folio:{doc}:{key}").hex
+                   for key in incoming_keys - desktop["notes"].keys()
+                   if db.execute("SELECT 1 FROM notes WHERE id = ?", (key,)).fetchone()}
+        incoming = rename_notes(incoming, aliases)
+        previous = rename_notes(previous, aliases)
+        merged, conflicts = merge_state(desktop, incoming, previous)
+        mobile_state = rename_notes(merged, {value: key for key, value in aliases.items()})
+        if len(json.dumps(mobile_state, ensure_ascii=False).encode("utf-8")) > MAX_STUDY_BYTES - 1024:
+            raise ValueError("This deck has too much study data to transfer.")
         for key in merged["notes"].keys() - desktop["notes"].keys():
             if db.execute("SELECT 1 FROM notes WHERE id = ?", (key,)).fetchone():
-                raise ValueError("One of the incoming notes conflicts with an existing note.")
+                raise ValueError("One of the incoming notes conflicts with another deck.")
         if merged["position"] != desktop["position"]:
             db.execute("""
                 INSERT INTO reached (path, doc, page, last_page) VALUES (?, ?, ?, ?)
@@ -134,4 +166,4 @@ def exchange_state(study, doc, scope, total, mobile, baseline=None):
             ON CONFLICT(id) DO UPDATE SET page = excluded.page, data = excluded.data
         """, [(doc, key, note["page"], json.dumps(note, ensure_ascii=False))
               for key, note in new.items() if note != old.get(key)])
-    return merged, conflicts
+    return mobile_state, conflicts

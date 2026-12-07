@@ -539,10 +539,11 @@ public final class ReaderActivity extends Activity {
 
     private void showReceive() {
         if (busy) return;
+        persistReadingPosition();
         EditText code = field("Pairing code", "", 2048);
         code.setSingleLine(true);
         LinearLayout content = column();
-        content.addView(text("Open a PDF on your computer and choose Nearby. Keep both devices on the same Wi-Fi or hotspot.", 15));
+        content.addView(text("Open Nearby on the desktop to send or receive a PDF. Keep both devices on the same Wi-Fi or hotspot.", 15));
         content.addView(code);
         dialog().setTitle("Nearby").setView(content)
                 .setNegativeButton("Cancel", null)
@@ -615,6 +616,13 @@ public final class ReaderActivity extends Activity {
                 });
                 return;
             }
+            if ("upload".equals(preview.getString("mode"))) {
+                List<StudyLibrary.Document> files = library.list();
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) chooseNearbyUpload(peer, preview.optString("name"), files);
+                });
+                return;
+            }
             JSONArray decks = preview.optJSONArray("decks");
             String details = "Notes, bookmarks, highlights and reading progress are included.";
             String message = decks == null ? details : decks.length() + " decks. " + details;
@@ -625,6 +633,55 @@ public final class ReaderActivity extends Activity {
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Receive", (dialog, button) -> receiveNearby(peer))
                         .show();
+            });
+        });
+    }
+
+    private void chooseNearbyUpload(NearbyClient peer, String folder, List<StudyLibrary.Document> files) {
+        if (files.isEmpty()) {
+            dialog().setTitle("Send to desktop").setMessage("Open a PDF in Folio before sending it.")
+                    .setPositiveButton("Done", null).show();
+            return;
+        }
+        String[] names = new String[files.size()];
+        int selected = -1;
+        for (int i = 0; i < files.size(); i++) {
+            names[i] = files.get(i).title;
+            if (!demo && document != null && document.id.equals(files.get(i).id)) selected = i;
+        }
+        int[] choice = {selected};
+        AlertDialog picker = dialog().setTitle(folder.isEmpty() ? "Send to desktop" : "Send to " + folder)
+                .setSingleChoiceItems(names, selected, (ignored, index) -> {
+                    choice[0] = index;
+                    ((AlertDialog) ignored).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                }).setNegativeButton("Cancel", null)
+                .setPositiveButton("Send with notes", (ignored, which) -> sendNearby(peer, files.get(choice[0])))
+                .show();
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(selected >= 0);
+    }
+
+    private void sendNearby(NearbyClient peer, StudyLibrary.Document selected) {
+        Toast.makeText(this, "Sending PDF, notes and bookmarks…", Toast.LENGTH_SHORT).show();
+        background(() -> {
+            int conflicts = peer.send(library, selected);
+            StudyLibrary.Document updated = library.load(selected.id);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!demo && updated != null && document != null && document.id.equals(updated.id)) {
+                    for (int i = 0; i < collection.size(); i++) {
+                        if (collection.get(i).id.equals(updated.id)) {
+                            collection = new ArrayList<>(collection);
+                            collection.set(i, updated);
+                            break;
+                        }
+                    }
+                    int page = currentPage;
+                    screen();
+                    open(updated, page);
+                }
+                String result = conflicts == 0 ? "Sent PDF, notes and bookmarks." :
+                        "Sent. Desktop edits were kept where changes conflicted.";
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -787,10 +844,12 @@ public final class ReaderActivity extends Activity {
         if (readingOnly) return row;
         if (bookmark != null && !hasMargin) addSpaced(row, bookmarkCard(bookmark, number), 6);
         for (JSONObject note : notes) {
-            if (note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
-                String title = note.optString("body");
-                addSpaced(row, recentCard(title.isEmpty() ? "Page note" : title, note.optString("quote"),
-                        () -> editNote(number, note)), 6);
+            boolean diagram = note.has("image");
+            if (diagram || note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
+                String body = note.optString("body");
+                String title = body.isEmpty() ? (diagram ? "Diagram capture" : "Page note") : body;
+                addSpaced(row, recentCard(title, note.optString("quote"),
+                        () -> { if (diagram) showDiagram(number, note); else editNote(number, note); }), 6);
             }
         }
         return row;
@@ -1042,6 +1101,43 @@ public final class ReaderActivity extends Activity {
             refreshPageAnnotations();
         });
         dialog.show();
+    }
+
+    private void showDiagram(int page, JSONObject note) {
+        String prefix = "data:image/jpeg;base64,";
+        String image = note.optString("image");
+        if (!image.startsWith(prefix)) {
+            showError(new IOException("The diagram couldn’t be opened."));
+            return;
+        }
+        try {
+            byte[] encoded = android.util.Base64.decode(image.substring(prefix.length()), android.util.Base64.DEFAULT);
+            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.length, options);
+            if (options.outWidth <= 0 || options.outHeight <= 0) throw new IOException("The diagram couldn’t be opened.");
+            options.inJustDecodeBounds = false;
+            options.inSampleSize = 1;
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1600) {
+                options.inSampleSize *= 2;
+            }
+            android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(encoded, 0, encoded.length, options);
+            if (bitmap == null) throw new IOException("The diagram couldn’t be opened.");
+            ImageView preview = new ImageView(this);
+            preview.setImageBitmap(bitmap);
+            preview.setAdjustViewBounds(true);
+            preview.setMaxHeight(dp(420));
+            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            preview.setContentDescription("Captured diagram");
+            LinearLayout content = column();
+            content.addView(preview, new LinearLayout.LayoutParams(-1, -2));
+            String body = note.optString("body");
+            if (!body.isEmpty()) addSpaced(content, text(body, 14), 8);
+            dialog().setTitle("Diagram capture").setView(content).setNegativeButton("Done", null)
+                    .setNeutralButton("Edit note", (ignored, which) -> editNote(page, note)).show();
+        } catch (IllegalArgumentException | IOException error) {
+            showError(error);
+        }
     }
 
     private void editNote(int number, JSONObject existing) {

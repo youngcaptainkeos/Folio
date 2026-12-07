@@ -16,8 +16,11 @@ class NearbyStateTest(unittest.TestCase):
         self.assertEqual(conflicts, 2)
         self.assertEqual(merge_state(merged, merged, merged), (merged, 0))
 
-    def test_validates_pages_and_excludes_images(self):
+    def test_validates_pages_and_diagram_captures(self):
         with self.assertRaises(ValueError):
             validate_state({**EMPTY_STATE, "read": [4]}, 3)
-        clean = validate_state({**EMPTY_STATE, "notes": {"new": {"id": "new", "page": 1, "image": "data"}}}, 3)
-        self.assertNotIn("image", clean["notes"]["new"])
+        with self.assertRaises(ValueError):
+            validate_state({**EMPTY_STATE, "notes": {"new": {"id": "new", "page": 1, "image": "data"}}}, 3)
+        image = "data:image/jpeg;base64,/9j/2Q=="
+        clean = validate_state({**EMPTY_STATE, "notes": {"new": {"id": "new", "page": 1, "image": image}}}, 3)
+        self.assertEqual(clean["notes"]["new"]["image"], image)

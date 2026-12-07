@@ -57,6 +57,9 @@ final class PdfPageView extends View {
             JSONArray marks = note.optJSONArray("rects");
             if (marks == null) continue;
             paint.setColor(highlightColor(note.optString("color")));
+            boolean diagram = note.has("image");
+            paint.setStyle(diagram ? Paint.Style.STROKE : Paint.Style.FILL);
+            if (diagram) paint.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
             for (int i = 0; i < marks.length(); i++) {
                 JSONArray rect = marks.optJSONArray(i);
                 if (rect == null || rect.length() != 4) continue;
@@ -68,6 +71,7 @@ final class PdfPageView extends View {
                 canvas.drawRect(x, y, x + w, y + h, paint);
             }
         }
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private static int highlightColor(String color) {
