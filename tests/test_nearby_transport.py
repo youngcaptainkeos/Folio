@@ -1,0 +1,63 @@
+import base64
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import ssl
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import study
+from nearby import Session
+from nearby_state import EMPTY_STATE
+
+
+class NearbyTransportTest(unittest.TestCase):
+    def test_pinned_pdf_and_repeatable_two_way_sync(self):
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            self.skipTest("Desktop build has no TLS identity dependency")
+        with tempfile.TemporaryDirectory() as folder, patch.object(study, "STATE", Path(folder)):
+            service = study.Study()
+            service.page_sizes = lambda _: [(400, 300), (400, 300)]
+            file = Path(__file__).resolve().parents[1] / "ui/demo-01.pdf"
+            group = service.collection(file, "file")
+            doc = group["docs"][0]["id"]
+            scope = group["scope"]
+            service.bookmark(doc, 1, "Desktop")
+            service.progress(doc, 1, 250, True, scope)
+            session = Session(service, doc, scope, file, "sync", "peer", ["127.0.0.1"], host="127.0.0.1")
+            try:
+                pairing = json.loads(base64.urlsafe_b64decode(session.code.split(":")[1]))
+
+                def request(method, path, payload=None, authorized=True):
+                    connection = http.client.HTTPSConnection("127.0.0.1", pairing["port"],
+                        timeout=5, context=ssl._create_unverified_context())
+                    try:
+                        connection.connect()
+                        peer = connection.sock.getpeercert(binary_form=True)
+                        self.assertEqual(hashlib.sha256(peer).hexdigest(), pairing["fingerprint"])
+                        headers = {"Authorization": "Bearer " + pairing["key"]} if authorized else {}
+                        connection.request(method, path, payload, headers)
+                        response = connection.getresponse()
+                        return response.status, response.read()
+                    finally:
+                        connection.close()
+
+                self.assertEqual(request("GET", "/v1/hello", authorized=False)[0], 403)
+                status, data = request("GET", "/v1/document")
+                self.assertEqual(status, 200)
+                self.assertEqual(data, file.read_bytes())
+                payload = json.dumps({"document": session.manifest["document"], "state": {
+                    **EMPTY_STATE, "position": 2, "read": [2],
+                    "notes": {"phone-note": {"id": "phone-note", "page": 2, "body": "Study on the train"}}}})
+                status, data = request("POST", "/v1/sync", payload)
+                self.assertEqual(status, 200)
+                self.assertEqual(request("POST", "/v1/sync", payload), (status, data))
+                self.assertEqual(json.loads(data)["state"]["read"], [1, 2])
+                self.assertEqual(service.reading_status(scope, [(doc, 2)])[doc]["pages"][1], [250, True])
+                self.assertEqual(service.collection_notes([doc])[doc][0]["body"], "Study on the train")
+            finally:
+                session.close()

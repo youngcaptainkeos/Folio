@@ -95,7 +95,7 @@ On Debian-based distributions, install the dependencies and register the launche
 
 ```sh
 sudo apt update
-sudo apt install git python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-utils zenity wmctrl x11-utils libreoffice-impress
+sudo apt install git python3 python3-gi python3-cryptography python3-qrcode gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-utils zenity wmctrl x11-utils libreoffice-impress
 git clone https://github.com/youngcaptainkeos/Folio.git
 cd Folio
 ./Folio --install
