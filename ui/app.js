@@ -61,6 +61,7 @@ const hotkeys = {
   fit: {label:"Fit to width", keys:["Alt+0"], reader:true, run:() => changeZoom(1)},
   deckIndex: {label:"Toggle deck index", keys:["Alt+i"], reader:true, run:toggleDeckIndex},
   hideUi: {label:"Toggle slide-only view", keys:["h"], reader:true, run:() => setControlsHidden(!controlsHidden)},
+  studyPause: {label:"AFK: Pause or resume study time", keys:["k"], reader:true, once:true, run:toggleStudyPause},
   spotifyPrevious: {label:"Spotify: Previous track", keys:["Alt+Shift+j"], once:true, run:() => void refreshSpotify("previous")},
   spotifyToggle: {label:"Spotify: Play or pause", keys:["Alt+Shift+k"], once:true, run:() => void refreshSpotify("toggle")},
   spotifyNext: {label:"Spotify: Next track", keys:["Alt+Shift+l"], once:true, run:() => void refreshSpotify("next")},
@@ -1721,7 +1722,7 @@ function syncStudyPausedDialog() {
 }
 
 $("studyPausedDialog").addEventListener("cancel", event => event.preventDefault());
-$("pauseStudy").onclick = $("pauseStudyProgress").onclick = $("unpauseSession").onclick = () => {
+function toggleStudyPause() {
   if (!collection || resettingClock) return;
   if (activeTab.studyPaused) {
     const elapsed = studyElapsed();
@@ -1736,7 +1737,8 @@ $("pauseStudy").onclick = $("pauseStudyProgress").onclick = $("unpauseSession").
   lastTick = performance.now();
   updateStudyPauseButton();
   updateClocks(true);
-};
+}
+$("pauseStudy").onclick = $("pauseStudyProgress").onclick = $("unpauseSession").onclick = toggleStudyPause;
 
 function updateClocks(forceEstimate = false) {
   if (!collection || document.hidden || $("reader").hidden) return;
@@ -4028,7 +4030,10 @@ $("resetProgressDialog").addEventListener("cancel", event => {
 let editingHotkey;
 function effectiveKeys(action) {
   const custom = settings.hotkeys?.[action];
-  return custom ? [custom] : hotkeys[action].keys;
+  if (custom) return [custom];
+  // Keep an existing custom K binding when upgrading from a version without the AFK shortcut.
+  if (action === "studyPause" && Object.values(settings.hotkeys || {}).includes("k")) return [];
+  return hotkeys[action].keys;
 }
 
 function keyCombination(event) {
@@ -4055,7 +4060,7 @@ function drawHotkeys() {
   $("hotkeysList").innerHTML = Object.entries(hotkeys).map(([action, binding]) =>
     '<div class="settings-row"><span>' + binding.label + '</span><button class="button small hotkey" type="button" ' +
     'data-hotkey="' + action + '" aria-pressed="' + (editingHotkey === action) + '">' +
-    (editingHotkey === action ? "Press keys…" : effectiveKeys(action).map(hotkeyLabel).map(html).join(" / ")) +
+    (editingHotkey === action ? "Press keys…" : effectiveKeys(action).map(hotkeyLabel).map(html).join(" / ") || "Unassigned") +
     "</button></div>").join("");
 }
 
@@ -4075,7 +4080,7 @@ $("hotkeysList").onkeydown = event => {
   if (!editingHotkey || event.target.dataset.hotkey !== editingHotkey) return;
   if (event.key === "Tab") {
     editingHotkey = null;
-    event.target.textContent = effectiveKeys(event.target.dataset.hotkey).map(hotkeyLabel).join(" / ");
+    event.target.textContent = effectiveKeys(event.target.dataset.hotkey).map(hotkeyLabel).join(" / ") || "Unassigned";
     event.target.setAttribute("aria-pressed", false);
     $("hotkeysStatus").textContent = "Shortcut editing cancelled.";
     return;
@@ -4114,7 +4119,14 @@ document.addEventListener("keydown", event => {
     finishCollectionTabDrag(false);
     return;
   }
-  if (document.querySelector?.("dialog[open]")) return;
+  const dialog = document.querySelector?.("dialog[open]");
+  if (dialog) {
+    if (dialog === $("studyPausedDialog") && effectiveKeys("studyPause").includes(keyCombination(event))) {
+      event.preventDefault();
+      if (!event.repeat) toggleStudyPause();
+    }
+    return;
+  }
   if (event.key === "Escape" && !$("focusTimerPanel").inert) {
     event.preventDefault();
     setFocusTimerOpen(false);
