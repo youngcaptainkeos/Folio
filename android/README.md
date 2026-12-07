@@ -12,9 +12,9 @@ Nearby includes notes, diagram captures, highlights, bookmarks, read marks, and 
 
 The first sync combines study data. Later syncs use the last shared state to apply edits and removals. Desktop changes win when both devices change the same item differently. Study timers stay on each device.
 
-Keep the Nearby dialog open on the desktop during the transfer. It shows the desktop addresses and port used for pairing. If Linux reports a Wi-Fi address but Android still can’t connect, try connecting the Linux computer to the phone’s hotspot. Guest Wi-Fi and a desktop firewall can block traffic between devices. No Folio account or online storage is used.
+Transfers continue while the desktop app is running. You can close the Nearby panel and open it again to check progress or cancel. The desktop header shows progress while Nearby is closed. Select the transfer indicator to reopen the panel. Nearby reuses TCP port 38221 by default. If Linux reports a Wi-Fi address but Android still can’t connect, try connecting the Linux computer to the phone’s hotspot. Guest Wi-Fi and a desktop firewall can block traffic between devices. No Folio account or online storage is used.
 
-On Linux, if your firewall blocks Nearby, open **Nearby → Connection settings** and enter the port already allowed by your firewall. Folio remembers your choice when you start a transfer. The firewall rule can be limited to your phone’s Wi-Fi IP on the desktop’s LAN interface.
+On Linux with UFW, open **Nearby → Connection settings**, enter your phone’s Wi-Fi IP, and choose **Allow this phone through UFW**. Approve the system administrator prompt. Folio remembers the port and adds a rule scoped to that phone address and the desktop’s local interface. If you already allowed a port, enter it in **Fixed port** and start a transfer to save it.
 
 ## Build
 

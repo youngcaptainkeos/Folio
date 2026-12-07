@@ -11,14 +11,14 @@ import unittest
 from unittest.mock import patch
 
 import study
-from nearby import ReceiveSession, Session, configured_port, nearby_addresses
+from nearby import Nearby, ReceiveSession, Session, configured_port, nearby_addresses
 from nearby_state import EMPTY_STATE
 
 
 class NearbyAddressTest(unittest.TestCase):
     def test_nearby_port_can_be_configured_for_a_firewall_rule(self):
         with patch.dict("os.environ", {"FOLIO_NEARBY_PORT": ""}):
-            self.assertEqual(configured_port(), 0)
+            self.assertEqual(configured_port(), 38221)
         with patch.dict("os.environ", {"FOLIO_NEARBY_PORT": "38221"}):
             self.assertEqual(configured_port(), 38221)
             self.assertEqual(configured_port(43571), 43571)
@@ -48,6 +48,31 @@ class NearbyAddressTest(unittest.TestCase):
             self.assertEqual(nearby_addresses(), ["192.168.1.11"])
 
 
+    def test_firewall_rule_is_limited_to_one_phone_on_its_lan_interface(self):
+        from unittest.mock import Mock
+        network = [{"ifname": "wlo1", "addr_info": [
+            {"family": "inet", "local": "192.168.1.101", "prefixlen": 24}]}]
+        settings = Mock()
+        with patch("nearby.sys.platform", "linux"), \
+                patch("nearby.shutil.which", side_effect=lambda arg: "/usr/bin/" + arg), \
+                patch("nearby.linux_ipv4_interfaces", return_value=network), \
+                patch("nearby.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as execute:
+            nearby = Nearby(settings)
+            self.assertEqual(nearby.nearby_allow_phone("192.168.1.17", 38221),
+                             {"port": 38221, "phone": "192.168.1.17"})
+            self.assertEqual(execute.call_args.args[0],
+                             ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/ufw",
+                              "allow", "in", "on", "wlo1", "proto", "tcp",
+                              "from", "192.168.1.17", "to", "192.168.1.101", "port", "38221",
+                              "comment", "Folio Nearby"])
+            settings.setting.assert_any_call("nearbyPort", 38221)
+            with self.assertRaisesRegex(ValueError, "outside"):
+                nearby.nearby_allow_phone("192.168.2.17", 38221)
+            with self.assertRaisesRegex(ValueError, "port"):
+                nearby.nearby_allow_phone("192.168.1.17", 22)
+            self.assertEqual(execute.call_count, 1)
+
+
 class NearbyTransportTest(unittest.TestCase):
     def test_one_pairing_routes_and_completes_selected_decks(self):
         from types import SimpleNamespace
@@ -71,6 +96,9 @@ class NearbyTransportTest(unittest.TestCase):
                 self.assertEqual(session.finish_deck(deck, payload), {"state": EMPTY_STATE, "conflicts": 0})
                 if index == 0:
                     self.assertIsNone(session.status()["result"])
+            progress = session.status()["progress"]
+            self.assertEqual(progress["bytes"], progress["total"])
+            self.assertEqual(progress["direction"], "send")
             self.assertEqual(session.status()["result"], {
                 "decks": [{"doc": doc, "conflicts": 0} for doc in ("first", "second")],
                 "complete": True,
@@ -114,6 +142,7 @@ class NearbyTransportTest(unittest.TestCase):
             self.assertEqual(list(target.iterdir()), [existing])
             reply = upload(session)
             self.assertEqual(reply, upload(session))
+            self.assertEqual(session.status()["progress"], {"direction": "receive", "bytes": len(pdf), "total": len(pdf)})
             sent = target / "Lecture (2).pdf"
             self.assertEqual(existing.read_bytes(), b"original file")
             self.assertEqual(sent.read_bytes(), pdf)

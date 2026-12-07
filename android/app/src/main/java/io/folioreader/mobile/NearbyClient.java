@@ -106,7 +106,7 @@ final class NearbyClient {
                     tlsFailure);
             throw new IOException("Couldn’t connect to the desktop on port " + port + " at "
                     + String.join(", ", hosts)
-                    + ". Keep Nearby open on the desktop. If both devices are on the same Wi-Fi, try a phone hotspot or check the desktop firewall.",
+                    + ". On Linux, open Nearby → Connection settings and allow this phone through UFW. Both devices must be on the same Wi-Fi or hotspot.",
                     failed);
         }
         String mode = manifest.getString("mode");

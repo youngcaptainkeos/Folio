@@ -24,6 +24,11 @@
     <button id="hideUiButton" class="icon" type="button" aria-label="Hide reader controls" title="Hide controls (H). Press Esc to restore." hidden></button>
     <button id="fullscreenButton" class="icon" type="button" aria-label="Full screen" title="Full screen (F)" aria-pressed="false"></button>
     <button id="nearbyButton" class="icon" type="button" aria-label="Nearby" title="Nearby" aria-haspopup="dialog" aria-controls="nearbyDialog"></button>
+    <button id="nearbyTransferPill" class="nearby-transfer-pill" type="button" aria-haspopup="dialog"
+        aria-controls="nearbyDialog" hidden>
+      <span id="nearbyTransferLabel"></span>
+      <progress id="nearbyTransferBar" max="100" aria-label="Nearby transfer progress"></progress>
+    </button>
     <button id="settingsButton" class="icon" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog"></button>
     <div id="spotifyHeaderSlot" class="spotify-slot">
       <div id="spotifyWidget" class="spotify-widget">
@@ -126,9 +131,17 @@
   <details id="nearbyConnection">
     <summary>Connection settings</summary>
     <label for="nearbyPort">Fixed port</label>
-    <input id="nearbyPort" type="number" inputmode="numeric" min="1024" max="65535" step="1" placeholder="Automatic">
-    <p>Use the port already allowed by your firewall. Leave blank for automatic selection.</p>
+    <input id="nearbyPort" type="number" inputmode="numeric" min="1024" max="65535" step="1" placeholder="38221">
+    <p>Folio reuses port 38221 unless you choose a different one.</p>
+    <div id="nearbyFirewallSetup" hidden>
+      <label for="nearbyPhoneAddress">Phone’s Wi-Fi IP</label>
+      <input id="nearbyPhoneAddress" type="text" inputmode="decimal" spellcheck="false" placeholder="192.168.1.17" maxlength="15">
+      <p>Find this address in your phone’s Wi-Fi details.</p>
+      <button id="nearbyAllowPhone" class="button small" type="button">Allow this phone through UFW</button>
+      <p id="nearbyFirewallStatus" role="status"></p>
+    </div>
   </details>
+  <progress id="nearbyPanelBar" max="100" aria-label="Nearby transfer progress" hidden></progress>
   <img id="nearbyQr" alt="Folio nearby pairing QR code" hidden>
   <p id="nearbyAddress" hidden></p>
   <div id="nearbyCodeField" hidden>
@@ -140,6 +153,7 @@
   </div>
   <div class="dialog-actions">
     <button id="nearbyClose" class="button small" type="button">Close</button>
+    <button id="nearbyCancelTransfer" class="button small" type="button" hidden>Cancel transfer</button>
     <button id="nearbySync" class="button small primary" type="button">Send to phone</button>
     <button id="nearbyReceive" class="button small" type="button">Receive from phone</button>
     <button id="nearbyOpenReceived" class="button small primary" type="button" hidden>Open received PDF</button>

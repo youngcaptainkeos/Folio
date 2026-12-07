@@ -19,10 +19,13 @@ import threading
 
 from nearby_state import MAX_STUDY_BYTES, exchange_state, validate_state
 from study import identifier
+from updater import system_environment
 
 
-METHODS = {"nearby_start", "nearby_receive", "nearby_status", "nearby_stop"}
+METHODS = {"nearby_start", "nearby_receive", "nearby_status", "nearby_stop",
+           "nearby_firewall_available", "nearby_allow_phone"}
 LIFETIME = 300
+DEFAULT_NEARBY_PORT = 38221
 MAX_DECKS = 200
 MAX_PDF = 250 * 1024 * 1024
 MAX_STATE = MAX_STUDY_BYTES
@@ -34,19 +37,22 @@ def local_address(address):
     return ip.is_loopback or any(ip in network for network in NETWORKS)
 
 
-def linux_interface_addresses():
-    """Return active IPv4 addresses on hardware interfaces and other interfaces."""
+def linux_ipv4_interfaces():
     if sys.platform != "linux":
-        return [], []
+        return []
     try:
         result = subprocess.run(["ip", "-j", "-4", "address", "show", "up", "scope", "global"],
-                                capture_output=True, text=True, timeout=2, check=True)
-        interfaces = json.loads(result.stdout)
+                                capture_output=True, text=True, timeout=2, check=True,
+                                env=system_environment())
+        return json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return [], []
+        return []
 
+
+def linux_interface_addresses():
+    """Return active IPv4 addresses on hardware interfaces and other interfaces."""
     physical, virtual = [], []
-    for interface in interfaces:
+    for interface in linux_ipv4_interfaces():
         target = physical if Path("/sys/class/net", interface["ifname"], "device").exists() else virtual
         target.extend(info["local"] for info in interface.get("addr_info", [])
                       if info.get("family") == "inet" and "local" in info)
@@ -76,7 +82,7 @@ def nearby_addresses():
 def configured_port(saved_port=None):
     value = saved_port or os.environ.get("FOLIO_NEARBY_PORT")
     if not value:
-        return 0
+        return DEFAULT_NEARBY_PORT
     try:
         port = int(value)
     except ValueError:
@@ -84,6 +90,32 @@ def configured_port(saved_port=None):
     if not 1024 <= port <= 65535:
         raise ValueError("Choose a Nearby port between 1024 and 65535.")
     return port
+
+
+def phone_firewall_interface(phone):
+    try:
+        address = ipaddress.IPv4Address(phone)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Enter the phone’s Wi-Fi IPv4 address.") from error
+    if not any(address in network for network in NETWORKS):
+        raise ValueError("Enter a private Wi-Fi address for your phone.")
+
+    choices = []
+    for interface in linux_ipv4_interfaces():
+        name = interface["ifname"]
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or name.startswith("-"):
+            continue
+        hardware = Path("/sys/class/net", name, "device").exists()
+        for info in interface.get("addr_info", []):
+            if info.get("family") != "inet" or "prefixlen" not in info or "local" not in info:
+                continue
+            subnet = ipaddress.IPv4Interface(f'{info["local"]}/{info["prefixlen"]}')
+            if subnet.ip != address and address in subnet.network:
+                choices.append((hardware, subnet.network.prefixlen, name, str(subnet.ip)))
+    if not choices:
+        raise ValueError("The phone’s address is outside the desktop’s local networks. Check both Wi-Fi connections.")
+    _, _, interface, desktop = max(choices)
+    return interface, str(address), desktop
 
 
 def tls_identity(lifetime=LIFETIME):
@@ -161,7 +193,7 @@ class NearbyHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(deck.info["size"]))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            shutil.copyfileobj(source, self.wfile, 64 * 1024)
+            session.send_pdf(deck, source, self.wfile)
 
     def do_POST(self):
         session = self.server.session
@@ -210,6 +242,7 @@ class TransferDeck:
                      "peer": hashlib.sha256(f"{peer}\0{doc}\0{scope}".encode()).hexdigest()}
         self.result = None
         self.request_fingerprint = None
+        self.sent = 0
 
     def unchanged(self):
         stat = self.file.stat()
@@ -259,6 +292,8 @@ class Session(Pairing):
         self.decks = [TransferDeck(study, doc, scope, file, peer, deck_title)]
         self.decks.extend(TransferDeck(study, item, scope, source, peer, name) for item, source, name in extras)
         self.batch = len(self.decks) > 1
+        self.started = False
+        self.total_bytes = sum(deck.info["size"] for deck in self.decks)
         if len({deck.info["document"] for deck in self.decks}) != len(self.decks):
             raise ValueError("Two selected decks contain the same PDF. Select one copy.")
         lifetime = LIFETIME * 3 if self.batch else LIFETIME
@@ -279,6 +314,20 @@ class Session(Pairing):
                 return self.decks[index]
         return None
 
+    def send_pdf(self, deck, source, output):
+        sent = 0
+        with self.lock:
+            self.started = True
+        while not self.closed:
+            chunk = source.read(64 * 1024)
+            if not chunk:
+                break
+            output.write(chunk)
+            sent += len(chunk)
+            with self.lock:
+                # A retried download cannot count the same bytes twice.
+                deck.sent = max(deck.sent, min(sent, deck.info["size"]))
+
     def finish_deck(self, deck, payload):
         incoming = json.loads(payload)
         if not isinstance(incoming, dict) or incoming.get("document") != deck.info["document"] or not deck.unchanged():
@@ -291,6 +340,8 @@ class Session(Pairing):
                 state, conflicts = exchange_state(self.study, deck.doc, self.scope, deck.total,
                                                   incoming.get("state"), incoming.get("baseline"))
                 deck.result = {"state": state, "conflicts": conflicts}
+                self.started = True
+                deck.sent = deck.info["size"]
                 deck.request_fingerprint = fingerprint
             return deck.result
 
@@ -303,7 +354,9 @@ class Session(Pairing):
                                     for deck in self.decks if deck.result], "complete": complete}
             if not self.batch and complete:
                 result = {"synced": True, "conflicts": self.decks[0].result["conflicts"]}
-            return {"closed": self.closed, "result": result}
+            progress = {"direction": "send", "bytes": sum(deck.sent for deck in self.decks),
+                        "total": self.total_bytes} if self.started else None
+            return {"closed": self.closed, "result": result, "progress": progress}
 
 
 
@@ -357,11 +410,15 @@ class ReceiveSession(Pairing):
         self.reply = None
         self.request_fingerprint = None
         self.upload_lock = threading.Lock()
+        self.total_bytes = 0
+        self.received_bytes = 0
         super().__init__(addresses, host, port, LIFETIME * 3)
 
     def status(self):
         with self.lock:
-            return {"closed": self.closed, "result": self.result}
+            progress = {"direction": "receive", "bytes": self.received_bytes,
+                        "total": self.total_bytes} if self.total_bytes else None
+            return {"closed": self.closed, "result": self.result, "progress": progress}
 
     def upload(self, source, length):
         if not 4 < length <= 4 + MAX_STATE + MAX_PDF:
@@ -370,6 +427,12 @@ class ReceiveSession(Pairing):
             raise ValueError("This pairing is already receiving a PDF.")
         try:
             return self.receive_pdf(source, length)
+        except Exception:
+            with self.lock:
+                if self.result is None:
+                    self.total_bytes = 0
+                    self.received_bytes = 0
+            raise
         finally:
             self.upload_lock.release()
 
@@ -388,6 +451,9 @@ class ReceiveSession(Pairing):
         expected = info["document"]
         name = received_filename(info.get("name"))
         fingerprint = hashlib.sha256(raw).digest()
+        with self.lock:
+            self.total_bytes = size
+            self.received_bytes = 0
         with tempfile.TemporaryDirectory(prefix=".folio-nearby-", dir=self.folder) as work:
             temporary = Path(work) / "received.pdf"
             digest = hashlib.sha256()
@@ -402,6 +468,8 @@ class ReceiveSession(Pairing):
                     digest.update(chunk)
                     output.write(chunk)
                     remaining -= len(chunk)
+                    with self.lock:
+                        self.received_bytes = size - remaining
             if digest.hexdigest() != expected:
                 raise ValueError("The PDF didn’t match the selected file.")
             try:
@@ -514,6 +582,34 @@ class Nearby:
         if session is None or session.id != session_id:
             return {"closed": True}
         return session.status()
+
+    def nearby_firewall_available(self):
+        return bool(sys.platform == "linux" and shutil.which("ufw") and shutil.which("pkexec"))
+
+    def nearby_allow_phone(self, phone, port=None):
+        if not self.nearby_firewall_available():
+            raise ValueError("Firewall setup requires UFW and a graphical PolicyKit prompt on Linux.")
+        if not isinstance(phone, str):
+            raise ValueError("Enter the phone’s Wi-Fi IPv4 address.")
+        if port is None:
+            port = configured_port(self.study.settings().get("nearbyPort"))
+        if type(port) is not int or not 1024 <= port <= 65535:
+            raise ValueError("Choose a Nearby port between 1024 and 65535.")
+        interface, source, desktop = phone_firewall_interface(phone.strip())
+        command = [shutil.which("pkexec"), "--disable-internal-agent", shutil.which("ufw"),
+                   "allow", "in", "on", interface, "proto", "tcp", "from", source,
+                   "to", desktop, "port", str(port), "comment", "Folio Nearby"]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, errors="replace",
+                                    env=system_environment(), timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ValueError("The firewall permission could not be applied.") from error
+        if result.returncode:
+            details = (result.stderr or result.stdout).strip().splitlines()
+            raise ValueError(details[-1][:250] if details else "The firewall permission was not applied.")
+        self.study.setting("nearbyPort", port)
+        self.study.setting("nearbyPhoneAddress", source)
+        return {"port": port, "phone": source}
 
     def nearby_stop(self, session_id):
         with self.lock:

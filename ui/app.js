@@ -3923,7 +3923,35 @@ $("newWindow").onclick = () => {
 const nearbyDialog = $("nearbyDialog");
 let nearbySession = null;
 let nearbyRequest = 0;
+let nearbyPreparing = false;
 let nearbyReceived = null;
+
+let nearbyProgressTimeout;
+
+function showNearbyProgress(label, percent = null, complete = false) {
+  clearTimeout(nearbyProgressTimeout);
+  const pill = $("nearbyTransferPill");
+  pill.hidden = !label;
+  $("nearbyPanelBar").hidden = !label || complete;
+  if (!label) return;
+  $("nearbyTransferLabel").textContent = label;
+  pill.setAttribute("aria-label", label + ". Open Nearby");
+  for (const id of ["nearbyTransferBar", "nearbyPanelBar"]) {
+    if (percent === null) $(id).removeAttribute("value");
+    else $(id).value = percent;
+  }
+  if (complete) nearbyProgressTimeout = setTimeout(() => showNearbyProgress(null), 2500);
+}
+
+function updateNearbyTransfer(progress) {
+  if (!progress?.total) {
+    showNearbyProgress("Waiting for phone");
+    return;
+  }
+  const percent = Math.min(100, Math.floor(progress.bytes * 100 / progress.total));
+  const direction = progress.direction === "receive" ? "Receiving" : "Sending";
+  showNearbyProgress(percent === 100 ? "Finishing transfer…" : direction + " " + percent + "%", percent);
+}
 
 function nearbySelection() {
   return [...$("nearbyDeckList").querySelectorAll('input:checked')].map(box => box.value);
@@ -3963,6 +3991,9 @@ function clearNearbyCode() {
 
 function stopNearby() {
   nearbyRequest += 1;
+  nearbyPreparing = false;
+  $("nearbyCancelTransfer").hidden = true;
+  showNearbyProgress(null);
   if (!nearbySession) return;
   const {id, timer} = nearbySession;
   nearbySession = null;
@@ -3997,6 +4028,9 @@ async function startNearby(receiving = false) {
     return;
   }
   const request = ++nearbyRequest;
+  nearbyPreparing = true;
+  showNearbyProgress("Preparing Nearby…");
+  $("nearbyCancelTransfer").hidden = false;
   nearbyButtons(false);
   clearNearbyCode();
   $("nearbyOpenReceived").hidden = true;
@@ -4007,6 +4041,9 @@ async function startNearby(receiving = false) {
     const destination = receiving ? await call("choose", "folder") : null;
     if (request !== nearbyRequest) return;
     if (receiving && !destination) {
+      nearbyPreparing = false;
+      showNearbyProgress(null);
+      $("nearbyCancelTransfer").hidden = true;
       $("nearbyStatus").textContent = "Choose Receive from phone when you’re ready.";
       nearbyButtons(true);
       return;
@@ -4025,6 +4062,8 @@ async function startNearby(receiving = false) {
       return;
     }
     nearbySession = session;
+    nearbyPreparing = false;
+    updateNearbyTransfer(null);
     const expiry = " The code expires in " + session.seconds / 60 + " minutes.";
     $("nearbyStatus").textContent = (session.qr
       ? "In Folio on Android, open Nearby and tap Scan QR."
@@ -4041,15 +4080,27 @@ async function startNearby(receiving = false) {
       $("nearbyQr").hidden = false;
     }
     session.timer = setInterval(async () => {
+      if (session.polling) return;
+      session.polling = true;
       try {
-        const {closed, result} = await call("nearby_status", session.id);
-        if (nearbySession !== session || session.done || (!closed && !result)) return;
+        const {closed, result, progress} = await call("nearby_status", session.id);
+        if (nearbySession !== session || session.done) return;
+        if (!closed && !result) {
+          updateNearbyTransfer(progress);
+          return;
+        }
         session.done = true;
+        if (result?.received || result?.synced || result?.complete) showNearbyProgress("Transfer complete", 100, true);
+        else showNearbyProgress(null);
+        $("nearbyCancelTransfer").hidden = true;
         clearInterval(session.timer);
         clearNearbyCode();
         if (result?.received) {
           nearbyReceived = result;
           $("nearbyOpenReceived").hidden = false;
+          const active = collection?.docs.find(doc => doc.path === result.received);
+          if (active) await applyNearbyStudy(collection, active);
+          if (request !== nearbyRequest) return;
           $("nearbyStatus").textContent = result.conflicts
             ? "Received " + result.name + ". Desktop edits were kept where changes conflicted."
             : "Received " + result.name + " with notes and bookmarks.";
@@ -4072,6 +4123,8 @@ async function startNearby(receiving = false) {
             ? "Synced. Desktop changes were kept where both devices changed the same item."
             : "PDF and study progress synced.";
         } else $("nearbyStatus").textContent = "Pairing expired. Start a new transfer.";
+        if (!nearbyDialog.open && result) tell($("nearbyStatus").textContent);
+        drawNearbyDecks();
         nearbyButtons(true);
       } catch (error) {
         if (nearbySession !== session) return;
@@ -4079,26 +4132,47 @@ async function startNearby(receiving = false) {
         clearNearbyCode();
         $("nearbyStatus").textContent = error.message;
         nearbyButtons(true);
+      } finally {
+        session.polling = false;
       }
-    }, 1000);
+    }, 450);
   } catch (error) {
     if (request !== nearbyRequest) return;
+    nearbyPreparing = false;
+    showNearbyProgress(null);
+    $("nearbyCancelTransfer").hidden = true;
     $("nearbyStatus").textContent = error.message;
     nearbyButtons(true);
   }
 }
 
 $("nearbyButton").onclick = () => {
-  nearbyReceived = null;
+  if (nearbyPreparing || (nearbySession && !nearbySession.done)) {
+    nearbyDialog.showModal();
+    return;
+  }
+  if (nearbyReceived) {
+    drawNearbyDecks();
+    nearbyButtons(true);
+    nearbyDialog.showModal();
+    return;
+  }
   $("nearbyOpenReceived").hidden = true;
   drawNearbyDecks();
   clearNearbyCode();
   nearbyButtons(true);
   $("nearbyPort").value = settings.nearbyPort ?? "";
+  $("nearbyPhoneAddress").value = settings.nearbyPhoneAddress ?? "";
+  $("nearbyFirewallStatus").textContent = "";
+  $("nearbyFirewallSetup").hidden = true;
+  void call("nearby_firewall_available").then(available => {
+    $("nearbyFirewallSetup").hidden = !available;
+  }).catch(() => {});
   $("nearbyConnection").open = false;
   $("nearbyStatus").textContent = "Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.";
   nearbyDialog.showModal();
 };
+$("nearbyTransferPill").onclick = $("nearbyButton").onclick;
 $("nearbySelectAll").onclick = () => {
   const boxes = [...$("nearbyDeckList").querySelectorAll("input")];
   const select = boxes.some(box => !box.checked);
@@ -4107,7 +4181,13 @@ $("nearbySelectAll").onclick = () => {
 };
 $("nearbyDeckList").onchange = () => nearbyButtons(true);
 $("nearbyClose").onclick = () => nearbyDialog.close();
-nearbyDialog.addEventListener("close", stopNearby);
+$("nearbyCancelTransfer").onclick = () => {
+  stopNearby();
+  clearNearbyCode();
+  drawNearbyDecks();
+  nearbyButtons(true);
+  $("nearbyStatus").textContent = "Transfer cancelled.";
+};
 $("nearbyCode").addEventListener("focus", event => event.target.select());
 $("copyNearbyCode").onclick = async () => {
   const field = $("nearbyCode");
@@ -4121,11 +4201,44 @@ $("copyNearbyCode").onclick = async () => {
     if (document.execCommand("copy")) tell("Pairing code copied.");
   }
 };
+$("nearbyAllowPhone").onclick = async () => {
+  const phone = $("nearbyPhoneAddress");
+  const port = $("nearbyPort");
+  const status = $("nearbyFirewallStatus");
+  if (!phone.value.trim()) {
+    status.textContent = "Enter your phone’s Wi-Fi IP address.";
+    phone.focus();
+    return;
+  }
+  if (!port.checkValidity()) {
+    port.reportValidity();
+    return;
+  }
+  const button = $("nearbyAllowPhone");
+  button.disabled = true;
+  status.textContent = "Approve the firewall change in the Linux administrator prompt.";
+  try {
+    const activePort = nearbySession && !nearbySession.done ? nearbySession.port : null;
+    const allowed = await call("nearby_allow_phone", phone.value.trim(),
+      activePort ?? (port.value === "" ? null : port.valueAsNumber));
+    settings.nearbyPort = allowed.port;
+    settings.nearbyPhoneAddress = allowed.phone;
+    port.value = allowed.port;
+    status.textContent = nearbySession && !nearbySession.done
+      ? "Phone allowed. Try this pairing code again."
+      : "Phone allowed. Folio will reuse port " + allowed.port + ".";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 $("nearbySync").onclick = () => { void startNearby(); };
 $("nearbyReceive").onclick = () => { void startNearby(true); };
 $("nearbyOpenReceived").onclick = () => {
   if (!nearbyReceived) return;
   const {received, position} = nearbyReceived;
+  nearbyReceived = null;
   nearbyDialog.close();
   void openCollection(received, "file", position);
 };
