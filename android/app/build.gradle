@@ -1,3 +1,6 @@
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+
 plugins {
     id 'com.android.application' version '8.5.2'
 }
@@ -23,3 +26,26 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+// Package the desktop palette and sample slides alongside the native Android UI.
+def desktopUi = rootProject.layout.projectDirectory.dir('../ui')
+def folioAssets = layout.buildDirectory.dir('generated/folioAssets')
+def prepareFolioAssets = tasks.register('prepareFolioAssets') {
+    inputs.file(desktopUi.file('themes.js'))
+    inputs.files(fileTree(desktopUi.asFile) { include 'demo-*.pdf' })
+    outputs.dir(folioAssets)
+    doLast {
+        def destination = folioAssets.get().asFile
+        def themeScript = desktopUi.file('themes.js').asFile.getText('UTF-8')
+        def themes = new JsonSlurper().parseText(
+                themeScript.substring(themeScript.indexOf('{'), themeScript.lastIndexOf('}') + 1))
+        destination.mkdirs()
+        new File(destination, 'themes.json').setText(JsonOutput.toJson(themes), 'UTF-8')
+        copy {
+            from desktopUi
+            include 'demo-*.pdf'
+            into destination
+        }
+    }
+}
+android.sourceSets.main.assets.srcDir(prepareFolioAssets)

@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - 'android/**'
+      - 'ui/themes.js'
+      - 'ui/demo-*.pdf'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
+      - 'ui/themes.js'
+      - 'ui/demo-*.pdf'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
