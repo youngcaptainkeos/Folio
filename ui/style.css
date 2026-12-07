@@ -268,7 +268,12 @@ h1,h2,p { margin:0; }
 .scroll::-webkit-scrollbar-thumb:hover,.scroll::-webkit-scrollbar-thumb:active {
   border-width:3px; background-color:var(--aux);
 }
-#pages { min-width:max-content; --page-width:600px; padding:17px 20px calc(110px + var(--reading-tail, 0px)); }
+#pages {
+  min-width:max-content; --page-width:600px; --bookmark-rail:0px;
+  --spread-gap:max(clamp(8px,1.2vw,16px),var(--bookmark-rail));
+  padding:17px 20px calc(110px + var(--reading-tail, 0px));
+  padding-inline-start:calc(20px + var(--bookmark-rail));
+}
 .deck-section { margin:0 auto; width:var(--page-width); }
 .deck-divider { display:flex; align-items:center; gap:9px; min-height:32px; margin:8px 0 12px; color:var(--muted); font-size:11px; }
 .deck-divider > span { white-space:nowrap; }
@@ -276,9 +281,9 @@ h1,h2,p { margin:0; }
 .deck-divider::after { content:""; height:1px; background:var(--line); min-width:12px; flex:1; }
 .sheet { width:100%; margin:0 auto 18px; position:relative; }
 .page-spread { display:contents; }
-.dual-pages .page-spread { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(8px,1.2vw,16px); align-items:start; }
+.dual-pages .page-spread { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--spread-gap); align-items:start; }
 .dual-pages .page-spread > .sheet { min-width:0; }
-.dual-pages .page-spread > .sheet:only-child { grid-column:1 / -1; width:calc((100% - clamp(8px,1.2vw,16px))/2); }
+.dual-pages .page-spread > .sheet:only-child { grid-column:1 / -1; width:calc((100% - var(--spread-gap))/2); }
 .dual-pages .sheet.active-page .sheet-face { outline:2px solid var(--focus); outline-offset:1px; }
 .dual-pages .sheet.active-page .sheet-caption { color:var(--ink); }
 .hide-controls .dual-pages .sheet.active-page .sheet-face { outline:none; }
@@ -316,7 +321,8 @@ h1,h2,p { margin:0; }
 .mark:hover,.mark.selected { outline:1px solid var(--mark-line); z-index:1; }
 .sheet-caption { display:flex; justify-content:space-between; align-items:center; padding:6px 2px 0; color:var(--muted); font-size:10px; }
 .page-bookmark {
-  width:fit-content; max-width:min(400px,100%); margin:7px 0 0 auto; padding:7px 9px;
+  position:absolute; inset-block-start:0; inset-inline-end:calc(100% + 10px);
+  width:max-content; max-width:calc(var(--bookmark-rail) - 18px); max-height:100%; overflow:auto; padding:7px 9px;
   border:1px solid var(--line); border-radius:7px; background:var(--surface);
   color:var(--ink); font-size:12px; line-height:1.45; overflow-wrap:anywhere;
 }
@@ -325,13 +331,6 @@ h1,h2,p { margin:0; }
 .page-bookmark strong { display:block; margin-top:4px; }
 .page-bookmark p { margin-top:4px; white-space:pre-wrap; }
 .page-bookmark:focus-visible { outline-offset:-2px; }
-.bookmark-gutters .page-bookmark {
-  position:absolute; inset-block-start:0; inset-inline-start:calc(100% + 10px); margin:0;
-  max-width:min(205px,calc(var(--bookmark-gutter) - 18px)); max-height:100%; overflow:auto;
-}
-.bookmark-gutters.dual-pages .sheet:first-child:not(:only-child) > .page-bookmark {
-  inset-inline-start:auto; inset-inline-end:calc(100% + 10px);
-}
 .placeholder button { margin:12px auto 0; }
 .bookmark { position:absolute; z-index:4; display:flex; align-items:center; padding:4px; gap:3px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 6px 25px var(--shadow); }
 .bookmark button { background:transparent; border:0; border-radius:8px; padding:7px 9px; font-size:12px; white-space:nowrap; }
