@@ -1305,6 +1305,7 @@ function updateHeader() {
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
   updateReadingBack();
   $("notesButton").disabled = !doc?.total;
+  $("nearbyButton").disabled = !doc?.total || doc.type !== "PDF";
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
   $("bookmarkPage").setAttribute("aria-pressed", bookmarked);
@@ -3919,6 +3920,109 @@ $("newWindow").onclick = () => {
   if (current) call("newWindow", {path:current.doc.path, kind:"file", page:current.number,
     scope:collection.scope}).catch(error => tell(error.message));
 };
+const nearbyDialog = $("nearbyDialog");
+let nearbySession = null;
+let nearbyRequest = 0;
+
+function nearbyButtons(enabled) {
+  for (const id of ["nearbyShare", "nearbySync"]) $(id).disabled = !enabled;
+}
+
+function clearNearbyCode() {
+  $("nearbyQr").hidden = $("nearbyCodeField").hidden = true;
+  $("nearbyQr").removeAttribute("src");
+  $("nearbyCode").value = "";
+}
+
+function stopNearby() {
+  nearbyRequest += 1;
+  if (!nearbySession) return;
+  const {id, timer} = nearbySession;
+  nearbySession = null;
+  clearInterval(timer);
+  void call("nearby_stop", id).catch(() => {});
+}
+
+async function applyNearbyStudy(open, doc, state) {
+  const info = await call("metadata", doc.id, open.scope);
+  if (collection !== open || !open.docs.includes(doc)) return;
+  doc.notes = info.notes;
+  doc.position = info.position;
+  doc.bookmarks = Object.fromEntries(Object.entries(state.bookmarks).map(([page, data]) => [page, data[0]]));
+  doc.bookmarkDescriptions = Object.fromEntries(Object.entries(state.bookmarks).map(([page, data]) => [page, data[1]]));
+  doc.sheets.forEach(sheet => {
+    drawPageBookmark(doc, sheet);
+    drawMarks(doc, sheet);
+  });
+  drawBookmarks();
+  updateNotes();
+  await syncReading();
+}
+
+async function startNearby(mode) {
+  const doc = current?.doc;
+  const open = collection;
+  if (!doc || !open) return;
+  const request = ++nearbyRequest;
+  nearbyButtons(false);
+  clearNearbyCode();
+  $("nearbyStatus").textContent = "Preparing the PDF…";
+  try {
+    await writes;
+    const session = await call("nearby_start", doc.id, open.scope, mode);
+    if (request !== nearbyRequest) {
+      void call("nearby_stop", session.id).catch(() => {});
+      return;
+    }
+    nearbySession = session;
+    $("nearbyStatus").textContent = "In Folio on Android, open Nearby and scan this code. It expires in five minutes.";
+    $("nearbyCode").value = session.code;
+    $("nearbyCodeField").hidden = false;
+    if (session.qr) {
+      $("nearbyQr").src = session.qr;
+      $("nearbyQr").hidden = false;
+    }
+    session.timer = setInterval(async () => {
+      try {
+        const {closed, result} = await call("nearby_status", session.id);
+        if (nearbySession !== session || session.done || (!closed && !result)) return;
+        session.done = true;
+        clearInterval(session.timer);
+        clearNearbyCode();
+        if (result?.state) {
+          await applyNearbyStudy(open, doc, result.state);
+          if (request !== nearbyRequest) return;
+          $("nearbyStatus").textContent = result.conflicts
+            ? "Synced. Desktop changes were kept where both devices changed the same item."
+            : "PDF and study progress synced.";
+        } else $("nearbyStatus").textContent = result?.shared ? "PDF sent." : "Pairing expired. Start a new transfer.";
+        nearbyButtons(true);
+      } catch (error) {
+        if (nearbySession !== session) return;
+        stopNearby();
+        clearNearbyCode();
+        $("nearbyStatus").textContent = error.message;
+        nearbyButtons(true);
+      }
+    }, 1000);
+  } catch (error) {
+    if (request !== nearbyRequest) return;
+    $("nearbyStatus").textContent = error.message;
+    nearbyButtons(true);
+  }
+}
+
+$("nearbyButton").onclick = () => {
+  clearNearbyCode();
+  nearbyButtons(true);
+  $("nearbyStatus").textContent = "Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.";
+  nearbyDialog.showModal();
+};
+$("nearbyClose").onclick = () => nearbyDialog.close();
+nearbyDialog.addEventListener("close", stopNearby);
+$("nearbyCode").addEventListener("focus", event => event.target.select());
+$("nearbyShare").onclick = () => { void startNearby("file"); };
+$("nearbySync").onclick = () => { void startNearby("sync"); };
 $("resumeContinue").onclick = () => $("resumeDialog").close("continue");
 $("resumeReset").onclick = () => $("resumeDialog").close("reset");
 $("bookmarkPage").onclick = openBookmark;
