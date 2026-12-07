@@ -114,6 +114,21 @@
   </form>
 </dialog>
 
+<dialog id="nearbyDialog" aria-labelledby="nearbyTitle" aria-describedby="nearbyStatus">
+  <h2 id="nearbyTitle">Nearby</h2>
+  <p id="nearbyStatus" role="status">Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.</p>
+  <img id="nearbyQr" alt="Folio nearby pairing QR code" hidden>
+  <div id="nearbyCodeField" hidden>
+    <label for="nearbyCode">Pairing code</label>
+    <input id="nearbyCode" type="text" readonly spellcheck="false">
+  </div>
+  <div class="dialog-actions">
+    <button id="nearbyClose" class="button small" type="button">Close</button>
+    <button id="nearbyShare" class="button small" type="button">Send PDF only</button>
+    <button id="nearbySync" class="button small primary" type="button">Sync PDF and notes</button>
+  </div>
+</dialog>
+
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">Settings</h2>
   <div class="settings-grid">
@@ -421,6 +436,7 @@
             <span>Rewind me</span>
           </button>
           <button id="newWindow" class="icon" type="button" aria-label="Open deck in a new window" title="Open deck in a new window"></button>
+          <button id="nearbyButton" class="button small" type="button" aria-haspopup="dialog" aria-controls="nearbyDialog" disabled>Nearby</button>
         </div>
         <div class="tool-group tools-right">
           <button id="expandHeader" class="icon" type="button" aria-label="Expand header" title="Expand header" hidden></button>
