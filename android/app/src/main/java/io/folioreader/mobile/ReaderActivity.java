@@ -235,16 +235,27 @@ public final class ReaderActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(5), dp(12), dp(5));
         header.setBackground(style.surface("surface", "line", 0));
+        LinearLayout identity = new LinearLayout(this);
+        identity.setGravity(Gravity.CENTER_VERTICAL);
+        identity.setMinimumHeight(dp(48));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.folio_icon);
-        header.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        identity.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView brand = style.text("folio.", 25, "ink", true);
         brand.setLetterSpacing(-0.06f);
         SpannableString colored = new SpannableString("folio.");
         colored.setSpan(new ForegroundColorSpan(style.color("aux")), 4, 5, 0);
         brand.setText(colored);
-        header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        if (document != null) addControl(header, "Home", this::showLibrary);
+        identity.addView(brand);
+        if (document != null) {
+            identity.setContentDescription("Home");
+            identity.setTooltipText("Home");
+            brand.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            identity.setFocusable(true);
+            identity.setOnClickListener(view -> showLibrary());
+        }
+        header.addView(identity);
+        header.addView(new android.widget.Space(this), new LinearLayout.LayoutParams(0, 1, 1));
         addHeaderIcon(header, R.drawable.ic_phone, "Nearby", this::showReceive);
         addHeaderIcon(header, R.drawable.ic_settings, "Settings", this::showSettings);
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
