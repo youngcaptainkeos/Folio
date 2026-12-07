@@ -70,8 +70,8 @@ def nearby_addresses():
     return list(dict.fromkeys(private))[:5]
 
 
-def configured_port():
-    value = os.environ.get("FOLIO_NEARBY_PORT")
+def configured_port(saved_port=None):
+    value = saved_port or os.environ.get("FOLIO_NEARBY_PORT")
     if not value:
         return 0
     try:
@@ -79,7 +79,7 @@ def configured_port():
     except ValueError:
         port = 0
     if not 1024 <= port <= 65535:
-        raise ValueError("Set FOLIO_NEARBY_PORT to a port between 1024 and 65535.")
+        raise ValueError("Choose a Nearby port between 1024 and 65535.")
     return port
 
 
@@ -291,11 +291,12 @@ class Nearby:
         addresses = nearby_addresses()
         if not addresses:
             raise ValueError("Connect both devices to the same Wi-Fi network or hotspot.")
-        port = configured_port()
+        settings = self.study.settings()
+        port = configured_port(settings.get("nearbyPort"))
         with self.lock:
             if self.session:
                 self.session.close()
-            peer = self.study.settings().get("nearby_device")
+            peer = settings.get("nearby_device")
             if not peer:
                 peer = secrets.token_hex(16)
                 self.study.setting("nearby_device", peer)

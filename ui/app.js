@@ -3966,6 +3966,22 @@ async function startNearby(mode) {
   const doc = current?.doc;
   const open = collection;
   if (!doc || !open) return;
+  const port = $("nearbyPort");
+  if (!port.checkValidity()) {
+    $("nearbyConnection").open = true;
+    port.reportValidity();
+    return;
+  }
+  const selectedPort = port.value === "" ? null : port.valueAsNumber;
+  if (selectedPort !== (settings.nearbyPort ?? null)) {
+    try {
+      await save("setting", "nearbyPort", selectedPort);
+      settings.nearbyPort = selectedPort;
+    } catch (error) {
+      $("nearbyStatus").textContent = error.message;
+      return;
+    }
+  }
   const request = ++nearbyRequest;
   nearbyButtons(false);
   clearNearbyCode();
@@ -4025,6 +4041,8 @@ async function startNearby(mode) {
 $("nearbyButton").onclick = () => {
   clearNearbyCode();
   nearbyButtons(true);
+  $("nearbyPort").value = settings.nearbyPort ?? "";
+  $("nearbyConnection").open = false;
   $("nearbyStatus").textContent = "Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.";
   nearbyDialog.showModal();
 };

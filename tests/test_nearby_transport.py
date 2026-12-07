@@ -20,9 +20,10 @@ class NearbyAddressTest(unittest.TestCase):
             self.assertEqual(configured_port(), 0)
         with patch.dict("os.environ", {"FOLIO_NEARBY_PORT": "38221"}):
             self.assertEqual(configured_port(), 38221)
+            self.assertEqual(configured_port(43571), 43571)
         for value in ("invalid", "1", "65536"):
             with self.subTest(value=value), patch.dict("os.environ", {"FOLIO_NEARBY_PORT": value}):
-                with self.assertRaisesRegex(ValueError, "FOLIO_NEARBY_PORT"):
+                with self.assertRaisesRegex(ValueError, "Nearby port"):
                     configured_port()
 
     def test_linux_uses_lan_address_even_when_vpn_has_default_route(self):
