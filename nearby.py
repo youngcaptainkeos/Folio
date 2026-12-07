@@ -11,6 +11,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -29,20 +30,43 @@ def local_address(address):
     return ip.is_loopback or any(ip in network for network in NETWORKS)
 
 
+def linux_interface_addresses():
+    """Return active IPv4 addresses on hardware interfaces and other interfaces."""
+    if sys.platform != "linux":
+        return [], []
+    try:
+        result = subprocess.run(["ip", "-j", "-4", "address", "show", "up", "scope", "global"],
+                                capture_output=True, text=True, timeout=2, check=True)
+        interfaces = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return [], []
+
+    physical, virtual = [], []
+    for interface in interfaces:
+        target = physical if Path("/sys/class/net", interface["ifname"], "device").exists() else virtual
+        target.extend(info["local"] for info in interface.get("addr_info", [])
+                      if info.get("family") == "inet" and "local" in info)
+    return physical, virtual
+
+
 def nearby_addresses():
-    addresses = set()
+    physical, virtual = linux_interface_addresses()
+    addresses = list(physical)
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             # UDP connect selects the local interface without transmitting a packet.
             probe.connect(("192.0.2.1", 9))
-            addresses.add(probe.getsockname()[0])
+            addresses.append(probe.getsockname()[0])
     except OSError:
         pass
     try:
-        addresses.update(row[4][0] for row in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
+        addresses.extend(row[4][0] for row in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET))
     except OSError:
         pass
-    return sorted(address for address in addresses if local_address(address) and not address.startswith("127."))[:5]
+    addresses.extend(virtual)
+    private = (address for address in addresses
+               if local_address(address) and not address.startswith("127."))
+    return list(dict.fromkeys(private))[:5]
 
 
 def tls_identity():
@@ -257,7 +281,8 @@ class Nearby:
                 self.study.setting("nearby_device", peer)
             self.session = Session(self.study, doc, scope, file, mode, peer, addresses)
             session = self.session
-        return {"id": session.id, "code": session.code, "seconds": LIFETIME, "qr": pairing_qr(session.code)}
+        return {"id": session.id, "code": session.code, "seconds": LIFETIME, "qr": pairing_qr(session.code),
+                "addresses": addresses, "port": session.server.server_port}
 
     def nearby_status(self, session_id):
         session = self.session

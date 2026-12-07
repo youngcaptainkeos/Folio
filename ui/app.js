@@ -3932,7 +3932,7 @@ function nearbyButtons(enabled) {
 }
 
 function clearNearbyCode() {
-  $("nearbyQr").hidden = $("nearbyCodeField").hidden = true;
+  $("nearbyQr").hidden = $("nearbyCodeField").hidden = $("nearbyAddress").hidden = true;
   $("nearbyQr").removeAttribute("src");
   $("nearbyCode").value = "";
 }
@@ -3983,6 +3983,11 @@ async function startNearby(mode) {
       : "Copy the pairing code and paste it into Nearby on Android. The code expires in five minutes.";
     $("nearbyCode").value = session.code;
     $("nearbyCodeField").hidden = false;
+    if (session.addresses?.length && session.port) {
+      $("nearbyAddress").textContent = "Desktop addresses " +
+        session.addresses.map(address => address + ":" + session.port).join(" · ");
+      $("nearbyAddress").hidden = false;
+    }
     if (session.qr) {
       $("nearbyQr").src = session.qr;
       $("nearbyQr").hidden = false;

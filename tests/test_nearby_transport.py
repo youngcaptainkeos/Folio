@@ -4,13 +4,36 @@ import http.client
 import json
 from pathlib import Path
 import ssl
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import study
-from nearby import Session
+from nearby import Session, nearby_addresses
 from nearby_state import EMPTY_STATE
+
+
+class NearbyAddressTest(unittest.TestCase):
+    def test_linux_uses_lan_address_even_when_vpn_has_default_route(self):
+        interfaces = [
+            {"ifname": "tun0", "addr_info": [{"family": "inet", "local": "10.8.0.4"}]},
+            {"ifname": "wlo1", "addr_info": [{"family": "inet", "local": "192.168.1.11"}]},
+            {"ifname": "eno1", "addr_info": [{"family": "inet", "local": "192.168.2.11"}]},
+        ]
+        with patch("nearby.sys.platform", "linux"), patch("nearby.subprocess.run") as run, \
+                patch("nearby.Path.exists", side_effect=[False, True, True]), \
+                patch("nearby.socket.socket") as socket, patch("nearby.socket.getaddrinfo", return_value=[]):
+            run.return_value.stdout = json.dumps(interfaces)
+            socket.return_value.__enter__.return_value.getsockname.return_value = ("10.8.0.4", 0)
+            self.assertEqual(nearby_addresses(), ["192.168.1.11", "192.168.2.11", "10.8.0.4"])
+
+    def test_falls_back_to_default_route_when_ip_is_unavailable(self):
+        with patch("nearby.sys.platform", "linux"), \
+                patch("nearby.subprocess.run", side_effect=subprocess.TimeoutExpired("ip", 2)), \
+                patch("nearby.socket.socket") as socket, patch("nearby.socket.getaddrinfo", return_value=[]):
+            socket.return_value.__enter__.return_value.getsockname.return_value = ("192.168.1.11", 0)
+            self.assertEqual(nearby_addresses(), ["192.168.1.11"])
 
 
 class NearbyTransportTest(unittest.TestCase):
