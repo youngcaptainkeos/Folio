@@ -20,6 +20,7 @@ import java.util.List;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
@@ -81,16 +82,30 @@ final class NearbyClient {
     }
 
     JSONObject preview() throws Exception {
+        IOException failed = null;
+        SSLException tlsFailure = null;
         for (String host : hosts) {
             selectedHost = host;
             try {
                 manifest = json("/v1/hello", null);
                 break;
-            } catch (IOException ignored) {
-                // The desktop can have more than one adapter. Try its other local addresses.
+            } catch (PairingRejected error) {
+                throw error;
+            } catch (SSLException error) {
+                tlsFailure = error;
+            } catch (IOException error) {
+                failed = error;
             }
         }
-        if (manifest == null) throw new IOException("Couldn't reach the paired desktop. Check Wi-Fi and start a new pairing.");
+        if (manifest == null) {
+            if (tlsFailure != null) throw new IOException(
+                    "The desktop answered, but Folio couldn’t verify its connection. Check both devices’ dates and times and generate a fresh QR code.",
+                    tlsFailure);
+            throw new IOException("Couldn’t connect to the desktop on port " + port + " at "
+                    + String.join(", ", hosts)
+                    + ". Keep Nearby open on the desktop. If both devices are on the same Wi-Fi, try a phone hotspot or check the desktop firewall.",
+                    failed);
+        }
         String mode = manifest.getString("mode");
         if (!manifest.getString("document").matches("[0-9a-f]{64}") || !manifest.getString("peer").matches("[0-9a-f]{64}") ||
                 manifest.getLong("size") <= 0 || manifest.getLong("size") > StudyLibrary.MAX_PDF_BYTES ||
@@ -143,9 +158,15 @@ final class NearbyClient {
         connection.setHostnameVerifier((host, session) -> selectedHost.equals(host));
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(3500);
-        connection.setReadTimeout(25000);
+        connection.setReadTimeout("/v1/hello".equals(path) ? 4000 : 25000);
         connection.setRequestProperty("Authorization", "Bearer " + key);
         return connection;
+    }
+
+    private static final class PairingRejected extends IOException {
+        PairingRejected() {
+            super("The desktop rejected this pairing code. Generate a fresh QR code in Nearby.");
+        }
     }
 
     private JSONObject json(String path, JSONObject body) throws Exception {
@@ -161,7 +182,7 @@ final class NearbyClient {
                 try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
             }
             int status = connection.getResponseCode();
-            if (status == 403) throw new IOException("The pairing has expired. Generate a new code.");
+            if (status == 403) throw new PairingRejected();
             InputStream source = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             if (source == null) throw new IOException("The desktop could not complete the transfer.");
             try (InputStream in = source; ByteArrayOutputStream out = new ByteArrayOutputStream()) {

@@ -574,8 +574,22 @@ public final class ReaderActivity extends Activity {
     private void previewNearby(String code) {
         Toast.makeText(this, "Looking for the paired desktop…", Toast.LENGTH_SHORT).show();
         background(() -> {
-            NearbyClient peer = new NearbyClient(code.trim());
-            JSONObject preview = peer.preview();
+            NearbyClient peer;
+            JSONObject preview;
+            try {
+                peer = new NearbyClient(code.trim());
+                preview = peer.preview();
+            } catch (Exception error) {
+                Log.w("Folio", "Nearby pairing failed", error);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    dialog().setTitle("Nearby connection failed").setMessage(error.getMessage())
+                            .setNegativeButton("Close", null)
+                            .setPositiveButton("Try again", (ignored, which) -> showReceive())
+                            .show();
+                });
+                return;
+            }
             boolean sync = "sync".equals(preview.getString("mode"));
             runOnUiThread(() -> {
                 if (isDestroyed()) return;

@@ -10,7 +10,7 @@ The Android preview reads PDFs offline and saves notes, bookmarks, and reading p
 
 Folio uses an encrypted local connection and checks the PDF's SHA-256 digest before opening it. PDFs with identical content are transferred only once. The first sync combines study data. Later syncs use the last shared state to apply edits and removals. Desktop changes win if both devices changed the same item differently. Captured diagrams and study timers stay on the device where they were created.
 
-Transfers run while both apps are open. If the network keeps devices isolated, try a hotspot. No Folio account or online storage is used.
+Keep the Nearby dialog open on the desktop during the transfer. It shows the desktop addresses and port used for pairing. If Linux reports a Wi-Fi address but Android still can’t connect, try connecting the Linux computer to the phone’s hotspot. Guest Wi-Fi and a desktop firewall can block traffic between devices. No Folio account or online storage is used.
 
 ## Build
 
