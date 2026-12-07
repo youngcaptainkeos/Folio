@@ -254,10 +254,22 @@ public final class ReaderActivity extends Activity {
         brand.setText(colored);
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         if (document != null) addControl(header, "Home", this::showLibrary);
-        addControl(header, "Nearby", this::showReceive);
-        Button gear = addControl(header, "⚙", this::showSettings);
-        gear.setContentDescription("Settings");
+        addHeaderIcon(header, R.drawable.ic_phone, "Nearby", this::showReceive);
+        addHeaderIcon(header, R.drawable.ic_settings, "Settings", this::showSettings);
         root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addHeaderIcon(LinearLayout header, int icon, String label, Runnable action) {
+        android.widget.ImageButton button = new android.widget.ImageButton(this);
+        button.setImageResource(icon);
+        button.setColorFilter(style.color("muted"));
+        button.setContentDescription(label);
+        button.setTooltipText(label);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33999999), null,
+                style.surface("surface", null, 10)));
+        button.setOnClickListener(view -> action.run());
+        header.addView(button, new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
     private Button addControl(LinearLayout row, String label, Runnable action) {

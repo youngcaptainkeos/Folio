@@ -28,6 +28,7 @@ const icons = {
   swap: '<path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/>',
   trash: '<path d="M5 7h14m-9-3h4l1 3m-8 0 1 13h8l1-13m-7 4v5m4-5v5"/>',
   export: '<path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-1 3-3 1-3 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 3-3-2-2 1-3-2-3-3 1-2-3Z"/>',
   bookmark: '<path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4Z"/>',
   hideUi: '<path d="M3 12s3-5 9-5c2 0 4 .6 5.5 1.5M21 12s-3 5-9 5c-2 0-4-.6-5.5-1.5M4 20 20 4"/><path d="M10 14a3 3 0 0 0 4-4"/>',
@@ -289,6 +290,7 @@ function showHome() {
   if (headerCollapsed) setHeaderCollapsed(false);
   rememberTab();
   $("reader").hidden = true;
+  $("nearbyButton").disabled = true;
   syncStudyPausedDialog();
   $("home").hidden = false;
   $("homeButton").hidden = !activeTab;
@@ -554,6 +556,7 @@ async function switchCollectionTab(tab) {
     $("home").hidden = $("reader").hidden = true;
     syncStudyPausedDialog();
     $("noteTabView").hidden = false;
+    $("nearbyButton").disabled = true;
     $("homeButton").hidden = false;
     $("homeButton").textContent = "Home";
     for (const id of ["sidebarButton", "hideUiButton", "collapseHeader"]) $(id).hidden = true;
@@ -1305,7 +1308,7 @@ function updateHeader() {
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
   updateReadingBack();
   $("notesButton").disabled = !doc?.total;
-  $("nearbyButton").disabled = !doc?.total || doc.type !== "PDF";
+  $("nearbyButton").disabled = $("reader").hidden || !doc?.total || doc.type !== "PDF";
   $("bookmarkPage").disabled = !doc?.total;
   const bookmarked = Boolean(doc?.bookmarks?.[current?.number]);
   $("bookmarkPage").setAttribute("aria-pressed", bookmarked);
@@ -3144,7 +3147,7 @@ if (typeof ResizeObserver === "function") {
 
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
-  settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
+  nearbyButton:"phone", settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
   collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
   windowMaximize:"maximize", windowClose:"close", spotifyArtworkIcon:"music", spotifyLargeArtworkIcon:"music", spotifyIdle:"music",
