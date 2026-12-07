@@ -13,18 +13,43 @@ import org.json.JSONObject;
 import java.util.List;
 
 final class PdfPageView extends View {
-    private final Bitmap bitmap;
-    private final List<JSONObject> notes;
+    private Bitmap bitmap;
+    private boolean unavailable;
+    private List<JSONObject> notes = java.util.Collections.emptyList();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF bounds = new RectF();
 
-    PdfPageView(Context context, Bitmap bitmap, List<JSONObject> notes) {
+    PdfPageView(Context context) {
         super(context);
+        setBackgroundColor(android.graphics.Color.WHITE);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+    }
+
+    void setBitmap(Bitmap bitmap) {
         this.bitmap = bitmap;
+        invalidate();
+    }
+
+    void setNotes(List<JSONObject> notes) {
         this.notes = notes;
+        invalidate();
+    }
+
+    void setUnavailable(boolean unavailable) {
+        this.unavailable = unavailable;
+        invalidate();
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        if (bitmap == null) {
+            if (unavailable) {
+                paint.setColor(android.graphics.Color.DKGRAY);
+                paint.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("Page unavailable", getWidth() / 2f, getHeight() / 2f, paint);
+            }
+            return;
+        }
         bounds.set(0, 0, getWidth(), getHeight());
         paint.setAlpha(255);
         canvas.drawBitmap(bitmap, null, bounds, paint);
