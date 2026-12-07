@@ -3936,6 +3936,8 @@ function nearbyButtons(enabled) {
   for (const id of ["nearbyShare", "nearbySync"]) $(id).disabled = !available;
   $("nearbyDeckPicker").disabled = !enabled;
   $("nearbyPort").disabled = !enabled;
+  const boxes = [...$("nearbyDeckList").querySelectorAll("input")];
+  $("nearbySelectAll").textContent = boxes.every(box => box.checked) ? "Clear selection" : "Select all";
 }
 
 function drawNearbyDecks() {
@@ -4079,7 +4081,9 @@ $("nearbyButton").onclick = () => {
   nearbyDialog.showModal();
 };
 $("nearbySelectAll").onclick = () => {
-  for (const box of $("nearbyDeckList").querySelectorAll("input")) box.checked = true;
+  const boxes = [...$("nearbyDeckList").querySelectorAll("input")];
+  const select = boxes.some(box => !box.checked);
+  for (const box of boxes) box.checked = select;
   nearbyButtons(true);
 };
 $("nearbyDeckList").onchange = () => nearbyButtons(true);

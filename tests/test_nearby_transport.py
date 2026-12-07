@@ -74,6 +74,14 @@ class NearbyTransportTest(unittest.TestCase):
                 "complete": True,
             })
 
+    def test_batch_sync_rejects_identical_pdf_copies(self):
+        from types import SimpleNamespace
+        file = Path(__file__).resolve().parents[1] / "ui/demo-01.pdf"
+        service = SimpleNamespace(page_sizes=lambda _: [(400, 300)])
+        with self.assertRaisesRegex(ValueError, "same PDF"):
+            Session(service, "first", "scope", file, "sync", "peer", ["127.0.0.1"],
+                    extras=[("second", file, "Second.pdf")])
+
     def test_pinned_pdf_and_repeatable_two_way_sync(self):
         try:
             import cryptography  # noqa: F401

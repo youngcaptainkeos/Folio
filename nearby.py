@@ -214,6 +214,8 @@ class Session:
         self.decks = [TransferDeck(study, doc, scope, file, peer, deck_title)]
         self.decks.extend(TransferDeck(study, item, scope, source, peer, name) for item, source, name in extras)
         self.batch = len(self.decks) > 1
+        if mode == "sync" and len({deck.info["document"] for deck in self.decks}) != len(self.decks):
+            raise ValueError("Two selected decks contain the same PDF. Use Send files, or select one copy for sync.")
         self.lifetime = LIFETIME * 3 if self.batch else LIFETIME
         if self.batch:
             self.manifest = {"name": title or "Nearby decks", "mode": mode,
