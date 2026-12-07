@@ -806,6 +806,9 @@ public final class ReaderActivity extends Activity {
                 adapter.renderNear(list);
             }
         });
+        list.addOnLayoutChangeListener((view, left, top, right, bottom, previousLeft, previousTop, previousRight, previousBottom) -> {
+            if (pageList == list && bottom > top) adapter.renderNear(list);
+        });
         list.post(() -> {
             if (pageList == list) adapter.renderNear(list);
         });
@@ -1080,6 +1083,10 @@ public final class ReaderActivity extends Activity {
     }
 
     private void editBookmark(int number) {
+        if (busy) {
+            showError(new IOException("Wait for the transfer to finish before editing."));
+            return;
+        }
         JSONObject bookmarks = document.state.optJSONObject("bookmarks");
         String key = String.valueOf(number);
         JSONArray old = bookmarks.optJSONArray(key);
@@ -1141,6 +1148,10 @@ public final class ReaderActivity extends Activity {
     }
 
     private void editNote(int number, JSONObject existing) {
+        if (busy) {
+            showError(new IOException("Wait for the transfer to finish before editing."));
+            return;
+        }
         EditText note = field("Page note", existing == null ? "" : existing.optString("body"), 24000);
         AlertDialog.Builder dialog = dialog().setTitle(existing == null ? "Add note" : "Edit note")
                 .setView(note).setNegativeButton("Cancel", null)
@@ -1175,6 +1186,10 @@ public final class ReaderActivity extends Activity {
     }
 
     private void changeState(Operation change) {
+        if (busy) {
+            showError(new IOException("Wait for the transfer to finish before editing."));
+            return;
+        }
         try {
             change.run();
             readingLibrary.save(document);

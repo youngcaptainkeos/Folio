@@ -64,7 +64,7 @@ final class PdfScrollAdapter extends BaseAdapter {
         PageRow() {
             super(activity);
             viewport.setHorizontalScrollBarEnabled(zoom > 1);
-            viewport.addView(page, new FrameLayout.LayoutParams(1, 1));
+            viewport.addView(page, new FrameLayout.LayoutParams(-2, -2));
             viewport.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
                 if (right > left && index >= 0) measurePage(right - left);
             });
@@ -89,11 +89,7 @@ final class PdfScrollAdapter extends BaseAdapter {
         private void measurePage(int width) {
             int desiredWidth = Math.max(1, Math.round(width * zoom));
             int desiredHeight = Math.max(1, Math.round(desiredWidth * ratios[index]));
-            ViewGroup.LayoutParams params = page.getLayoutParams();
-            if (params.width == desiredWidth && params.height == desiredHeight) return;
-            params.width = desiredWidth;
-            params.height = desiredHeight;
-            page.setLayoutParams(params);
+            page.setPageSize(desiredWidth, desiredHeight);
         }
 
         void attachBitmap(Bitmap bitmap) {
@@ -134,7 +130,9 @@ final class PdfScrollAdapter extends BaseAdapter {
 
     private void render(ListView list, int position) {
         rendering = true;
-        int width = Math.min(1800, Math.round(Math.max(1, list.getWidth()) * zoom));
+        int viewportWidth = list.getWidth();
+        if (viewportWidth <= 0) viewportWidth = activity.getResources().getDisplayMetrics().widthPixels;
+        int width = Math.min(1800, Math.round(viewportWidth * zoom));
         worker.execute(() -> {
             Bitmap result = null;
             try (PdfRenderer renderer = StudyLibrary.openPdf(file);

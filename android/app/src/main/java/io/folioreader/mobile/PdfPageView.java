@@ -14,6 +14,8 @@ import java.util.List;
 
 final class PdfPageView extends View {
     private Bitmap bitmap;
+    private int pageWidth = 1;
+    private int pageHeight = 1;
     private boolean unavailable;
     private List<JSONObject> notes = java.util.Collections.emptyList();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -23,6 +25,18 @@ final class PdfPageView extends View {
         super(context);
         setBackgroundColor(android.graphics.Color.WHITE);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+    }
+
+    void setPageSize(int width, int height) {
+        if (pageWidth == width && pageHeight == height) return;
+        pageWidth = width;
+        pageHeight = height;
+        requestLayout();
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // HorizontalScrollView measures its child with an unspecified width.
+        setMeasuredDimension(resolveSize(pageWidth, widthSpec), resolveSize(pageHeight, heightSpec));
     }
 
     void setBitmap(Bitmap bitmap) {
@@ -42,12 +56,11 @@ final class PdfPageView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         if (bitmap == null) {
-            if (unavailable) {
-                paint.setColor(android.graphics.Color.DKGRAY);
-                paint.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
-                paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("Page unavailable", getWidth() / 2f, getHeight() / 2f, paint);
-            }
+            paint.setColor(android.graphics.Color.DKGRAY);
+            paint.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(unavailable ? "Page unavailable" : "Loading page…",
+                    getWidth() / 2f, getHeight() / 2f, paint);
             return;
         }
         bounds.set(0, 0, getWidth(), getHeight());
