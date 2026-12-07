@@ -10,11 +10,21 @@ import unittest
 from unittest.mock import patch
 
 import study
-from nearby import Session, nearby_addresses
+from nearby import Session, configured_port, nearby_addresses
 from nearby_state import EMPTY_STATE
 
 
 class NearbyAddressTest(unittest.TestCase):
+    def test_nearby_port_can_be_configured_for_a_firewall_rule(self):
+        with patch.dict("os.environ", {"FOLIO_NEARBY_PORT": ""}):
+            self.assertEqual(configured_port(), 0)
+        with patch.dict("os.environ", {"FOLIO_NEARBY_PORT": "38221"}):
+            self.assertEqual(configured_port(), 38221)
+        for value in ("invalid", "1", "65536"):
+            with self.subTest(value=value), patch.dict("os.environ", {"FOLIO_NEARBY_PORT": value}):
+                with self.assertRaisesRegex(ValueError, "FOLIO_NEARBY_PORT"):
+                    configured_port()
+
     def test_linux_uses_lan_address_even_when_vpn_has_default_route(self):
         interfaces = [
             {"ifname": "tun0", "addr_info": [{"family": "inet", "local": "10.8.0.4"}]},

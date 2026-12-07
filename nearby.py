@@ -5,6 +5,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -67,6 +68,19 @@ def nearby_addresses():
     private = (address for address in addresses
                if local_address(address) and not address.startswith("127."))
     return list(dict.fromkeys(private))[:5]
+
+
+def configured_port():
+    value = os.environ.get("FOLIO_NEARBY_PORT")
+    if not value:
+        return 0
+    try:
+        port = int(value)
+    except ValueError:
+        port = 0
+    if not 1024 <= port <= 65535:
+        raise ValueError("Set FOLIO_NEARBY_PORT to a port between 1024 and 65535.")
+    return port
 
 
 def tls_identity():
@@ -180,7 +194,7 @@ class NearbyHandler(BaseHTTPRequestHandler):
 
 
 class Session:
-    def __init__(self, study, doc, scope, file, mode, peer, addresses, host="0.0.0.0"):
+    def __init__(self, study, doc, scope, file, mode, peer, addresses, host="0.0.0.0", port=0):
         self.study, self.doc, self.scope, self.file = study, doc, scope, file
         self.signature = (file.stat().st_size, file.stat().st_mtime_ns)
         if not 0 < self.signature[0] <= MAX_PDF:
@@ -204,7 +218,12 @@ class Session:
         self.closed = False
         self.lock = threading.Lock()
         context, fingerprint = tls_identity()
-        self.server = NearbyServer((host, 0), NearbyHandler)
+        try:
+            self.server = NearbyServer((host, port), NearbyHandler)
+        except OSError as error:
+            if port:
+                raise ValueError(f"Couldn’t listen on Nearby port {port}: {error.strerror}.") from error
+            raise
         self.server.context = context
         self.server.session = self
         pairing = {"v": 1, "hosts": addresses, "port": self.server.server_port,
@@ -272,6 +291,7 @@ class Nearby:
         addresses = nearby_addresses()
         if not addresses:
             raise ValueError("Connect both devices to the same Wi-Fi network or hotspot.")
+        port = configured_port()
         with self.lock:
             if self.session:
                 self.session.close()
@@ -279,7 +299,7 @@ class Nearby:
             if not peer:
                 peer = secrets.token_hex(16)
                 self.study.setting("nearby_device", peer)
-            self.session = Session(self.study, doc, scope, file, mode, peer, addresses)
+            self.session = Session(self.study, doc, scope, file, mode, peer, addresses, port=port)
             session = self.session
         return {"id": session.id, "code": session.code, "seconds": LIFETIME, "qr": pairing_qr(session.code),
                 "addresses": addresses, "port": session.server.server_port}

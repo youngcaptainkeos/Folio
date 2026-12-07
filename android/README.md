@@ -12,6 +12,8 @@ Folio uses an encrypted local connection and checks the PDF's SHA-256 digest bef
 
 Keep the Nearby dialog open on the desktop during the transfer. It shows the desktop addresses and port used for pairing. If Linux reports a Wi-Fi address but Android still can’t connect, try connecting the Linux computer to the phone’s hotspot. Guest Wi-Fi and a desktop firewall can block traffic between devices. No Folio account or online storage is used.
 
+On Linux, if your firewall blocks Nearby, you can reuse one TCP port by launching desktop Folio with `FOLIO_NEARBY_PORT=38221 ./Folio` from the repository. Allow that port from your phone’s Wi-Fi IP on the desktop’s LAN interface. Generate a new pairing code after restarting Folio.
+
 ## Build
 
 Build the preview with JDK 17, Gradle 8.7, and Android SDK Platform 34:
