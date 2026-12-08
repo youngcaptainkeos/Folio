@@ -141,6 +141,13 @@
       <p id="nearbyFirewallStatus" role="status"></p>
     </div>
   </details>
+  <details id="nearbyHelp">
+    <summary>Having trouble connecting?</summary>
+    <p>Keep both devices on the same Wi-Fi or hotspot. Guest networks can block device-to-device connections. Start a fresh transfer if the QR code expired.</p>
+    <p id="nearbyHelpPort"></p>
+    <p>If the port is already in use, close the other Folio instance or choose a different fixed port in Connection settings. Start a new transfer to apply the change.</p>
+    <div id="nearbyPlatformHelp"></div>
+  </details>
   <progress id="nearbyPanelBar" max="100" aria-label="Nearby transfer progress" hidden></progress>
   <img id="nearbyQr" alt="Folio nearby pairing QR code" hidden>
   <p id="nearbyAddress" hidden></p>
@@ -159,6 +166,30 @@
     <button id="nearbyOpenReceived" class="button small primary" type="button" hidden>Open received PDF</button>
   </div>
 </dialog>
+
+<template id="nearbyHelp-linux">
+  <h3>Linux</h3>
+  <p>Start a transfer and check that Folio is listening in Terminal.</p>
+  <pre data-nearby-command>ss -ltn 'sport = :PORT'</pre>
+  <p>If you use UFW, try <strong>Connection settings → Allow this phone through UFW</strong>. For manual setup, replace <code>PHONE_IP</code> with the IPv4 address in your phone’s Wi-Fi details.</p>
+  <pre data-nearby-command>sudo ufw status
+sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby'</pre>
+</template>
+
+<template id="nearbyHelp-windows">
+  <h3>Windows</h3>
+  <p>Start a transfer and check the listener in PowerShell.</p>
+  <pre data-nearby-command>Get-NetTCPConnection -LocalPort PORT -State Listen</pre>
+  <p>On your trusted home network, use the <strong>Private</strong> network profile. If Windows Defender Firewall blocks the phone, open PowerShell as administrator and replace <code>PHONE_IP</code> with the IPv4 address in your phone’s Wi-Fi details.</p>
+  <pre data-nearby-command>New-NetFirewallRule -DisplayName "Folio Nearby PORT" -Direction Inbound -Action Allow -Protocol TCP -LocalPort PORT -Profile Private -RemoteAddress "PHONE_IP"</pre>
+</template>
+
+<template id="nearbyHelp-macos">
+  <h3>macOS</h3>
+  <p>Start a transfer and check the listener in Terminal.</p>
+  <pre data-nearby-command>lsof -nP -iTCP:PORT -sTCP:LISTEN</pre>
+  <p>Open <strong>System Settings → Network → Firewall → Options</strong>. Add Folio or set it to <strong>Allow incoming connections</strong>. If macOS asks for local network access, allow Folio in <strong>Privacy &amp; Security → Local Network</strong>.</p>
+</template>
 
 <dialog id="settingsDialog" aria-labelledby="settingsTitle">
   <h2 id="settingsTitle">Settings</h2>

@@ -169,7 +169,7 @@ If you ran Folio directly from an extracted source folder on Windows or macOS, r
 
 ## Features
 
-**Android preview.** Read PDFs offline and send a copy or sync study progress from desktop using **Nearby**. See the [Android preview guide](android/README.md) for pairing and build instructions.
+**Android preview.** Read PDFs offline and send a copy or sync study progress from desktop using **Nearby**. See the [Android preview guide](android/README.md) for installation and pairing and [Nearby troubleshooting](docs/nearby-troubleshooting.md) for firewall and port instructions.
 
 | | |
 | --- | --- |

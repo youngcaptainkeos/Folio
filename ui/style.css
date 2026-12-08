@@ -452,6 +452,11 @@ dialog::backdrop { background:rgba(12,10,20,.62); }
 #nearbyConnection { margin-top:12px; color:var(--muted); font-size:12px; }
 #nearbyConnection summary { cursor:pointer; }
 #nearbyConnection input { width:95px; margin:6px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--raised); }
+#nearbyHelp { margin-top:12px; color:var(--muted); font-size:12px; line-height:1.45; }
+#nearbyHelp summary { cursor:pointer; font-weight:600; color:var(--ink); }
+#nearbyHelp :is(p, h3, pre) { margin:8px 0 0; }
+#nearbyHelp h3 { font-size:13px; color:var(--ink); }
+#nearbyHelp pre { padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:6px; background:var(--raised); color:var(--ink); user-select:text; }
 #nearbyFirewallSetup { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
 #nearbyFirewallSetup input { width:125px; }
 #nearbyFirewallSetup .button { margin-top:6px; }

@@ -23,7 +23,7 @@ from updater import system_environment
 
 
 METHODS = {"nearby_start", "nearby_receive", "nearby_status", "nearby_stop",
-           "nearby_firewall_available", "nearby_allow_phone"}
+           "nearby_firewall_available", "nearby_allow_phone", "nearby_connection_help"}
 LIFETIME = 300
 DEFAULT_NEARBY_PORT = 38221
 MAX_DECKS = 200
@@ -582,6 +582,11 @@ class Nearby:
         if session is None or session.id != session_id:
             return {"closed": True}
         return session.status()
+
+    def nearby_connection_help(self):
+        platform = {"win32": "windows", "darwin": "macos", "linux": "linux"}.get(sys.platform)
+        return {"platform": platform, "port": configured_port(self.study.settings().get("nearbyPort")),
+                "defaultPort": DEFAULT_NEARBY_PORT}
 
     def nearby_firewall_available(self):
         return bool(sys.platform == "linux" and shutil.which("ufw") and shutil.which("pkexec"))

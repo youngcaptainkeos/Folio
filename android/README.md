@@ -2,6 +2,8 @@
 
 The Android preview reads PDFs offline and saves notes, bookmarks, and reading progress on the device. Open a PDF or a folder of PDFs through the system file picker. Folio keeps an app-private copy, so moving the originals leaves the library intact. Scroll vertically through the PDFs in a study folder. Pinch to zoom, tap the page counter in the bottom bar to jump within the current deck, or open **Decks** to jump to another deck. **Bookmarks** opens a list of saved pages and lets you bookmark the current page. Appearance and default zoom are under **Settings**. Try the guided tour to practice on the bundled sample slides.
 
+Download the Android preview APK from [Folio releases](https://github.com/youngcaptainkeos/Folio/releases). It appears on Android as **Folio Test** and updates the previous Folio Test builds in place.
+
 ## Nearby
 
 1. Put your desktop and phone on the same Wi-Fi network or hotspot.
@@ -15,6 +17,8 @@ The first sync combines study data. Later syncs use the last shared state to app
 Transfers continue while the desktop app is running. You can close the Nearby panel and open it again to check progress or cancel. The desktop header shows progress while Nearby is closed. Select the transfer indicator to reopen the panel. Nearby reuses TCP port 38221 by default. If Linux reports a Wi-Fi address but Android still can’t connect, try connecting the Linux computer to the phone’s hotspot. Guest Wi-Fi and a desktop firewall can block traffic between devices. No Folio account or online storage is used.
 
 On Linux with UFW, open **Nearby → Connection settings**, enter your phone’s Wi-Fi IP, and choose **Allow this phone through UFW**. Approve the system administrator prompt. Folio remembers the port and adds a rule scoped to that phone address and the desktop’s local interface. If you already allowed a port, enter it in **Fixed port** and start a transfer to save it.
+
+For connection errors, open **Nearby → Having trouble connecting?** in desktop Folio or read the [Nearby troubleshooting guide](../docs/nearby-troubleshooting.md).
 
 ## Build
 

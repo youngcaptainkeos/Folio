@@ -3953,6 +3953,34 @@ function updateNearbyTransfer(progress) {
   showNearbyProgress(percent === 100 ? "Finishing transfer…" : direction + " " + percent + "%", percent);
 }
 
+let nearbyHelpInfo;
+
+function renderNearbyHelp() {
+  if (!nearbyHelpInfo) return;
+  const activePort = nearbySession && !nearbySession.done ? nearbySession.port : null;
+  const port = activePort ?? (settings.nearbyPort ?? nearbyHelpInfo.port);
+  $("nearbyHelpPort").textContent = "Current TCP port " + port + " · Default " + nearbyHelpInfo.defaultPort;
+  const template = $("nearbyHelp-" + nearbyHelpInfo.platform);
+  const area = $("nearbyPlatformHelp");
+  area.replaceChildren();
+  if (!template) return;
+  const content = template.content.cloneNode(true);
+  for (const command of content.querySelectorAll("[data-nearby-command]")) {
+    command.textContent = command.textContent.replaceAll("PORT", String(port));
+  }
+  area.append(content);
+}
+
+$("nearbyHelp").addEventListener("toggle", async () => {
+  if (!$("nearbyHelp").open) return;
+  try {
+    nearbyHelpInfo = await call("nearby_connection_help");
+    renderNearbyHelp();
+  } catch (error) {
+    $("nearbyHelpPort").textContent = error.message;
+  }
+});
+
 function nearbySelection() {
   return [...$("nearbyDeckList").querySelectorAll('input:checked')].map(box => box.value);
 }
@@ -4063,6 +4091,7 @@ async function startNearby(receiving = false) {
     }
     nearbySession = session;
     nearbyPreparing = false;
+    if ($("nearbyHelp").open) renderNearbyHelp();
     updateNearbyTransfer(null);
     const expiry = " The code expires in " + session.seconds / 60 + " minutes.";
     $("nearbyStatus").textContent = (session.qr
@@ -4169,6 +4198,7 @@ $("nearbyButton").onclick = () => {
     $("nearbyFirewallSetup").hidden = !available;
   }).catch(() => {});
   $("nearbyConnection").open = false;
+  $("nearbyHelp").open = false;
   $("nearbyStatus").textContent = "Open Folio on Android. Keep both devices on the same Wi-Fi or hotspot.";
   nearbyDialog.showModal();
 };
@@ -4224,6 +4254,7 @@ $("nearbyAllowPhone").onclick = async () => {
     settings.nearbyPort = allowed.port;
     settings.nearbyPhoneAddress = allowed.phone;
     port.value = allowed.port;
+    if ($("nearbyHelp").open) renderNearbyHelp();
     status.textContent = nearbySession && !nearbySession.done
       ? "Phone allowed. Try this pairing code again."
       : "Phone allowed. Folio will reuse port " + allowed.port + ".";
