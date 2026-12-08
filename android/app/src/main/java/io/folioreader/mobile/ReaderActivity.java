@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
@@ -924,7 +925,9 @@ public final class ReaderActivity extends Activity {
             heading.setTextColor(style.color("muted"));
             heading.setMaxLines(2);
             heading.setEllipsize(TextUtils.TruncateAt.END);
-            heading.setAccessibilityHeading(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                heading.setAccessibilityHeading(true);
+            }
             row.addView(heading);
         }
         JSONArray bookmark = item.state.optJSONObject("bookmarks").optJSONArray(String.valueOf(number));

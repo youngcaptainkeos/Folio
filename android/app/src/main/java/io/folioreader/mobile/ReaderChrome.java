@@ -4,6 +4,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -66,7 +67,9 @@ final class ReaderChrome {
         header.setPadding(dp(14), 0, dp(8), 0);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = style.text("Decks", 18, "ink", true);
-        title.setAccessibilityHeading(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            title.setAccessibilityHeading(true);
+        }
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(action("Close", close));
         panel.addView(header);
@@ -83,7 +86,9 @@ final class ReaderChrome {
         panel.setPadding(dp(8), dp(10), dp(8), dp(8));
         panel.setBackground(style.surface("surface", "line", 12));
         TextView heading = style.text(title, 16, "ink", true);
-        heading.setAccessibilityHeading(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            heading.setAccessibilityHeading(true);
+        }
         heading.setPadding(dp(8), dp(5), dp(8), dp(7));
         panel.addView(heading);
 
