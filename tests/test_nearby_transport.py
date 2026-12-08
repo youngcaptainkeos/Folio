@@ -118,7 +118,7 @@ class NearbyTransportTest(unittest.TestCase):
                 patch("nearby.tls_identity", return_value=(None, "a" * 64)), \
                 patch("nearby.NearbyServer") as server, patch("nearby.threading.Thread"), patch("nearby.threading.Timer"):
             server.return_value.server_port = 38221
-            target = Path(folder) / "received"
+            target = Path(folder).resolve() / "received"
             target.mkdir()
             existing = target / "Lecture.pdf"
             existing.write_bytes(b"original file")
