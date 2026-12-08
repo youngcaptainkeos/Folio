@@ -2,7 +2,7 @@
 
 The Android preview reads PDFs offline and saves notes, bookmarks, and reading progress on the device. Open a PDF or a folder of PDFs through the system file picker. Folio keeps an app-private copy, so moving the originals leaves the library intact. Scroll vertically through the PDFs in a study folder. Pinch to zoom, tap the page counter in the bottom bar to jump within the current deck, or open **Decks** to jump to another deck. **Bookmarks** opens a list of saved pages and lets you bookmark the current page. Appearance and default zoom are under **Settings**. Try the guided tour to practice on the bundled sample slides.
 
-Download the Android preview APK from [Folio releases](https://github.com/youngcaptainkeos/Folio/releases). It appears on Android as **Folio Test** and updates the previous Folio Test builds in place.
+Download **Android APK** from [Folio releases](https://github.com/youngcaptainkeos/Folio/releases/latest). It appears on Android as **Folio**. If you already have **Folio Test**, install the APK over it to keep your library, notes, and bookmarks.
 
 ## Nearby
 

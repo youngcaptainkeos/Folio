@@ -19,16 +19,14 @@ android {
         applicationId 'io.folioreader.mobile'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName '0.3.3'
-        manifestPlaceholders = [folioLabel: 'Folio']
+        versionCode 9
+        versionName '0.3.4'
     }
 
     buildTypes {
         debug {
+            // Keep upgrades compatible with the builds already installed on phones.
             applicationIdSuffix '.test'
-            versionNameSuffix '-test'
-            manifestPlaceholders = [folioLabel: 'Folio Test']
         }
     }
 
