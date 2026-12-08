@@ -1,6 +1,7 @@
 package io.folioreader.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -9,7 +10,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -105,6 +108,34 @@ final class FolioStyle {
         label.setIncludeFontPadding(false);
         if (bold) label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return label;
+    }
+
+    AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(activity, light
+                ? android.R.style.Theme_Material_Light_Dialog_Alert
+                : android.R.style.Theme_Material_Dialog_Alert) {
+            @Override public AlertDialog show() {
+                AlertDialog dialog = super.show();
+                if (dialog.getWindow() != null) {
+                    dialog.getWindow().setBackgroundDrawable(surface("surface", "line", 14));
+                    tintDialogText(dialog.getWindow().getDecorView());
+                }
+                return dialog;
+            }
+        };
+    }
+
+    private void tintDialogText(View view) {
+        if (view instanceof Button) {
+            Button control = (Button) view;
+            control.setAllCaps(false);
+            control.setTextColor(color("aux"));
+        } else if (view instanceof TextView && !(view instanceof EditText)) {
+            ((TextView) view).setTextColor(color("ink"));
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) tintDialogText(group.getChildAt(i));
+        }
     }
 
     Button button(String label, boolean primary, Runnable action) {

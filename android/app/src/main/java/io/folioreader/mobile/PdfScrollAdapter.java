@@ -13,21 +13,19 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ListView;
 
-import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Executor;
 
 final class PdfScrollAdapter extends BaseAdapter {
     interface PageLayout {
-        View create(int number, PdfPageView page, View viewport);
+        View create(PdfDeckSequence.Deck deck, int number, PdfPageView page, View viewport);
     }
 
     private final Activity activity;
     private final Executor worker;
-    private final File file;
-    private final float[] ratios;
-    private final float zoom;
+    private final PdfDeckSequence sequence;
+    private float zoom;
     private final int horizontalPadding;
     private final PageLayout layout;
     private final Set<Integer> failed = new HashSet<>();
@@ -39,19 +37,18 @@ final class PdfScrollAdapter extends BaseAdapter {
     private boolean rendering;
     private boolean closed;
 
-    PdfScrollAdapter(Activity activity, Executor worker, File file, float[] ratios, float zoom,
+    PdfScrollAdapter(Activity activity, Executor worker, PdfDeckSequence sequence, float zoom,
                      int horizontalPadding, PageLayout layout) {
         this.activity = activity;
         this.worker = worker;
-        this.file = file;
-        this.ratios = ratios;
+        this.sequence = sequence;
         this.zoom = zoom;
         this.horizontalPadding = horizontalPadding;
         this.layout = layout;
     }
 
-    @Override public int getCount() { return ratios.length; }
-    @Override public Integer getItem(int position) { return position + 1; }
+    @Override public int getCount() { return sequence.count(); }
+    @Override public PdfDeckSequence.Deck getItem(int position) { return sequence.at(position); }
     @Override public long getItemId(int position) { return position; }
     @Override public boolean hasStableIds() { return true; }
 
@@ -60,6 +57,8 @@ final class PdfScrollAdapter extends BaseAdapter {
         private final PdfPageView page = new PdfPageView(activity);
         private final HorizontalScrollView viewport = new HorizontalScrollView(activity);
         private Bitmap bound;
+        private float boundZoom;
+        private float ratio;
 
         PageRow() {
             super(activity);
@@ -71,15 +70,20 @@ final class PdfScrollAdapter extends BaseAdapter {
         }
 
         void bind(int position, int width) {
-            boolean changed = index != position;
+            boolean changed = index != position || boundZoom != zoom;
             index = position;
+            boundZoom = zoom;
+            PdfDeckSequence.Deck deck = getItem(position);
+            int number = position - deck.first + 1;
+            ratio = deck.ratios[number - 1];
             if (viewport.getParent() instanceof ViewGroup)
                 ((ViewGroup) viewport.getParent()).removeView(viewport);
             removeAllViews();
             attachBitmap(changed ? cache.get(position) : bound);
             if (bound == null) attachBitmap(cache.get(position));
-            page.setContentDescription("PDF page " + getItem(position));
-            addView(layout.create(getItem(position), page, viewport),
+            viewport.setHorizontalScrollBarEnabled(zoom > 1);
+            page.setContentDescription("PDF page " + number + " of " + deck.count());
+            addView(layout.create(deck, number, page, viewport),
                     new FrameLayout.LayoutParams(-1, -2));
             int viewportWidth = viewport.getWidth() > 0 ? viewport.getWidth() : width;
             measurePage(viewportWidth);
@@ -88,7 +92,7 @@ final class PdfScrollAdapter extends BaseAdapter {
 
         private void measurePage(int width) {
             int desiredWidth = Math.max(1, Math.round(width * zoom));
-            int desiredHeight = Math.max(1, Math.round(desiredWidth * ratios[index]));
+            int desiredHeight = Math.max(1, Math.round(desiredWidth * ratio));
             page.setPageSize(desiredWidth, desiredHeight);
         }
 
@@ -132,11 +136,13 @@ final class PdfScrollAdapter extends BaseAdapter {
         rendering = true;
         int viewportWidth = list.getWidth();
         if (viewportWidth <= 0) viewportWidth = activity.getResources().getDisplayMetrics().widthPixels;
-        int width = Math.min(1800, Math.round(viewportWidth * zoom));
+        int width = Math.min(2000, Math.round(viewportWidth * zoom));
+        float renderZoom = zoom;
+        PdfDeckSequence.Deck deck = getItem(position);
         worker.execute(() -> {
             Bitmap result = null;
-            try (PdfRenderer renderer = StudyLibrary.openPdf(file);
-                 PdfRenderer.Page page = renderer.openPage(position)) {
+            try (PdfRenderer renderer = StudyLibrary.openPdf(deck.file);
+                 PdfRenderer.Page page = renderer.openPage(position - deck.first)) {
                 double scale = Math.min((double) width / page.getWidth(), 2100.0 / page.getHeight());
                 result = Bitmap.createBitmap(Math.max(1, (int) (page.getWidth() * scale)),
                         Math.max(1, (int) (page.getHeight() * scale)), Bitmap.Config.ARGB_8888);
@@ -150,8 +156,9 @@ final class PdfScrollAdapter extends BaseAdapter {
             Bitmap bitmap = result;
             activity.runOnUiThread(() -> {
                 rendering = false;
-                if (closed || activity.isDestroyed()) {
+                if (closed || activity.isDestroyed() || renderZoom != zoom) {
                     if (bitmap != null) bitmap.recycle();
+                    if (!closed && !activity.isDestroyed()) renderNear(list);
                     return;
                 }
                 if (bitmap != null) cache.put(position, bitmap);
@@ -164,6 +171,21 @@ final class PdfScrollAdapter extends BaseAdapter {
                 list.post(() -> renderNear(list));
             });
         });
+    }
+
+    void setZoom(float value) {
+        if (zoom == value) return;
+        zoom = value;
+        cache.evictAll();
+        notifyDataSetChanged();
+    }
+
+    int horizontalOffset(View row) {
+        return row instanceof PageRow ? ((PageRow) row).viewport.getScrollX() : 0;
+    }
+
+    void scrollPageHorizontally(View row, int offset) {
+        if (row instanceof PageRow) ((PageRow) row).viewport.scrollTo(Math.max(0, offset), 0);
     }
 
     void close() {

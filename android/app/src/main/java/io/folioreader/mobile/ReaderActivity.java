@@ -21,6 +21,8 @@ import android.util.Log;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.PopupWindow;
 import android.widget.ImageView;
 import android.widget.AbsListView;
 import android.widget.ListView;
@@ -63,11 +65,19 @@ public final class ReaderActivity extends Activity {
     private LinearLayout root;
     private int pageCount;
     private int currentPage = 1;
-    private float[] pageRatios;
-    private java.io.File readingFile;
+    private PdfDeckSequence readingSequence;
+    private int currentPosition;
+    private int focusedPosition = -1;
     private StudyLibrary readingLibrary;
     private PdfScrollAdapter pageAdapter;
     private ListView pageList;
+    private FrameLayout readerPane;
+    private FrameLayout deckDrawer;
+    private PopupWindow readerPopup;
+    private ReaderChrome chrome;
+    private Button bookmarkAction;
+    private Button readerOptions;
+    private TextView deckTitle;
     private Button pageIndicator;
     private TextView progressText;
     private ProgressBar readingProgress;
@@ -78,7 +88,7 @@ public final class ReaderActivity extends Activity {
     private float zoom = 1;
     private StudyLibrary.Document rewindDocument;
     private int rewindPage;
-    private int renderRequest;
+    private volatile int renderRequest;
     private boolean busy;
 
     @Override public void onCreate(Bundle state) {
@@ -188,10 +198,17 @@ public final class ReaderActivity extends Activity {
     }
 
     private void screen() {
+        if (readerPopup != null) readerPopup.dismiss();
+        readerPopup = null;
+        deckDrawer = null;
+        readerPane = null;
         if (pageAdapter != null) pageAdapter.close();
         pageAdapter = null;
         pageList = null;
         pageIndicator = null;
+        bookmarkAction = null;
+        readerOptions = null;
+        deckTitle = null;
         progressText = null;
         readingProgress = null;
         markRead = null;
@@ -208,6 +225,7 @@ public final class ReaderActivity extends Activity {
         demo = false;
         tourStep = -1;
         collection = new ArrayList<>();
+        readingSequence = null;
         rewindDocument = null;
         readingOnly = false;
         zoom = ReaderSettings.ZOOM_VALUES[ReaderSettings.defaultZoomIndex(settings)];
@@ -369,9 +387,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private AlertDialog.Builder dialog() {
-        return new AlertDialog.Builder(this, style.light
-                ? android.R.style.Theme_Material_Light_Dialog_Alert
-                : android.R.style.Theme_Material_Dialog_Alert);
+        return style.dialog();
     }
 
     private void showSettings() {
@@ -487,6 +503,8 @@ public final class ReaderActivity extends Activity {
     }
 
     private void openCollection(List<StudyLibrary.Document> decks) {
+        persistReadingPosition();
+        readingSequence = null;
         demo = false;
         tourStep = -1;
         collection = decks;
@@ -709,8 +727,11 @@ public final class ReaderActivity extends Activity {
     }
 
     private void open(StudyLibrary.Document selected, int page) {
-        if (selected == document && pageList != null) {
-            pageList.setSelectionFromTop(Math.max(0, Math.min(pageCount - 1, page - 1)), 0);
+        PdfDeckSequence.Deck deck = readingSequence == null ? null : readingSequence.forDocument(selected);
+        if (deck != null && pageList != null) {
+            persistReadingPosition();
+            focusedPosition = PdfDeckSequence.position(deck, page);
+            pageList.setSelectionFromTop(focusedPosition, 0);
             return;
         }
         persistReadingPosition();
@@ -722,59 +743,79 @@ public final class ReaderActivity extends Activity {
     private void showPage(int requested) {
         StudyLibrary.Document selected = document;
         StudyLibrary activeLibrary = demo ? demoLibrary : library;
-        java.io.File file = activeLibrary.pdf(selected.id);
+        List<StudyLibrary.Document> documents = new ArrayList<>(collection);
         int request = ++renderRequest;
         screen();
         if (!readingOnly) addHeader();
-        root.addView(text("Opening document…", 15));
+        root.addView(text("Opening decks…", 15));
         worker.execute(() -> {
-            try (PdfRenderer reader = StudyLibrary.openPdf(file)) {
-                int total = reader.getPageCount();
-                if (total == 0) throw new IOException("The PDF has no readable pages.");
-                float[] sizes = new float[total];
-                for (int i = 0; i < total; i++) {
-                    if (Thread.currentThread().isInterrupted()) return;
-                    try (PdfRenderer.Page page = reader.openPage(i)) {
-                        sizes[i] = (float) page.getHeight() / page.getWidth();
+            PdfDeckSequence sequence = new PdfDeckSequence();
+            int skipped = 0;
+            for (StudyLibrary.Document item : documents) {
+                if (request != renderRequest || Thread.currentThread().isInterrupted()) return;
+                java.io.File file = activeLibrary.pdf(item.id);
+                try (PdfRenderer reader = StudyLibrary.openPdf(file)) {
+                    float[] ratios = new float[reader.getPageCount()];
+                    if (ratios.length == 0) throw new IOException("This PDF is empty.");
+                    for (int i = 0; i < ratios.length; i++) {
+                        if (request != renderRequest || Thread.currentThread().isInterrupted()) return;
+                        try (PdfRenderer.Page page = reader.openPage(i)) {
+                            ratios[i] = (float) page.getHeight() / page.getWidth();
+                        }
                     }
+                    sequence.add(item, file, ratios);
+                } catch (Exception error) {
+                    skipped++;
+                    Log.w("Folio", "Could not open deck", error);
                 }
-                runOnUiThread(() -> {
-                    if (request != renderRequest || isDestroyed()) return;
-                    readingFile = file;
-                    readingLibrary = activeLibrary;
-                    pageRatios = sizes;
-                    pageCount = total;
-                    showReader(Math.max(1, Math.min(total, requested)));
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> {
-                    if (request != renderRequest || isDestroyed()) return;
-                    showLibrary();
-                    showError(error);
-                });
             }
+            int unavailable = skipped;
+            runOnUiThread(() -> {
+                if (request != renderRequest || isDestroyed()) return;
+                if (sequence.count() == 0) {
+                    showLibrary();
+                    showError(new IOException("None of these PDFs could be opened."));
+                    return;
+                }
+                readingSequence = sequence;
+                readingLibrary = activeLibrary;
+                if (sequence.forDocument(selected) == null) {
+                    document = sequence.at(0).document;
+                    showReader(document.state.optInt("position", 1));
+                } else {
+                    showReader(requested);
+                }
+                if (unavailable > 0) Toast.makeText(this, unavailable + " unreadable deck(s) skipped.",
+                        Toast.LENGTH_LONG).show();
+            });
         });
     }
 
     private void showReader(int number) {
+        persistReadingPosition();
+        PdfDeckSequence.Deck deck = readingSequence.forDocument(document);
+        if (deck == null) return;
         screen();
-        currentPage = number;
-        if (!readingOnly) {
-            addHeader();
-            addReaderToolbar();
-        }
-        ListView list = new ListView(this);
+        currentPosition = PdfDeckSequence.position(deck, number);
+        focusedPosition = currentPosition;
+        currentPage = currentPosition - deck.first + 1;
+        pageCount = deck.count();
+        chrome = new ReaderChrome(style);
+        if (!readingOnly) addHeader();
+        ListView list = new ZoomListView(this, zoom, this::pinchZoom);
         list.setDivider(null);
         list.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        list.setPadding(dp(10), dp(8), dp(10), dp(8));
+        list.setPadding(dp(6), dp(4), dp(6), dp(4));
         list.setClipToPadding(false);
-        PdfScrollAdapter adapter = new PdfScrollAdapter(this, worker, readingFile, pageRatios, zoom,
-                dp(20), this::layoutPage);
+        PdfScrollAdapter adapter = new PdfScrollAdapter(this, worker, readingSequence, zoom,
+                dp(12), this::layoutPage);
         pageAdapter = adapter;
         pageList = list;
         list.setAdapter(adapter);
-        list.setSelectionFromTop(number - 1, 0);
-        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        list.setSelectionFromTop(currentPosition, 0);
+        readerPane = new FrameLayout(this);
+        readerPane.addView(list, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(readerPane, new LinearLayout.LayoutParams(-1, 0, 1));
         if (readingOnly) {
             addSpaced(root, button("Show reader controls", () -> {
                 readingOnly = false;
@@ -786,23 +827,26 @@ public final class ReaderActivity extends Activity {
         }
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView ignored, int state) {
-                if (state == SCROLL_STATE_IDLE && pageList == list) persistReadingPosition();
+                if (pageList != list) return;
+                if (state == SCROLL_STATE_TOUCH_SCROLL) focusedPosition = -1;
+                if (state == SCROLL_STATE_IDLE) persistReadingPosition();
             }
 
             @Override public void onScroll(AbsListView ignored, int first, int visible, int total) {
                 if (pageList != list || visible == 0 || list.getHeight() == 0) return;
-                int focusY = list.getPaddingTop() + dp(24);
                 int active = first;
-                for (int index = 0; index < list.getChildCount(); index++) {
-                    if (list.getChildAt(index).getTop() > focusY) break;
-                    active = first + index;
+                if (focusedPosition >= first && focusedPosition < first + visible) {
+                    active = focusedPosition;
+                } else if (!list.canScrollVertically(1) && list.canScrollVertically(-1)) {
+                    active = first + visible - 1;
+                } else {
+                    int focusY = list.getPaddingTop() + dp(24);
+                    for (int index = 0; index < list.getChildCount(); index++) {
+                        if (list.getChildAt(index).getTop() > focusY) break;
+                        active = first + index;
+                    }
                 }
-                if (currentPage != active + 1) {
-                    currentPage = active + 1;
-                    updateReaderControls();
-                }
-                positionHandler.removeCallbacks(saveReadingPosition);
-                positionHandler.postDelayed(saveReadingPosition, 350);
+                selectVisiblePage(active);
                 adapter.renderNear(list);
             }
         });
@@ -813,6 +857,51 @@ public final class ReaderActivity extends Activity {
             if (pageList == list) adapter.renderNear(list);
         });
         updateReaderControls();
+    }
+
+    private void selectVisiblePage(int position) {
+        if (position == currentPosition) return;
+        PdfDeckSequence.Deck visibleDeck = readingSequence.at(position);
+        if (document != visibleDeck.document) persistReadingPosition();
+        document = visibleDeck.document;
+        currentPosition = position;
+        currentPage = position - visibleDeck.first + 1;
+        pageCount = visibleDeck.count();
+        updateReaderControls();
+        positionHandler.removeCallbacks(saveReadingPosition);
+        positionHandler.postDelayed(saveReadingPosition, 350);
+    }
+
+    private void pinchZoom(float newZoom, float focusX, float focusY) {
+        ListView list = pageList;
+        PdfScrollAdapter adapter = pageAdapter;
+        if (list == null || adapter == null) return;
+        int first = list.getFirstVisiblePosition();
+        int index = 0;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            if (list.getChildAt(i).getTop() > focusY) break;
+            index = i;
+        }
+        View anchor = list.getChildAt(index);
+        float scale = newZoom / zoom;
+        zoom = newZoom;
+        if (anchor == null) {
+            adapter.setZoom(zoom);
+            return;
+        }
+        int position = first + index;
+        int top = Math.round(focusY - (focusY - anchor.getTop()) * scale) - list.getPaddingTop();
+        int x = Math.round((adapter.horizontalOffset(anchor) + focusX) * scale - focusX);
+        adapter.setZoom(zoom);
+        list.setSelectionFromTop(position, top);
+        list.post(() -> {
+            if (pageList != list) return;
+            int visible = position - list.getFirstVisiblePosition();
+            if (visible >= 0 && visible < list.getChildCount()) {
+                adapter.scrollPageHorizontally(list.getChildAt(visible), x);
+            }
+            adapter.renderNear(list);
+        });
     }
 
     private void persistReadingPosition() {
@@ -826,67 +915,81 @@ public final class ReaderActivity extends Activity {
         }
     }
 
-    private View layoutPage(int number, PdfPageView page, View viewport) {
+    private View layoutPage(PdfDeckSequence.Deck deck, int number, PdfPageView page, View viewport) {
+        StudyLibrary.Document item = deck.document;
         LinearLayout row = style.column();
-        row.setPadding(0, 0, 0, dp(7));
-        JSONArray bookmark = document.state.optJSONObject("bookmarks").optJSONArray(String.valueOf(number));
-        List<JSONObject> notes = notesForPage(document, number);
+        row.setPadding(0, 0, 0, dp(5));
+        if (!readingOnly && number == 1 && readingSequence.decks().size() > 1) {
+            TextView heading = text(deckName(item.title), 12);
+            heading.setTextColor(style.color("muted"));
+            heading.setMaxLines(2);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setAccessibilityHeading(true);
+            row.addView(heading);
+        }
+        JSONArray bookmark = item.state.optJSONObject("bookmarks").optJSONArray(String.valueOf(number));
+        List<JSONObject> notes = notesForPage(item, number);
         page.setNotes(notes);
+        page.setOnClickListener(view -> {
+            focusedPosition = PdfDeckSequence.position(deck, number);
+            selectVisiblePage(focusedPosition);
+        });
         boolean hasMargin = !readingOnly && bookmark != null
                 && getResources().getConfiguration().screenWidthDp >= 650;
         if (hasMargin) {
             LinearLayout spread = new LinearLayout(this);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(168), -2);
             params.setMarginEnd(dp(10));
-            spread.addView(bookmarkCard(bookmark, number), params);
+            spread.addView(bookmarkCard(item, bookmark, number), params);
             spread.addView(viewport, new LinearLayout.LayoutParams(0, -2, 1));
             row.addView(spread);
         } else {
             row.addView(viewport, new LinearLayout.LayoutParams(-1, -2));
         }
         if (readingOnly) return row;
-        if (bookmark != null && !hasMargin) addSpaced(row, bookmarkCard(bookmark, number), 6);
+        if (bookmark != null && !hasMargin) addSpaced(row, bookmarkCard(item, bookmark, number), 6);
         for (JSONObject note : notes) {
             boolean diagram = note.has("image");
             if (diagram || note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
                 String body = note.optString("body");
                 String title = body.isEmpty() ? (diagram ? "Diagram capture" : "Page note") : body;
                 addSpaced(row, recentCard(title, note.optString("quote"),
-                        () -> { if (diagram) showDiagram(number, note); else editNote(number, note); }), 6);
+                        () -> { if (diagram) showDiagram(item, number, note); else editNote(item, number, note); }), 6);
             }
         }
         return row;
     }
 
-    private void addReaderToolbar() {
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(8), 0, dp(8), 0);
-        toolbar.setBackground(style.surface("surface", null, 0));
-        if (collection.size() > 1) addControl(toolbar, "Decks", this::showDecks);
-        TextView title = text(document.title, 13);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        toolbar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        pageIndicator = addControl(toolbar, "", () -> jumpToPage(currentPage));
-        Button options = addControl(toolbar, "⋯", this::showReaderOptions);
-        options.setContentDescription("Reader options");
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, -2));
+    private String deckName(String title) {
+        String shortTitle = title.replaceFirst("(?i)(?:\\.pptx?)?\\.pdf$", "").replaceAll("_+", " ").trim();
+        return shortTitle.isEmpty() ? title : shortTitle;
     }
 
     private void showDecks() {
-        if (collection.isEmpty()) return;
-        String[] names = new String[collection.size()];
-        for (int i = 0; i < names.length; i++) {
-            StudyLibrary.Document item = collection.get(i);
-            names[i] = item.title + " · " + item.state.optJSONArray("read").length() + " read";
+        if (readerPane == null) return;
+        if (deckDrawer != null) {
+            closeDecks();
+            return;
         }
-        dialog().setTitle("Deck index").setSingleChoiceItems(names, collection.indexOf(document),
-                (list, index) -> {
-                    list.dismiss();
-                    StudyLibrary.Document selected = collection.get(index);
-                    if (selected != document) openWithRewind(selected, selected.state.optInt("position", 1));
-                }).setNegativeButton("Close", null).show();
+        List<ReaderChrome.Entry> entries = new ArrayList<>();
+        for (PdfDeckSequence.Deck deck : readingSequence.decks()) {
+            StudyLibrary.Document item = deck.document;
+            int read = pagesRead(deck);
+            entries.add(new ReaderChrome.Entry(deckName(item.title), read + " / " + deck.count() + " read",
+                    item == document, () -> {
+                        if (item != document) openWithRewind(item, item.state.optInt("position", 1));
+                        else open(item, currentPage);
+                    }));
+        }
+        pageList.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        deckDrawer = chrome.drawer(readerPane, entries, this::closeDecks);
+    }
+
+    private void closeDecks() {
+        if (deckDrawer == null) return;
+        readerPane.removeView(deckDrawer);
+        deckDrawer = null;
+        pageList.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
     private void jumpToPage(int number) {
@@ -912,37 +1015,34 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showReaderOptions() {
-        List<String> options = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        options.add("Bookmarks");
-        actions.add(() -> showAnnotations(true));
-        options.add("All notes");
-        actions.add(() -> showAnnotations(false));
-        options.add("Zoom");
-        actions.add(this::chooseZoom);
-        options.add("Hide reader controls");
-        actions.add(() -> {
+        List<ReaderChrome.Entry> actions = new ArrayList<>();
+        actions.add(new ReaderChrome.Entry("All notes", "", false, () -> showAnnotations(false)));
+        actions.add(new ReaderChrome.Entry("Zoom", Math.round(zoom * 100) + "%", false, this::chooseZoom));
+        actions.add(new ReaderChrome.Entry("Hide reader controls", "", false, () -> {
             readingOnly = true;
             showReader(currentPage);
-        });
-        if (rewindDocument != null) {
-            options.add("Rewind me");
-            actions.add(() -> openWithRewind(rewindDocument, rewindPage));
-        }
-        dialog().setTitle("Reader options").setItems(options.toArray(new String[0]),
-                (ignored, which) -> actions.get(which).run()).show();
+        }));
+        if (rewindDocument != null) actions.add(new ReaderChrome.Entry("Rewind me", "", false,
+                () -> openWithRewind(rewindDocument, rewindPage)));
+        showReaderPopup(readerOptions, "Reader options", actions);
+    }
+
+    private void showReaderPopup(View anchor, String title, List<ReaderChrome.Entry> entries) {
+        closeDecks();
+        if (readerPopup != null) readerPopup.dismiss();
+        readerPopup = chrome.popup(anchor, title, entries);
     }
 
     private void chooseZoom() {
-        String[] labels = ReaderSettings.ZOOM_LABELS;
-        float[] sizes = ReaderSettings.ZOOM_VALUES;
-        int selected = 0;
-        for (int i = 0; i < sizes.length; i++) if (sizes[i] == zoom) selected = i;
-        dialog().setTitle("Zoom").setSingleChoiceItems(labels, selected, (list, index) -> {
-            list.dismiss();
-            zoom = sizes[index];
-            showReader(currentPage);
-        }).setNegativeButton("Close", null).show();
+        List<ReaderChrome.Entry> options = new ArrayList<>();
+        for (int i = 0; i < ReaderSettings.ZOOM_VALUES.length; i++) {
+            float amount = ReaderSettings.ZOOM_VALUES[i];
+            options.add(new ReaderChrome.Entry(ReaderSettings.ZOOM_LABELS[i], "", amount == zoom, () -> {
+                zoom = amount;
+                showReader(currentPage);
+            }));
+        }
+        showReaderPopup(readerOptions, "Zoom", options);
     }
 
     private List<JSONObject> notesForPage(StudyLibrary.Document item, int number) {
@@ -957,44 +1057,44 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showAnnotations(boolean bookmarks) {
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        for (StudyLibrary.Document item : collection) {
+        List<ReaderChrome.Entry> entries = new ArrayList<>();
+        if (bookmarks) {
+            StudyLibrary.Document item = document;
+            int page = currentPage;
+            boolean saved = item.state.optJSONObject("bookmarks").has(String.valueOf(page));
+            entries.add(new ReaderChrome.Entry(saved ? "Edit bookmark" : "Bookmark this page", "",
+                    false, () -> editBookmark(item, page)));
+        }
+        for (PdfDeckSequence.Deck deck : readingSequence.decks()) {
+            StudyLibrary.Document item = deck.document;
+            String name = deckName(item.title);
             if (bookmarks) {
                 JSONObject stored = item.state.optJSONObject("bookmarks");
-                List<Integer> pages = new ArrayList<>();
-                for (Iterator<String> ids = stored.keys(); ids.hasNext();) {
-                    try {
-                        pages.add(Integer.parseInt(ids.next()));
-                    } catch (NumberFormatException error) {
-                        Log.w("Folio", "Ignored an invalid bookmark page", error);
-                    }
-                }
-                java.util.Collections.sort(pages);
-                for (int page : pages) {
+                for (int page = 1; page <= deck.count(); page++) {
                     JSONArray bookmark = stored.optJSONArray(String.valueOf(page));
                     if (bookmark == null) continue;
-                    labels.add(bookmark.optString(0) + "\n" + item.title + " · Page " + page);
-                    actions.add(() -> openWithRewind(item, page));
+                    int target = page;
+                    entries.add(new ReaderChrome.Entry(bookmark.optString(0, "Page " + page),
+                            name + "  ·  Page " + page, item == document && page == currentPage,
+                            () -> openWithRewind(item, target)));
                 }
             } else {
                 for (JSONObject note : notesForPage(item, 0)) {
-                    String body = note.optString("body");
-                    String summary = body.isEmpty() ? note.optString("quote", "Page note") : body;
                     int page = note.optInt("page", 1);
-                    labels.add(summary + "\n" + item.title + " · Page " + page);
-                    actions.add(() -> openWithRewind(item, page));
+                    if (page > deck.count()) continue;
+                    String body = note.optString("body");
+                    String summary = body.isEmpty() ? note.optString("quote") : body;
+                    if (summary.isEmpty()) summary = note.has("image") ? "Diagram capture" : "Page note";
+                    entries.add(new ReaderChrome.Entry(summary, name + "  ·  Page " + page,
+                            item == document && page == currentPage, () -> openWithRewind(item, page)));
                 }
             }
         }
-        String title = bookmarks ? "Bookmarks" : "All notes";
-        AlertDialog.Builder list = dialog().setTitle(title).setNegativeButton("Close", null);
-        if (labels.isEmpty()) list.setMessage(bookmarks ? "No bookmarks yet." : "No notes yet.");
-        else list.setItems(labels.toArray(new String[0]), (ignored, which) -> actions.get(which).run());
-        list.show();
+        if (entries.isEmpty()) entries.add(new ReaderChrome.Entry("No notes yet", "", false, null));
+        showReaderPopup(bookmarks ? bookmarkAction : readerOptions, bookmarks ? "Bookmarks" : "All notes", entries);
     }
 
-    private LinearLayout bookmarkCard(JSONArray bookmark, int number) {
+    private LinearLayout bookmarkCard(StudyLibrary.Document item, JSONArray bookmark, int number) {
         LinearLayout label = card("raised", 12, 12);
         label.addView(style.text("Bookmarked", 12, "aux", true));
         addSpaced(label, style.text(bookmark.optString(0), 15, "ink", true), 5);
@@ -1002,61 +1102,95 @@ public final class ReaderActivity extends Activity {
             addSpaced(label, style.text(bookmark.optString(1), 14, "muted", false), 6);
         }
         label.setFocusable(true);
-        label.setOnClickListener(view -> editBookmark(number));
+        label.setOnClickListener(view -> editBookmark(item, number));
         return label;
     }
 
     private void addReaderDock() {
-        LinearLayout footer = column();
-        progressText = text("", 12);
-        progressText.setGravity(Gravity.CENTER);
-        footer.addView(progressText);
+        LinearLayout footer = style.column();
+        footer.setBackgroundColor(style.color("surface"));
+        View border = new View(this);
+        border.setBackgroundColor(style.color("line"));
+        footer.addView(border, new LinearLayout.LayoutParams(-1, dp(1)));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(dp(12), 0, dp(7), 0);
+        deckTitle = style.text("", 13, "ink", true);
+        deckTitle.setSingleLine(true);
+        deckTitle.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(deckTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        pageIndicator = chrome.action("", () -> jumpToPage(currentPage));
+        info.addView(pageIndicator);
+        footer.addView(info);
+
+        LinearLayout progress = new LinearLayout(this);
+        progress.setGravity(Gravity.CENTER_VERTICAL);
+        progress.setPadding(dp(12), 0, dp(12), dp(2));
         readingProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        readingProgress.setMax(pageCount);
+        readingProgress.setMax(readingSequence.count());
         readingProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(style.color("bar")));
-        readingProgress.setContentDescription("Deck reading progress");
-        footer.addView(readingProgress, new LinearLayout.LayoutParams(-1, dp(3)));
+        readingProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(style.color("line")));
+        readingProgress.setContentDescription("Collection reading progress");
+        progress.addView(readingProgress, new LinearLayout.LayoutParams(0, dp(3), 1));
+        progressText = style.text("", 11, "muted", false);
+        progressText.setPadding(dp(8), 0, 0, 0);
+        progress.addView(progressText);
+        footer.addView(progress);
+
         LinearLayout actions = new LinearLayout(this);
-        markRead = button("Mark read", () -> {
-            changeState(() -> StudyLibrary.toggleRead(document, currentPage));
+        if (readingSequence.decks().size() > 1) addDockAction(actions, chrome.action("Decks", this::showDecks));
+        markRead = chrome.action("Mark read", () -> {
+            changeState(document, () -> StudyLibrary.toggleRead(document, currentPage));
             updateReaderControls();
         });
         addDockAction(actions, markRead);
-        addDockAction(actions, button("Bookmark", () -> editBookmark(currentPage)));
-        addDockAction(actions, button("Add note", () -> editNote(currentPage, null)));
-        addSpaced(footer, actions, 5);
-        footer.setBackground(style.surface("surface", "line", 16));
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
-        layout.setMargins(dp(10), 0, dp(10), dp(8));
-        root.addView(footer, layout);
+        bookmarkAction = chrome.action("Bookmarks", () -> showAnnotations(true));
+        addDockAction(actions, bookmarkAction);
+        addDockAction(actions, chrome.action("Add note", () -> editNote(document, currentPage, null)));
+        readerOptions = chrome.action("⋯", this::showReaderOptions);
+        readerOptions.setContentDescription("Reader options");
+        actions.addView(readerOptions, new LinearLayout.LayoutParams(dp(48), -2));
+        footer.addView(actions);
+        root.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private int pagesRead(PdfDeckSequence.Deck deck) {
+        JSONArray reads = deck.document.state.optJSONArray("read");
+        return reads == null ? 0 : Math.min(reads.length(), deck.count());
     }
 
     private void updateReaderControls() {
         if (pageIndicator == null) return;
+        deckTitle.setText(deckName(document.title));
         pageIndicator.setText(currentPage + " / " + pageCount);
         pageIndicator.setContentDescription("Page " + currentPage + " of " + pageCount + ". Jump to page");
-        int read = document.state.optJSONArray("read").length();
-        progressText.setText(read + " of " + pageCount + " pages read");
+        int read = 0;
+        for (PdfDeckSequence.Deck deck : readingSequence.decks()) read += pagesRead(deck);
+        progressText.setText(read + " / " + readingSequence.count() + " read");
         readingProgress.setProgress(read);
-        markRead.setText(StudyLibrary.isRead(document, currentPage) ? "Read ✓" : "Mark read");
+        boolean marked = StudyLibrary.isRead(document, currentPage);
+        markRead.setText(marked ? "Read ✓" : "Mark read");
+        markRead.setTextColor(style.color(marked ? "aux" : "ink"));
+        boolean bookmarked = document.state.optJSONObject("bookmarks").has(String.valueOf(currentPage));
+        bookmarkAction.setTextColor(style.color(bookmarked ? "aux" : "ink"));
     }
 
     private void refreshPageAnnotations() {
         if (pageAdapter != null) pageAdapter.notifyDataSetChanged();
+        updateReaderControls();
     }
 
     private void addDockAction(LinearLayout row, Button button) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-        params.setMarginEnd(dp(4));
-        row.addView(button, params);
+        row.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     private LinearLayout tourCard() {
         String[] titles = {"Move through slides", "Track reading progress", "Keep bookmarks and notes"};
         String[] steps = {
-                "Scroll to move through pages. Tap Decks to switch between the sample PDFs.",
-                "Tap Mark read to record this page. The bar shows how much of the deck you’ve read.",
-                "Bookmark a slide or add a page note. Open Reader options to see them again."
+                "Scroll through pages and decks. Pinch to zoom or tap Decks to jump.",
+                "Tap Mark read to record this page. The bar shows how much of the collection you’ve read.",
+                "Tap Bookmarks to save or revisit pages. Use Add note to write a note."
         };
         LinearLayout tour = card("raised", 12, 14);
         tour.addView(style.text(titles[tourStep], 16, "ink", true));
@@ -1070,24 +1204,28 @@ public final class ReaderActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (document != null) showLibrary();
+        if (deckDrawer != null) closeDecks();
+        else if (document != null) showLibrary();
         else super.onBackPressed();
     }
 
     private EditText field(String hint, String value, int maxLength) {
         EditText input = new EditText(this);
         input.setHint(hint);
+        input.setTextColor(style.color("ink"));
+        input.setHintTextColor(style.color("muted"));
+        input.setBackgroundTintList(android.content.res.ColorStateList.valueOf(style.color("aux")));
         input.setText(value);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
         return input;
     }
 
-    private void editBookmark(int number) {
+    private void editBookmark(StudyLibrary.Document item, int number) {
         if (busy) {
             showError(new IOException("Wait for the transfer to finish before editing."));
             return;
         }
-        JSONObject bookmarks = document.state.optJSONObject("bookmarks");
+        JSONObject bookmarks = item.state.optJSONObject("bookmarks");
         String key = String.valueOf(number);
         JSONArray old = bookmarks.optJSONArray(key);
         LinearLayout fields = column();
@@ -1099,18 +1237,18 @@ public final class ReaderActivity extends Activity {
                 .setView(fields).setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (ignored, which) -> {
                     String name = title.getText().toString().trim();
-                    changeState(() -> bookmarks.put(key, new JSONArray()
+                    changeState(item, () -> bookmarks.put(key, new JSONArray()
                             .put(name.isEmpty() ? "Page " + number : name).put(description.getText().toString().trim())));
                     refreshPageAnnotations();
                 });
         if (old != null) dialog.setNeutralButton("Remove", (ignored, which) -> {
-            changeState(() -> bookmarks.remove(key));
+            changeState(item, () -> bookmarks.remove(key));
             refreshPageAnnotations();
         });
         dialog.show();
     }
 
-    private void showDiagram(int page, JSONObject note) {
+    private void showDiagram(StudyLibrary.Document item, int page, JSONObject note) {
         String prefix = "data:image/jpeg;base64,";
         String image = note.optString("image");
         if (!image.startsWith(prefix)) {
@@ -1141,13 +1279,13 @@ public final class ReaderActivity extends Activity {
             String body = note.optString("body");
             if (!body.isEmpty()) addSpaced(content, text(body, 14), 8);
             dialog().setTitle("Diagram capture").setView(content).setNegativeButton("Done", null)
-                    .setNeutralButton("Edit note", (ignored, which) -> editNote(page, note)).show();
+                    .setNeutralButton("Edit note", (ignored, which) -> editNote(item, page, note)).show();
         } catch (IllegalArgumentException | IOException error) {
             showError(error);
         }
     }
 
-    private void editNote(int number, JSONObject existing) {
+    private void editNote(StudyLibrary.Document item, int number, JSONObject existing) {
         if (busy) {
             showError(new IOException("Wait for the transfer to finish before editing."));
             return;
@@ -1157,17 +1295,17 @@ public final class ReaderActivity extends Activity {
                 .setView(note).setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (ignored, which) -> {
                     String body = note.getText().toString().trim();
-                    if (existing != null) changeState(() -> existing.put("body", body).put("annotate", true));
+                    if (existing != null) changeState(item, () -> existing.put("body", body).put("annotate", true));
                     else if (!body.isEmpty()) {
                         String id = UUID.randomUUID().toString();
-                        changeState(() -> document.state.getJSONObject("notes").put(id,
+                        changeState(item, () -> item.state.getJSONObject("notes").put(id,
                                 new JSONObject().put("id", id).put("page", number).put("body", body)
                                         .put("rects", new JSONArray()).put("color", "lime").put("annotate", true)));
                     }
                     refreshPageAnnotations();
                 });
         if (existing != null) dialog.setNeutralButton("Remove", (ignored, which) -> {
-            changeState(() -> document.state.getJSONObject("notes").remove(existing.getString("id")));
+            changeState(item, () -> item.state.getJSONObject("notes").remove(existing.getString("id")));
             refreshPageAnnotations();
         });
         dialog.show();
@@ -1185,14 +1323,14 @@ public final class ReaderActivity extends Activity {
         });
     }
 
-    private void changeState(Operation change) {
+    private void changeState(StudyLibrary.Document item, Operation change) {
         if (busy) {
             showError(new IOException("Wait for the transfer to finish before editing."));
             return;
         }
         try {
             change.run();
-            readingLibrary.save(document);
+            readingLibrary.save(item);
         } catch (Exception error) {
             showError(error);
         }
