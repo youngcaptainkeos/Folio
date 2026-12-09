@@ -67,29 +67,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#markRead").click();
     await page.locator("#notesButton").click();
     await page.locator("#addPageNote").click();
-    const note = page.locator("#noteList textarea");
-    const saveStatus = page.locator("#noteList .note-save");
-    await saveStatus.filter({hasText: "Saved on this device"}).waitFor();
-    await page.evaluate(() => {
-      const call = window.folioWebCall;
-      window.folioWebCall = (method, ...args) => {
-        if (method !== "note") return call(method, ...args);
-        window.folioWebCall = call;
-        return new Promise((_, reject) => {
-          window.failNoteWrite = () => reject(new Error("Test note write failed"));
-        });
-      };
-    });
-    const noteText = "A note stored only in this browser";
-    await note.fill(noteText);
-    await saveStatus.filter({hasText: "Saving…"}).waitFor();
-    await page.waitForFunction(() => typeof window.failNoteWrite === "function");
-    await page.evaluate(() => window.failNoteWrite());
-    await saveStatus.filter({hasText: "Couldn’t save"}).waitFor();
-    assert.equal(await note.inputValue(), noteText);
-    await saveStatus.getByRole("button", {name: "Retry"}).click();
-    await saveStatus.filter({hasText: "Saved on this device"}).waitFor();
-    assert.equal(await saveStatus.getByRole("button", {name: "Retry"}).isVisible(), false);
+    await page.locator("#noteList textarea").fill("A note stored only in this browser");
     await page.locator("#closeNotes").click();
     const word = await page.locator(".sheet-face[data-ready=true] .word").first().textContent();
     await page.locator("#findButton").click();

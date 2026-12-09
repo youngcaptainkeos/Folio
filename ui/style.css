@@ -354,11 +354,6 @@ h1,h2,p { margin:0; }
 .note-card.selected { border-color:var(--aux); }
 .quote { padding:1px 0 6px; cursor:pointer; border:0; background:transparent; color:var(--aux); text-align:left; font-size:11px; line-height:1.4; width:100%; overflow-wrap:anywhere; }
 .note-card textarea { width:100%; display:block; min-height:57px; padding:7px; border:1px solid var(--line); background:var(--bg); border-radius:7px; resize:vertical; font-size:12px; }
-.note-save { display:flex; align-items:center; flex-wrap:wrap; gap:5px; min-height:24px; color:var(--muted); font-size:11px; }
-.note-save svg { width:13px; height:13px; flex:none; color:var(--aux); }
-.note-save:not([data-state="saved"]) svg,.note-save:not([data-state="failed"]) .note-retry { display:none; }
-.note-save[data-state="failed"] { color:var(--ink); }
-.note-retry { border:0; background:transparent; color:var(--aux); padding:4px 6px; text-decoration:underline; text-underline-offset:2px; }
 .note-controls { display:flex; align-items:center; justify-content:space-between; gap:5px; margin-top:5px; }
 .swatch { border:0; width:19px; height:19px; padding:0; border-radius:50%; background:var(--mark-line); margin-right:4px; }
 .swatch[aria-pressed="true"] { outline:1px solid var(--ink); outline-offset:1px; }
