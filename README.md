@@ -16,7 +16,7 @@ Folio is a desktop reader for studying PDFs and PowerPoint decks on Linux, macOS
 
 See how to open a study folder, read across decks, and save your notes and progress in Folio.
 
-https://github.com/user-attachments/assets/d7ec358d-3aa1-4224-9608-08b86db19a1a
+https://github.com/user-attachments/assets/8a2db261-ce9b-4718-9b27-ba903bd048f5
 
 ## Install
 
