@@ -123,6 +123,8 @@ test("reads local decks, saves study state, and transfers an offline collection"
     };
     const penStrokes = face.locator(".pen-stroke");
     assert.equal(await page.locator("#drawTools").evaluate(tools => Boolean(tools.closest(".toolbar"))), true);
+    assert.equal(await page.locator("#drawToggle").getAttribute("aria-label"), "Close Draw");
+    assert.equal(await page.locator("#closeDraw").isVisible(), false);
     await page.locator("#drawSettingsToggle").click();
     await page.locator("#handsDrawing").uncheck();
     await page.locator("#closeDrawSettings").click();
@@ -140,10 +142,26 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
     await lime.click();
     await page.locator("#drawSize").press("ArrowRight");
+    const exactSize = page.getByRole("spinbutton", {name:"Exact brush size"});
+    assert.equal(await exactSize.inputValue(), "5");
+    const sizeTrack = await page.locator("#drawSize").boundingBox();
+    await page.mouse.move(sizeTrack.x + sizeTrack.width / 3, sizeTrack.y + sizeTrack.height / 2);
+    await page.mouse.down();
+    assert.equal(await page.locator("#brushSlider.is-dragging").count(), 1);
+    await page.mouse.move(sizeTrack.x + sizeTrack.width / 2, sizeTrack.y + sizeTrack.height / 2, {steps:6});
+    await page.mouse.up();
+    assert.equal(await page.locator("#brushSlider.is-dragging").count(), 0);
+    assert.equal(await exactSize.inputValue(), await page.locator("#drawSize").inputValue());
+    await exactSize.fill("90");
+    await exactSize.press("Enter");
+    assert.equal(await page.locator("#drawSize").inputValue(), "64");
+    await exactSize.fill("11");
+    await exactSize.press("Enter");
+    assert.equal(await page.locator("#drawSize").inputValue(), "11");
     await drawGesture(.25, .4, .75);
     assert.equal(await penStrokes.count(), 1);
     assert.match(await penStrokes.first().getAttribute("d"), /Q/);
-    assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 5);
+    assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 11);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await drawGesture(.5, .4, .5, async () => {
       assert.equal(await penStrokes.count(), 2, "ink disappears before the eraser is released");
@@ -162,7 +180,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await face.locator(".word").first().click();
     const textHighlight = face.locator(".mark[data-ink]");
     assert.equal(await textHighlight.count(), 1);
-    await page.locator("#closeDraw").click();
+    await page.locator("#drawToggle").click();
     await face.locator(".word").nth(1).click({button:"right"});
     await page.locator("#highlight").click();
     await page.locator("#notesButton").click();
@@ -185,7 +203,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#closeDrawSettings").click();
     await eraseText();
     assert.equal(await textHighlight.count(), 0);
-    await page.locator("#closeDraw").click();
+    await page.locator("#drawToggle").click();
     await page.locator("#closeNotes").click();
     const highlightWords = face.locator(".word");
     const wordCenter = async index => {
@@ -229,7 +247,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await confirm.getByRole("button", {name:"Remove highlight", exact:true}).click();
     await attachmentMark.waitFor({state:"hidden"});
     assert.equal(await attached.locator("textarea").inputValue(), "Keep this note");
-    await page.locator("#closeDraw").click();
+    await page.locator("#drawToggle").click();
     await page.locator("#closeNotes").click();
     const word = await page.locator(".sheet-face[data-ready=true] .word").first().textContent();
     await page.locator("#findButton").click();
@@ -281,6 +299,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await mobile.locator("#drawToggle").click();
     assert.equal(await mobile.locator("#webReaderTools").isVisible(), false);
     assert.equal(await mobile.locator("#drawTools").isVisible(), true);
+    assert.equal(await mobile.getByRole("spinbutton", {name:"Exact brush size"}).isVisible(), true);
     await mobile.locator("#drawSettingsToggle").click();
     assert.equal(await mobile.locator("#handsDrawing").isVisible(), true);
     await mobile.locator("#closeDrawSettings").click();
@@ -316,7 +335,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     assert.ok(Object.values(restored.bookmarks).includes("Review this slide"));
     assert.ok(restored.notes.some(note => note.body === "A note stored only in this browser"));
-    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.ink === "lime" && note.stroke.size === 5));
+    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.ink === "lime" && note.stroke.size === 11));
     assert.ok(restored.notes.some(note => note.stroke?.tool === "highlighter"));
     assert.equal(await mobile.locator(".pen-stroke").count(), 1);
     assert.ok(Object.values(restored.pages).some(([, done]) => done));

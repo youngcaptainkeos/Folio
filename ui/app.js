@@ -2285,10 +2285,17 @@ function setDrawing(active) {
   } else {
     finishInk(false);
     setDrawSettings(false);
+    endBrushDrag();
   }
   drawOpen = active;
   placeDrawTools();
-  $("drawToggle").setAttribute("aria-expanded", active);
+  const toggle = $("drawToggle");
+  const label = active ? "Close Draw" : "Draw";
+  buttonIcon("drawToggle", active ? "close" : "inkPen");
+  toggle.setAttribute("aria-expanded", active);
+  toggle.setAttribute("aria-label", label);
+  toggle.title = active ? label : "Draw on slides";
+  if (webWindow) toggle.dataset.phoneLabel = label;
   $("drawTools").hidden = !active;
   syncDrawingControls();
 }
@@ -2300,6 +2307,7 @@ function placeDrawTools() {
   if (inline && tools.previousElementSibling !== toggle) toggle.after(tools);
   if (!inline && tools.nextElementSibling !== $("findBar")) $("findBar").before(tools);
   tools.classList.toggle("inline-draw-tools", inline);
+  $("closeDraw").hidden = inline;
   toggle.closest(".toolbar").classList.toggle("drawing-inline", inline && drawOpen);
 }
 
@@ -2314,7 +2322,12 @@ function syncDrawingControls() {
   size.disabled = drawTool === "text";
   size.min = drawTool === "eraser" ? 8 : 1;
   size.value = settings.drawSizes?.[drawTool] ?? drawSizes[drawTool] ?? drawSizes.pen;
-  size.setAttribute("aria-valuetext", size.value + " of 64");
+  const exact = $("drawSizeValue");
+  const toolChanged = exact.dataset.tool !== drawTool;
+  exact.dataset.tool = drawTool;
+  exact.disabled = size.disabled;
+  exact.min = size.min;
+  reflectBrushSize(toolChanged);
   $("undoDrawing").disabled = !drawingOnPage();
   $("drawTools").querySelectorAll("[data-draw-tool],button[data-ink]").forEach(button => {
     button.setAttribute("aria-pressed", button.dataset.drawTool === drawTool || button.dataset.ink === drawInk);
@@ -2601,22 +2614,67 @@ for (const type of ["pointercancel", "lostpointercapture"]) $("pages").addEventL
   if (activeInk?.pointer === event.pointerId) finishInk(false);
 });
 
-$("drawToggle").onclick = () => setDrawing(!drawOpen);
-$("closeDraw").onclick = () => {
+function closeDrawingTools() {
   setDrawing(false);
   (phoneViewport?.matches ? $("webReaderMore") : $("drawToggle")).focus({preventScroll:true});
-};
+}
+
+$("drawToggle").onclick = () => drawOpen ? closeDrawingTools() : setDrawing(true);
+$("closeDraw").onclick = closeDrawingTools;
 $("drawSettingsToggle").onclick = () => setDrawSettings($("drawSettings").hidden);
 $("closeDrawSettings").onclick = () => {
   setDrawSettings(false);
   $("drawSettingsToggle").focus({preventScroll:true});
 };
+function reflectBrushSize(forceValue = false) {
+  const slider = $("drawSize"), exact = $("drawSizeValue");
+  const fraction = (Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
+  $("brushSlider").style.setProperty("--brush-position", fraction);
+  slider.setAttribute("aria-valuetext", slider.value + " of " + slider.max);
+  if (forceValue || document.activeElement !== exact) exact.value = slider.value;
+}
+
+function saveExactBrushSize() {
+  const slider = $("drawSize"), exact = $("drawSizeValue");
+  const requested = exact.valueAsNumber;
+  if (Number.isFinite(requested) && !slider.disabled) {
+    const size = between(Math.round(requested), Number(slider.min), Number(slider.max));
+    if (size !== Number(slider.value)) {
+      slider.value = size;
+      preference("drawSizes", {...settings.drawSizes, [drawTool]:size});
+    }
+  }
+  reflectBrushSize(true);
+}
+
+let brushPointer = null;
+function endBrushDrag(event) {
+  if (event?.pointerId != null && brushPointer !== event.pointerId) return;
+  brushPointer = null;
+  $("brushSlider").classList.remove("is-dragging");
+}
+
+$("drawSize").addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || event.target.disabled) return;
+  brushPointer = event.pointerId;
+  $("brushSlider").classList.add("is-dragging");
+});
+document.addEventListener("pointerup", endBrushDrag, true);
+document.addEventListener("pointercancel", endBrushDrag, true);
+window.addEventListener("blur", endBrushDrag);
 $("drawSize").oninput = event => {
-  const size = Number(event.target.value);
-  settings.drawSizes = {...settings.drawSizes, [drawTool]:size};
-  event.target.setAttribute("aria-valuetext", size + " of 64");
+  settings.drawSizes = {...settings.drawSizes, [drawTool]:Number(event.target.value)};
+  reflectBrushSize(true);
 };
 $("drawSize").onchange = () => preference("drawSizes", settings.drawSizes);
+$("drawSizeValue").onblur = saveExactBrushSize;
+$("drawSizeValue").onkeydown = event => {
+  if (event.key !== "Escape" && event.key !== "Enter") return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === "Escape") reflectBrushSize(true);
+  event.target.blur();
+};
 $("eraseTextHighlights").onchange = event => preference("eraseTextHighlights", event.target.checked);
 $("eraserMode").onchange = event => preference("eraserMode", event.target.value);
 $("handsDrawing").onchange = event => {
@@ -5104,7 +5162,7 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && drawOpen && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     if (!$("drawSettings").hidden) $("closeDrawSettings").click();
-    else $("closeDraw").click();
+    else closeDrawingTools();
     return;
   }
   if (event.key === "Escape" && deckMenuTarget) {

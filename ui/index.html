@@ -594,7 +594,14 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
           <button class="draw-color" type="button" data-ink="aqua" aria-label="Aqua" title="Aqua"></button>
           <button class="draw-color" type="button" data-ink="amber" aria-label="Amber" title="Amber"></button>
         </div>
-        <input id="drawSize" type="range" min="1" max="64" aria-label="Brush size" title="Brush size">
+        <div class="brush-size" role="group" aria-label="Brush size">
+          <div id="brushSlider" class="brush-slider">
+            <input id="drawSize" type="range" min="1" max="64" aria-label="Brush size" title="Brush size">
+            <span class="brush-rail" aria-hidden="true"><span class="brush-fill"></span><span class="brush-thumb"></span></span>
+          </div>
+          <input id="drawSizeValue" class="brush-value" type="number" min="1" max="64" step="1" inputmode="numeric"
+                 aria-label="Exact brush size" title="Type an exact brush size">
+        </div>
         <button class="icon" id="undoDrawing" type="button" aria-label="Undo drawing on this slide" title="Undo drawing"></button>
         <button class="icon" id="drawSettingsToggle" type="button" aria-label="Draw settings" title="Draw settings" aria-expanded="false" aria-controls="drawSettings"></button>
         <button class="icon" id="closeDraw" type="button" aria-label="Close Draw" title="Close Draw"></button>
