@@ -320,6 +320,15 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.ok(prevented);
     await mobile.waitForFunction(({mobileZoom}) =>
       Number(document.getElementById("pages").style.getPropertyValue("--reading-zoom")) > mobileZoom, {mobileZoom});
+    await mobile.evaluate(async () => {
+      await window.folioBridge.flush();
+      sessionStorage.setItem("folio-restore-after-update", "1");
+    });
+    await mobile.reload();
+    await mobile.locator("#reader").waitFor();
+    await mobile.locator(".sheet-face[data-ready=true] img").first().waitFor();
+    assert.equal(await mobile.locator("#sessionRestore").isVisible(), false);
+    assert.equal(await mobile.evaluate(() => sessionStorage.getItem("folio-restore-after-update")), null);
     await mobile.evaluate(() => navigator.serviceWorker.ready);
     await mobile.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
     // Stop the real origin instead of relying on an engine-specific offline emulator.

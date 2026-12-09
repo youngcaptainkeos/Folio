@@ -111,8 +111,37 @@ public final class ReaderActivity extends Activity {
         settings = getSharedPreferences("appearance", MODE_PRIVATE);
         applyStyle();
         zoom = ReaderSettings.ZOOM_VALUES[ReaderSettings.defaultZoomIndex(settings)];
-        initialize(state == null ? null : state.getString("document"),
-                state == null ? null : state.getStringArrayList("collection"));
+        Bundle session = state == null ? sessionAfterUpdate() : state;
+        initialize(session == null ? null : session.getString("document"),
+                session == null ? null : session.getStringArrayList("collection"));
+    }
+
+    private Bundle sessionAfterUpdate() {
+        try {
+            long installed = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            long previous = settings.getLong("readerInstallTime", installed);
+            settings.edit().putLong("readerInstallTime", installed).apply();
+            String last = settings.getString("updateSessionDocument", null);
+            if (previous == installed || last == null) return null;
+            Bundle session = new Bundle();
+            session.putString("document", last);
+            JSONArray stored = new JSONArray(settings.getString("updateSessionDecks", "[]"));
+            ArrayList<String> decks = new ArrayList<>();
+            for (int i = 0; i < stored.length(); i++) decks.add(stored.getString(i));
+            session.putStringArrayList("collection", decks);
+            return session;
+        } catch (Exception error) {
+            Log.w("Folio", "Could not check the previous reader session", error);
+            return null;
+        }
+    }
+
+    private void rememberReaderForUpdate() {
+        if (document == null || demo) return;
+        JSONArray decks = new JSONArray();
+        for (StudyLibrary.Document item : collection) decks.put(item.id);
+        settings.edit().putString("updateSessionDocument", document.id)
+                .putString("updateSessionDecks", decks.toString()).apply();
     }
 
     private void applyStyle() {
@@ -181,6 +210,7 @@ public final class ReaderActivity extends Activity {
 
     @Override protected void onPause() {
         if (saveOpenNote != null) saveOpenNote.getAsBoolean();
+        rememberReaderForUpdate();
         persistReadingPosition();
         super.onPause();
     }
@@ -237,6 +267,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void showLibrary() {
+        rememberReaderForUpdate();
         persistReadingPosition();
         renderRequest++;
         document = null;

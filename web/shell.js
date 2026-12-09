@@ -166,6 +166,7 @@
     $("webUpdate").onclick = async () => {
       if (!worker) return;
       await window.folioBridge.flush();
+      sessionStorage.setItem("folio-restore-after-update", "1");
       reload = true;
       worker.postMessage("activate");
     };

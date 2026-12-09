@@ -5520,12 +5520,12 @@ $("installUpdate").onclick = async () => {
   try {
     const result = await call("install_update", offeredUpdateVersion);
     $("installUpdate").hidden = true;
+    clock();
+    flushTime(true);
+    saveLibrarySession();
+    await save("setting", "restoreAfterUpdate", true);
     if (result.relaunch) {
       $("updateSummary").textContent = "Installer verified. Folio will close, update, and reopen.";
-      clock();
-      flushTime(true);
-      saveLibrarySession();
-      await writes;
       await call("closeForUpdate");
     } else {
       $("updateTitle").textContent = "Folio update installed";
@@ -5566,6 +5566,14 @@ async function boot() {
     syncSpotifyVisibility();
     if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
     else $("tourWelcome").hidden = Boolean(settings.tourWelcomeSeen || recent.length);
+    const restoreAfterUpdate = !data.initial && (webWindow
+      ? sessionStorage.getItem("folio-restore-after-update") === "1"
+      : settings.restoreAfterUpdate === true);
+    if (restoreAfterUpdate) {
+      if (webWindow) sessionStorage.removeItem("folio-restore-after-update");
+      else preference("restoreAfterUpdate", false);
+      await restoreLibrarySession();
+    }
     $("sessionRestore").hidden = !previousLibrarySession;
     if (!webWindow && !data.initial?.scope) setTimeout(() => { void checkForUpdates(true); }, 1200);
   } catch (error) {
