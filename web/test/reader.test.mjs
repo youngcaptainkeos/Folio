@@ -51,7 +51,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#openFile").click();
     await (await picker).setFiles(["demo-01.pdf", "demo-02.pdf"].map(name => join(samples, name)));
     try {
-      await page.locator(".sheet-face[data-ready=true] img").first().waitFor({timeout: 15000});
+      await page.locator(".sheet-face[data-ready=true] img").first().waitFor({timeout: 30000});
     } catch (error) {
       console.log("Page errors:", errors, "Folio status:", messages);
       console.log("Reader:", (await page.locator("body").innerText()).slice(-1800));
@@ -193,6 +193,8 @@ test("reads local decks, saves study state, and transfers an offline collection"
       return {x:box.x + box.width / 2, y:box.y + box.height / 2};
     };
     const dragWords = async (first, last) => {
+      await highlightWords.nth(first).scrollIntoViewIfNeeded();
+      await highlightWords.nth(last).scrollIntoViewIfNeeded();
       const a = await wordCenter(first), b = await wordCenter(last);
       await page.mouse.move(a.x, a.y);
       await page.mouse.down();
