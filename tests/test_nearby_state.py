@@ -26,13 +26,22 @@ class NearbyStateTest(unittest.TestCase):
         self.assertEqual(clean["notes"]["new"]["image"], image)
 
     def test_keeps_drawing_and_text_highlight_through_state_validation(self):
-        stroke = {"tool": "pen", "ink": "lime", "size": 11, "points": [[0.2, 0.3], [0.8, 0.6]]}
+        cut = {"points": [[0.25, 0.3], [0.5, 0.4]], "size": 3, "linear": True}
+        stroke = {"tool": "pen", "ink": "lime", "size": 11, "points": [[0.2, 0.3], [0.8, 0.6]],
+                  "linear": False, "cuts": [cut]}
         notes = {"stroke": {"id": "stroke", "page": 1, "stroke": stroke, "annotate": False},
                  "text": {"id": "text", "page": 1, "ink": "gold", "quote": "Text",
-                          "rects": [[0.2, 0.3, 0.1, 0.04]], "annotate": False}}
+                          "rects": [[0.2, 0.3, 0.1, 0.04]], "annotate": False,
+                          "showInNotes": True, "highlightCuts": [{"points": [[0.2, 0.3]], "size": 2}]}}
         clean = validate_state({**EMPTY_STATE, "notes": notes}, 1)
         self.assertEqual(clean["notes"]["stroke"]["stroke"], stroke)
         self.assertEqual(clean["notes"]["text"]["ink"], "gold")
+        self.assertEqual(clean["notes"]["text"]["showInNotes"], True)
+        self.assertEqual(clean["notes"]["text"]["highlightCuts"], [{"points": [[0.2, 0.3]], "size": 2}])
+        notes["stroke"]["stroke"]["cuts"] = [{"points": [[0.2, 0.3]], "size": 0}]
+        with self.assertRaises(ValueError):
+            validate_state({**EMPTY_STATE, "notes": notes}, 1)
+        notes["stroke"]["stroke"]["cuts"] = [cut]
         notes["stroke"]["stroke"]["points"] = [[0.2, float("nan")]]
         with self.assertRaises(ValueError):
             validate_state({**EMPTY_STATE, "notes": notes}, 1)

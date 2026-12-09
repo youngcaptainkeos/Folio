@@ -42,6 +42,33 @@ def validate_state(state, total):
             raise ValueError("Invalid bookmark.")
         clean_bookmarks[key] = [string(value[0], 120) or f"Page {key}", string(value[1], 1000)]
 
+    def valid_points(points):
+        if (not isinstance(points, list) or not 1 <= len(points) <= 4000 or
+                any(not isinstance(point, list) or len(point) != 2 or
+                    any(type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1
+                        for value in point)
+                    for point in points)):
+            raise ValueError("Invalid drawing points.")
+        return points
+
+    def valid_cuts(cuts):
+        if not isinstance(cuts, list) or len(cuts) > 4000:
+            raise ValueError("Invalid drawing cuts.")
+        cleaned = []
+        for cut in cuts:
+            if not isinstance(cut, dict):
+                raise ValueError("Invalid drawing cuts.")
+            size = cut.get("size")
+            if type(size) is not int or not 1 <= size <= 64:
+                raise ValueError("Invalid drawing size.")
+            item = {"points": valid_points(cut.get("points")), "size": size}
+            if "linear" in cut and cut["linear"] is not None:
+                if type(cut["linear"]) is not bool:
+                    raise ValueError("Invalid drawing path mode.")
+                item["linear"] = cut["linear"]
+            cleaned.append(item)
+        return cleaned
+
     clean_notes = {}
     for key, note in notes.items():
         if not isinstance(key, str) or not NOTE_ID.fullmatch(key) or not isinstance(note, dict) or key != note.get("id"):
@@ -59,6 +86,12 @@ def validate_state(state, total):
                             "body": string(note.get("body", ""), 24000),
                             "quote": string(note.get("quote", ""), 24000), "rects": rects,
                             "color": color, "annotate": bool(note.get("annotate", True))}
+        if "showInNotes" in note and note["showInNotes"] is not None:
+            if type(note["showInNotes"]) is not bool:
+                raise ValueError("Invalid highlight note visibility.")
+            clean_notes[key]["showInNotes"] = note["showInNotes"]
+        if "highlightCuts" in note and note["highlightCuts"] is not None:
+            clean_notes[key]["highlightCuts"] = valid_cuts(note["highlightCuts"])
         inks = ("adaptive", "blue", "red", "gold", "lime", "violet", "aqua", "amber")
         ink = note.get("ink")
         if ink is not None:
@@ -69,18 +102,20 @@ def validate_state(state, total):
         if stroke is not None:
             if not isinstance(stroke, dict) or stroke.get("tool") not in ("pen", "highlighter") or stroke.get("ink") not in inks:
                 raise ValueError("Invalid drawing tool or colour.")
-            points = stroke.get("points")
-            if (not isinstance(points, list) or not 1 <= len(points) <= 4000 or
-                    any(not isinstance(point, list) or len(point) != 2 or
-                        any(type(value) not in (int, float) or not 0 <= value <= 1 for value in point)
-                        for point in points)):
-                raise ValueError("Invalid drawing points.")
-            clean_notes[key]["stroke"] = {"tool": stroke["tool"], "ink": stroke["ink"], "points": points}
+            clean_stroke = {"tool": stroke["tool"], "ink": stroke["ink"],
+                            "points": valid_points(stroke.get("points"))}
             size = stroke.get("size")
             if size is not None:
                 if type(size) is not int or not 1 <= size <= 64:
                     raise ValueError("Invalid drawing size.")
-                clean_notes[key]["stroke"]["size"] = size
+                clean_stroke["size"] = size
+            if "linear" in stroke and stroke["linear"] is not None:
+                if type(stroke["linear"]) is not bool:
+                    raise ValueError("Invalid drawing path mode.")
+                clean_stroke["linear"] = stroke["linear"]
+            if "cuts" in stroke and stroke["cuts"] is not None:
+                clean_stroke["cuts"] = valid_cuts(stroke["cuts"])
+            clean_notes[key]["stroke"] = clean_stroke
         image = note.get("image")
         if image is not None:
             if not isinstance(image, str) or len(image) > 4 * 1024 * 1024 or not image.startswith(DIAGRAM_PREFIX):

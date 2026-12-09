@@ -58,7 +58,6 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
 
 public final class ReaderActivity extends Activity {
     private static final int OPEN_PDF = 11;
@@ -998,10 +997,18 @@ public final class ReaderActivity extends Activity {
         page.inkTheme(style.light);
         if (drawActive && !readingOnly) {
             String tool = drawTool, ink = drawInk;
+            boolean objectEraser = settings.getBoolean("objectEraser", false);
+            boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", true);
+            page.eraserOptions(objectEraser, eraseHighlights);
             page.drawing(settings.getBoolean("handsDrawing", true), tool, ink, () -> brushSize(tool),
                     (points, size) -> finishDrawing(deck, number, tool, ink, points, size),
-                    "eraser".equals(tool) ? (points, size) -> previewErasure(notes, deck.ratios[number - 1], points, size) : null);
-        } else page.drawing(false, null, null, null, null, null);
+                    "eraser".equals(tool) && objectEraser
+                            ? (points, size) -> previewErasure(notes, deck.ratios[number - 1], points, size)
+                            : null);
+        } else {
+            page.eraserOptions(false, true);
+            page.drawing(false, null, null, null, null, null);
+        }
         page.setOnClickListener(view -> {
             focusedPosition = PdfDeckSequence.position(deck, number);
             selectVisiblePage(focusedPosition);
@@ -1207,7 +1214,7 @@ public final class ReaderActivity extends Activity {
         addDrawTool(tools, "eraser", "Eraser", R.drawable.ic_draw_eraser);
         String tool = drawTool;
         BrushSizeSlider size = new BrushSizeSlider(style);
-        size.setMin("eraser".equals(tool) ? 8 : 1);
+        size.setMin(1);
         size.setMax(64);
         size.setEnabled(!"text".equals(tool));
         size.setProgress(brushSize(tool));
@@ -1356,8 +1363,11 @@ public final class ReaderActivity extends Activity {
     }
 
     private boolean showInNotes(JSONObject note) {
-        return !note.has("stroke") && (note.has("image") || note.optBoolean("annotate")
-                || !note.optString("body").isEmpty() || settings.getBoolean("highlightsInNotes", false));
+        if (note.has("stroke")) return false;
+        if (note.has("image") || note.optBoolean("annotate") || !note.optString("body").isEmpty()) return true;
+        return note.has("showInNotes")
+                ? note.optBoolean("showInNotes")
+                : settings.getBoolean("highlightsInNotes", false);
     }
 
     private JSONObject latestDrawing() {
@@ -1418,8 +1428,10 @@ public final class ReaderActivity extends Activity {
             JSONObject note = new JSONObject().put("id", id).put("page", page)
                     .put("quote", quote).put("body", "").put("rects", rects)
                     .put("color", "amber").put("annotate", false);
-            if (stroke == null) note.put("ink", ink);
-            else note.put("stroke", stroke);
+            if (stroke == null) {
+                note.put("ink", ink);
+                if (!quote.isEmpty()) note.put("showInNotes", settings.getBoolean("highlightsInNotes", false));
+            } else note.put("stroke", stroke);
             writeNote(item, id, note);
             refreshPageAnnotations();
         } catch (Exception error) { showError(error); }
@@ -1428,7 +1440,7 @@ public final class ReaderActivity extends Activity {
     private static final class Erasure {
         final List<JSONObject> visible = new ArrayList<>();
         final List<String> removed = new ArrayList<>();
-        final List<JSONObject> fragments = new ArrayList<>();
+        final List<JSONObject> updated = new ArrayList<>();
         final List<String> linked = new ArrayList<>();
     }
 
@@ -1440,58 +1452,58 @@ public final class ReaderActivity extends Activity {
     private Erasure planErasure(List<JSONObject> notes, float aspect, List<PointF> trail, int size) throws Exception {
         Erasure plan = new Erasure();
         float radius = size / 2000f;
-        Predicate<PointF> erased = SlideInk.eraser(trail, aspect, radius);
+        SlideInk.EraserTrail erased = SlideInk.eraser(trail, aspect, radius);
         boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", true);
         boolean whole = settings.getBoolean("objectEraser", false);
+        JSONObject cut = whole ? null : SlideInk.encodeCut(trail, size);
         List<PointF> sweep = new ArrayList<>();
         if (eraseHighlights) SlideInk.sample(trail, aspect, radius / 2, sweep::add);
         for (JSONObject note : notes) {
             String id = note.getString("id");
             JSONObject stroke = note.optJSONObject("stroke");
             if (stroke == null) {
-                boolean hit = eraseHighlights && !note.has("image")
+                JSONArray rects = note.optJSONArray("rects");
+                boolean hit = eraseHighlights && !note.has("image") && rects != null && rects.length() > 0
                         && sweep.stream().anyMatch(p -> hitsHighlight(note, p, aspect, radius));
-                if (hit && (note.optBoolean("annotate") || !note.optString("body").isEmpty())) {
+                if (hit && !whole) {
+                    JSONObject masked = new JSONObject(note.toString());
+                    JSONArray cuts = masked.optJSONArray("highlightCuts");
+                    if (cuts == null) cuts = new JSONArray();
+                    cuts.put(new JSONObject(cut.toString()));
+                    masked.put("highlightCuts", cuts);
+                    plan.visible.add(masked);
+                    plan.updated.add(masked);
+                } else if (hit && (note.optBoolean("annotate") || !note.optString("body").isEmpty())) {
                     plan.linked.add(id);
                     plan.visible.add(note);
                 } else if (hit) plan.removed.add(id);
                 else plan.visible.add(note);
                 continue;
             }
-            List<List<PointF>> pieces = new ArrayList<>();
-            List<PointF> remaining = new ArrayList<>();
+            String strokeType = stroke.optString("tool");
+            int width = stroke.optInt("size", SlideInk.defaultSize(strokeType));
+            float padding = (width + ("highlighter".equals(strokeType) ? 1.5f : 0f)) / 2000f;
+            boolean linear = stroke.optBoolean("linear", false);
             boolean[] hit = {false};
-            SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), aspect, radius / 2, point -> {
-                if (erased.test(point)) {
-                    hit[0] = true;
-                    if (!remaining.isEmpty()) pieces.add(new ArrayList<>(remaining));
-                    remaining.clear();
-                } else {
-                    if (remaining.size() == SlideInk.MAX_POINTS) {
-                        pieces.add(new ArrayList<>(remaining));
-                        PointF end = remaining.get(remaining.size() - 1);
-                        remaining.clear();
-                        remaining.add(end);
-                    }
-                    remaining.add(point);
-                }
+            SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), linear, aspect, radius / 2, point -> {
+                if (!hit[0] && erased.hits(point, padding)) hit[0] = true;
             });
             if (!hit[0]) {
                 plan.visible.add(note);
                 continue;
             }
-            plan.removed.add(id);
-            if (whole) continue;
-            if (!remaining.isEmpty()) pieces.add(remaining);
-            boolean first = true;
-            for (List<PointF> piece : pieces) {
-                JSONObject fragment = new JSONObject(note.toString());
-                fragment.getJSONObject("stroke").put("points", SlideInk.encode(piece));
-                if (!first) fragment.remove("id");
-                first = false;
-                plan.visible.add(fragment);
-                plan.fragments.add(fragment);
+            if (whole) {
+                plan.removed.add(id);
+                continue;
             }
+            JSONObject masked = new JSONObject(note.toString());
+            JSONObject maskedStroke = masked.getJSONObject("stroke");
+            JSONArray cuts = maskedStroke.optJSONArray("cuts");
+            if (cuts == null) cuts = new JSONArray();
+            cuts.put(new JSONObject(cut.toString()));
+            maskedStroke.put("cuts", cuts);
+            plan.visible.add(masked);
+            plan.updated.add(masked);
         }
         return plan;
     }
@@ -1500,13 +1512,10 @@ public final class ReaderActivity extends Activity {
         if (busy) return;
         try {
             Erasure plan = planErasure(notesForPage(item, page), aspect, trail, size);
-            if (!plan.removed.isEmpty()) {
+            if (!plan.removed.isEmpty() || !plan.updated.isEmpty()) {
                 JSONObject next = new JSONObject(item.state.getJSONObject("notes").toString());
                 for (String id : plan.removed) next.remove(id);
-                for (JSONObject fragment : plan.fragments) {
-                    String id = fragment.has("id") ? fragment.getString("id") : UUID.randomUUID().toString();
-                    next.put(id, fragment.put("id", id));
-                }
+                for (JSONObject changed : plan.updated) next.put(changed.getString("id"), changed);
                 writeNotes(item, next);
             }
             List<String> linked = plan.linked;
@@ -1520,7 +1529,10 @@ public final class ReaderActivity extends Activity {
                                 JSONObject updated = new JSONObject(item.state.getJSONObject("notes").toString());
                                 for (String id : linked) {
                                     JSONObject note = updated.optJSONObject(id);
-                                    if (note != null) note.put("rects", new JSONArray());
+                                    if (note != null) {
+                                        note.put("rects", new JSONArray());
+                                        note.remove("highlightCuts");
+                                    }
                                 }
                                 writeNotes(item, updated);
                             } catch (Exception error) { showError(error); }

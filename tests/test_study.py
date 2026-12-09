@@ -88,6 +88,18 @@ class TestStudy(unittest.TestCase):
             scope = collection["scope"]
             reader.bookmark(doc["id"], 1, "Review", "For the exam")
             reader.note(doc["id"], {"id": "note", "page": 1, "body": "A note", "rects": []})
+            pen_note = {
+                "id": "pen1", "page": 1, "quote": "", "body": "", "rects": [], "color": "amber", "annotate": False,
+                "stroke": {"tool": "pen", "ink": "lime", "size": 6, "points": [[0.1, 0.2], [0.8, 0.4]],
+                           "linear": True, "cuts": [{"points": [[0.4, 0.3]], "size": 2, "linear": False}]}
+            }
+            highlight_note = {
+                "id": "hl1", "page": 1, "quote": "Folio", "body": "", "rects": [[0.1, 0.1, 0.2, 0.05]],
+                "color": "amber", "annotate": False, "ink": "aqua", "showInNotes": False,
+                "highlightCuts": [{"points": [[0.15, 0.12]], "size": 3}]
+            }
+            reader.note(doc["id"], pen_note)
+            reader.note(doc["id"], highlight_note)
             reader.position(collection["path"], doc["id"], 1, scope)
             reader.progress(doc["id"], 1, 1200, True, scope)
             destination = root / "Study.folio"
@@ -102,6 +114,8 @@ class TestStudy(unittest.TestCase):
             catalog = manifest["state"]
             self.assertEqual(catalog["docs"][content_id]["marks"]["1"], ["Review", "For the exam"])
             self.assertEqual(catalog["docs"][content_id]["notes"]["note"]["body"], "A note")
+            self.assertEqual(catalog["docs"][content_id]["notes"]["pen1"], pen_note)
+            self.assertEqual(catalog["docs"][content_id]["notes"]["hl1"], highlight_note)
             self.assertEqual(catalog["scopes"]["pdf:" + content_id]["docs"][content_id]["pages"]["1"], [1200, True])
             reader.page_sizes = lambda _pdf: [(100, 200)]
             imported = reader.import_folio(destination)
@@ -113,9 +127,14 @@ class TestStudy(unittest.TestCase):
             self.assertEqual(restored["position"], 1)
             self.assertEqual(restored["pages"], {1: [1200, True]})
             self.assertEqual(restored["bookmarks"], {1: "Review"})
-            self.assertEqual(restored["notes"][0]["body"], "A note")
+            restored_notes = [{key: value for key, value in item.items() if key != "id"}
+                              for item in restored["notes"]]
+            self.assertIn({"page": 1, "body": "A note", "quote": "", "rects": [],
+                           "color": "lime", "annotate": True}, restored_notes)
+            self.assertIn({key: value for key, value in pen_note.items() if key != "id"}, restored_notes)
+            self.assertIn({key: value for key, value in highlight_note.items() if key != "id"}, restored_notes)
             self.assertEqual(reader.import_folio(destination), imported)
-            self.assertEqual(len(reader.metadata(new_doc["id"], collection["scope"])["notes"]), 1)
+            self.assertEqual(len(reader.metadata(new_doc["id"], collection["scope"])["notes"]), 3)
 
             invalid = root / "Invalid.folio"
             invalid.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))

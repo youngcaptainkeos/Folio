@@ -1,21 +1,61 @@
 package io.folioreader.mobile;
 
+import android.graphics.Path;
 import android.graphics.PointF;
 import android.view.MotionEvent;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 final class SlideInk {
     static final int MAX_POINTS = 4000;
 
+    static final class Cut {
+        final List<PointF> points;
+        final int size;
+        final boolean linear;
+
+        Cut(List<PointF> points, int size, boolean linear) {
+            this.points = points;
+            this.size = size;
+            this.linear = linear;
+        }
+    }
+
+    static final class EraserTrail {
+        private final float cellSize;
+        private final float radius;
+        private final float aspect;
+        private final Map<Long, List<PointF>> cells;
+
+        private EraserTrail(float cellSize, float radius, float aspect, Map<Long, List<PointF>> cells) {
+            this.cellSize = cellSize;
+            this.radius = radius;
+            this.aspect = aspect;
+            this.cells = cells;
+        }
+
+        boolean hits(PointF point, float padding) {
+            float y = point.y * aspect;
+            int xCell = (int) Math.floor(point.x / cellSize);
+            int yCell = (int) Math.floor(y / cellSize);
+            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) {
+                List<PointF> near = cells.get(cell(xCell + dx, yCell + dy));
+                if (near == null) continue;
+                for (PointF spot : near) {
+                    if (Math.hypot(spot.x - point.x, spot.y - y) <= radius + padding) return true;
+                }
+            }
+            return false;
+        }
+    }
 
     static boolean stylus(MotionEvent event) {
         int tool = event.getToolType(0);
@@ -57,6 +97,24 @@ final class SlideInk {
         return points;
     }
 
+    static JSONObject encodeCut(List<PointF> points, int size) throws JSONException {
+        return new JSONObject().put("points", encode(points)).put("size", size);
+    }
+
+    static List<Cut> decodeCuts(JSONArray data) {
+        List<Cut> cuts = new ArrayList<>();
+        if (data == null) return cuts;
+        for (int i = 0; i < Math.min(data.length(), MAX_POINTS); i++) {
+            JSONObject cut = data.optJSONObject(i);
+            if (cut == null) continue;
+            List<PointF> points = decode(cut.optJSONArray("points"));
+            int size = cut.optInt("size", 0);
+            if (points.isEmpty() || size < 1 || size > 64) continue;
+            cuts.add(new Cut(points, size, cut.optBoolean("linear", false)));
+        }
+        return cuts;
+    }
+
     static int defaultSize(String tool) {
         if ("eraser".equals(tool)) return 28;
         if ("highlighter".equals(tool)) return 16;
@@ -68,6 +126,15 @@ final class SlideInk {
     }
 
     static void segments(List<PointF> points, Segment visit) {
+        segments(points, false, visit);
+    }
+
+    static void segments(List<PointF> points, boolean linear, Segment visit) {
+        if (points.isEmpty()) return;
+        if (linear && points.size() > 1) {
+            for (int i = 1; i < points.size(); i++) visit.add(points.get(i - 1), null, points.get(i));
+            return;
+        }
         PointF start = points.get(0);
         for (int i = 1; i < points.size() - 1; i++) {
             PointF control = points.get(i), next = points.get(i + 1);
@@ -78,14 +145,30 @@ final class SlideInk {
         visit.add(start, null, points.get(points.size() - 1));
     }
 
+    static Path buildPath(List<PointF> points, boolean linear, float width, float height) {
+        Path path = new Path();
+        if (points.isEmpty()) return path;
+        PointF start = points.get(0);
+        path.moveTo(start.x * width, start.y * height);
+        segments(points, linear, (from, control, end) -> {
+            if (control == null) path.lineTo(end.x * width, end.y * height);
+            else path.quadTo(control.x * width, control.y * height, end.x * width, end.y * height);
+        });
+        return path;
+    }
+
     private static double distance(PointF a, PointF b, float aspect) {
         return Math.hypot(a.x - b.x, (a.y - b.y) * aspect);
     }
 
     static void sample(List<PointF> points, float aspect, float step, Consumer<PointF> visit) {
+        sample(points, false, aspect, step, visit);
+    }
+
+    static void sample(List<PointF> points, boolean linear, float aspect, float step, Consumer<PointF> visit) {
         if (points.isEmpty()) return;
         visit.accept(points.get(0));
-        segments(points, (start, control, end) -> {
+        segments(points, linear, (start, control, end) -> {
             double length = control == null ? distance(start, end, aspect)
                     : distance(start, control, aspect) + distance(control, end, aspect);
             int count = (int) Math.ceil(length / step);
@@ -105,24 +188,14 @@ final class SlideInk {
         return ((long) x << 32) | (y & 0xffffffffL);
     }
 
-    static Predicate<PointF> eraser(List<PointF> trail, float aspect, float radius) {
+    static EraserTrail eraser(List<PointF> trail, float aspect, float radius) {
+        float cellSize = radius + 0.033f;
         Map<Long, List<PointF>> cells = new HashMap<>();
-        sample(trail, aspect, radius / 2, point -> {
+        sample(trail, false, aspect, radius / 2, point -> {
             float y = point.y * aspect;
-            cells.computeIfAbsent(cell((int) (point.x / radius), (int) (y / radius)),
+            cells.computeIfAbsent(cell((int) Math.floor(point.x / cellSize), (int) Math.floor(y / cellSize)),
                     ignored -> new ArrayList<>()).add(new PointF(point.x, y));
         });
-        return point -> {
-            float y = point.y * aspect;
-            int xCell = (int) (point.x / radius), yCell = (int) (y / radius);
-            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) {
-                List<PointF> near = cells.get(cell(xCell + dx, yCell + dy));
-                if (near == null) continue;
-                for (PointF spot : near) {
-                    if (Math.hypot(spot.x - point.x, spot.y - y) <= radius) return true;
-                }
-            }
-            return false;
-        };
+        return new EraserTrail(cellSize, radius, aspect, cells);
     }
 }

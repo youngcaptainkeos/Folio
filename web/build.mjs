@@ -45,7 +45,6 @@ replace('<div class="brand"><img src="icon.svg" alt=""><span>folio<span>.</span>
 replace('<div class="top-actions">', `<div class="top-actions">
     <button id="webUpdate" class="button small" type="button" hidden>Update Folio</button>`);
 replace(">Open a document</button>", ">Open PDFs</button>");
-replace(">Normal eraser</option>", ">Pixel eraser</option>");
 replace("<strong>Add highlights to notes margin</strong>",
   "<strong>Save new text highlights in Notes</strong><small>Text highlights stay on the PDF either way.</small>");
 replace('<aside id="sidebar" class="sidebar" aria-label="Deck index">', `<button id="webDeckBackdrop" type="button" aria-label="Close Decks" tabindex="-1" hidden></button>
@@ -63,6 +62,8 @@ replace('<button class="icon" id="notesButton"', `<button id="webMobileRewind" c
 
 replace('<div id="bookmarkList" class="deck-list" hidden></div>',
   '<div id="bookmarkList" class="deck-list" hidden></div><button id="webAddDecks" class="button small" type="button">Add PDFs to collection</button>');
+replace('<button id="checkUpdates" class="button small" type="button" aria-haspopup="dialog" aria-controls="updateDialog">Check for updates</button>',
+  '<button id="checkUpdates" class="button small" type="button" aria-haspopup="dialog" aria-controls="updateDialog">Check for updates</button><a id="webDownloads" class="button small" href="https://github.com/youngcaptainkeos/Folio/releases" target="_blank" rel="noopener noreferrer">Download for other platforms</a>');
 replace("Folio is a desktop study reader created", "Folio is a study reader created");
 replace('<p>Folio opens and processes your study files locally.', `<p>Folio Web stores selected PDF copies, notes, progress, and settings in this browser. The hosting service serves the app files. Folio processes your PDFs and notes on your device and does not upload them or require an account. Clearing site data may remove the saved library.</p>
   <p>Folio opens and processes your study files locally.`);

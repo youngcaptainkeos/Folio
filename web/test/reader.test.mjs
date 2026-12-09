@@ -161,8 +161,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     let livePath;
     await drawGesture(.25, .4, .75, async () => {
       livePath = await penStrokes.first().getAttribute("d");
-      assert.match(livePath, /L/);
-      assert.doesNotMatch(livePath, /Q/);
+      assert.match(livePath, /Q/);
     });
     assert.equal(await penStrokes.count(), 1);
     assert.equal(await penStrokes.first().getAttribute("d"), livePath);
@@ -197,11 +196,28 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.getByRole("button", {name:"Pen", exact:true}).click();
     await drawGesture(.25, .46, .5);
     assert.equal(await penStrokes.count(), 2);
+    const stylusLivePath = await face.evaluate(() => {
+      const box = document.querySelector(".sheet-face[data-ready=true]").getBoundingClientRect();
+      const target = document.querySelector(".sheet-face[data-ready=true]");
+      const send = (type, fx, fy) => target.dispatchEvent(new PointerEvent(type, {
+        pointerId: 42, pointerType: "pen", isPrimary: true, button: 0, bubbles: true, cancelable: true,
+        clientX: box.left + box.width * fx, clientY: box.top + box.height * fy
+      }));
+      send("pointerdown", .25, .49);
+      send("pointermove", .35, .49);
+      const preview = target.querySelectorAll(".pen-stroke")[2]?.getAttribute("d");
+      send("pointerup", .45, .49);
+      return preview;
+    });
+    assert.match(stylusLivePath, /L/);
+    assert.doesNotMatch(stylusLivePath, /Q/);
+    assert.equal(await penStrokes.count(), 3);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await page.locator("#drawSettingsToggle").click();
     await page.locator("#eraserMode").selectOption("object");
     await page.locator("#closeDrawSettings").click();
     await drawGesture(.3, .46);
+    await drawGesture(.3, .49);
     assert.equal(await penStrokes.count(), 1);
     assert.equal(await penStrokes.first().getAttribute("d"), originalPath);
 
@@ -339,8 +355,15 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.reload();
     await page.locator("#reader").waitFor();
     await face.locator("img").first().waitFor();
-    assert.equal(await penStrokes.count(), 0, "new pen strokes disappear when the reader reloads");
+    assert.equal(await penStrokes.count(), 1, "saved pen strokes persist when the reader reloads");
+    assert.equal(await face.locator("mask path").count(), 2, "pen stroke cuts persist across reload");
     assert.equal(await face.locator(".highlighter-stroke").count(), 1);
+    await page.locator("#settingsButton").click();
+    const downloadsLink = page.locator("#webDownloads");
+    assert.equal(await downloadsLink.isVisible(), true);
+    assert.equal(await downloadsLink.textContent(), "Download for other platforms");
+    assert.equal(await downloadsLink.getAttribute("href"), "https://github.com/youngcaptainkeos/Folio/releases");
+    await page.locator("#settingsDone").click();
     const second = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     const mobile = await second.newPage();
     mobile.on("pageerror", error => errors.push(error.message));
@@ -398,10 +421,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     assert.ok(Object.values(restored.bookmarks).includes("Review this slide"));
     assert.ok(restored.notes.some(note => note.body === "A note stored only in this browser"));
-    assert.ok(!restored.notes.some(note => note.stroke?.tool === "pen"));
+    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.cuts?.length === 2));
     assert.ok(restored.notes.some(note => note.stroke?.tool === "highlighter"));
     assert.ok(restored.notes.some(note => note.showInNotes && note.highlightCuts?.length === 1));
-    assert.equal(await mobile.locator(".pen-stroke").count(), 0);
+    assert.equal(await mobile.locator(".pen-stroke").count(), 1);
+    assert.equal(await mobile.locator(".draw-layer mask path").count(), 2);
     assert.ok(Object.values(restored.pages).some(([, done]) => done));
     const bookmark = mobile.locator(".page-bookmark").first();
     await bookmark.waitFor();

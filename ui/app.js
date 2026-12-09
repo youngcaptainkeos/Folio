@@ -895,8 +895,6 @@ function ensureMetadata(doc) {
   if (doc.loading) return doc.loading;
   doc.loading = call("metadata", doc.id, collection.scope).then(info => {
     Object.assign(doc, info);
-    const pens = sessionPens.get(doc.id);
-    if (pens) doc.notes = [...doc.notes, ...pens];
     if (collection?.docs.includes(doc)) anchorLayout(() => buildDeckSheets(doc));
   }).catch(error => {
     doc.error = error.message;
@@ -2251,7 +2249,6 @@ $("findInput").addEventListener("keydown", event => {
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const drawInks = ["adaptive", "blue", "red", "gold", "lime", "violet", "aqua", "amber"];
-const sessionPens = new Map();
 const drawSizes = {pen:4, highlighter:16, eraser:28};
 const drawColorNames = {lime:["Lime","Indigo"], violet:["Violet","Leaf green"],
   aqua:["Aqua","Brick red"], amber:["Amber","Cobalt"]};
@@ -2261,7 +2258,7 @@ function inkSize(stroke) {
 }
 
 function noteInMargin(note) {
-  const inMargin = webWindow ? note.showInNotes ?? settings.highlightsInNotes : settings.highlightsInNotes;
+  const inMargin = note.showInNotes ?? settings.highlightsInNotes;
   return !note.stroke && (note.annotate || note.body || note.image || inMargin);
 }
 
@@ -2324,7 +2321,7 @@ function syncDrawingControls() {
   $("highlightsInNotes").checked = settings.highlightsInNotes;
   const size = $("drawSize");
   size.disabled = drawTool === "text";
-  size.min = !webWindow && drawTool === "eraser" ? 8 : 1;
+  size.min = 1;
   size.value = settings.drawSizes?.[drawTool] ?? drawSizes[drawTool] ?? drawSizes.pen;
   const exact = $("drawSizeValue");
   const toolChanged = exact.dataset.tool !== drawTool;
@@ -2352,11 +2349,9 @@ function inkLayer(sheet) {
     layer.setAttribute("aria-hidden", "true");
     layer.setAttribute("preserveAspectRatio", "none");
     layer.setAttribute("shape-rendering", "geometricPrecision");
-    if (webWindow) {
-      const content = document.createElementNS(svgNamespace, "g");
-      content.setAttribute("class", "draw-content");
-      layer.append(content);
-    }
+    const content = document.createElementNS(svgNamespace, "g");
+    content.setAttribute("class", "draw-content");
+    layer.append(content);
     face.append(layer);
   }
   const height = inkHeight(face);
@@ -2417,7 +2412,7 @@ function maskErasedInk(layer, group, stroke, height) {
   for (const cut of stroke.cuts) addEraserPath(mask, cut, height);
 }
 
-function previewWebEraser(gesture) {
+function previewEraserMask(gesture) {
   const {layer, content, height} = inkLayer(gesture.sheet);
   const mask = createInkMask(layer, content, {x:0, y:0, width:1000, height});
   gesture.mask = mask;
@@ -2449,7 +2444,7 @@ function paintInk(sheet, stroke, group) {
   group.style.setProperty("--stroke-size", inkSize(stroke));
   const path = inkPath(stroke.points, height, stroke.linear);
   for (const part of group.children) part.setAttribute("d", path);
-  if (webWindow && stroke.cuts?.length) maskErasedInk(layer, group, stroke, height);
+  if (stroke.cuts?.length) maskErasedInk(layer, group, stroke, height);
   return group;
 }
 
@@ -2458,29 +2453,47 @@ function inkPoint(bounds, event) {
           between((event.clientY - bounds.top) / bounds.height, 0, 1)];
 }
 
-function appendWebInk(event, gesture) {
+function appendInk(event, gesture, isFinal = false) {
   const {stroke, bounds, height} = gesture;
-  if (gesture.mask && !gesture.mask.isConnected) previewWebEraser(gesture);
+  if (gesture.mask && !gesture.mask.isConnected) previewEraserMask(gesture);
   if (gesture.preview && !gesture.preview.isConnected) {
     inkLayer(gesture.sheet).content.append(gesture.preview);
   }
   const paths = gesture.eraserPath ? [gesture.eraserPath] : gesture.preview.children;
   const points = stroke.points;
   const previousLength = points.length;
-  for (const sample of [...(event.getCoalescedEvents?.() || []), event]) {
-    if (points.length >= 4000) break;
-    const point = inkPoint(bounds, sample).map(value => Math.round(value * 10000) / 10000);
-    const [x,y] = points[points.length - 1];
-    if (x === point[0] && y === point[1]) continue;
-    points.push(point);
-    gesture.pathData += "L" + inkPosition(point, height);
+  const samples = [...(event.getCoalescedEvents?.() || []), event];
+  if (stroke.linear) {
+    for (const sample of samples) {
+      if (points.length >= 4000) break;
+      const point = inkPoint(bounds, sample).map(value => Math.round(value * 10000) / 10000);
+      const [x,y] = points[points.length - 1];
+      if (x === point[0] && y === point[1]) continue;
+      points.push(point);
+      gesture.pathData += "L" + inkPosition(point, height);
+    }
+  } else {
+    const baseThreshold = gesture.pointerType === "pen" ? .25 / (window.devicePixelRatio || 1) : 2.5;
+    for (let index = 0; index < samples.length; index++) {
+      if (points.length >= 4000) break;
+      const point = inkPoint(bounds, samples[index]);
+      const [x,y] = points[points.length - 1];
+      const threshold = isFinal && index === samples.length - 1 ? .5 : baseThreshold;
+      if (Math.hypot((point[0] - x) * bounds.width, (point[1] - y) * bounds.height) < threshold) continue;
+      if (points.length >= 2) {
+        const mid = [(x + point[0]) / 2, (y + point[1]) / 2];
+        gesture.settledPath += "Q" + inkPosition([x, y], height) + " " + inkPosition(mid, height);
+      }
+      points.push(point);
+      gesture.pathData = gesture.settledPath + "L" + inkPosition(point, height);
+    }
   }
   if (points.length !== previousLength) {
     for (const path of paths) path.setAttribute("d", gesture.pathData);
   }
 }
 
-function webEraserObjects(doc, sheet) {
+function eraserObjects(doc, sheet) {
   const elements = new Map();
   for (const element of sheet.querySelectorAll(".draw-ink[data-stroke-id], [data-mark]")) {
     const id = element.dataset.strokeId || element.dataset.mark;
@@ -2494,7 +2507,7 @@ function webEraserObjects(doc, sheet) {
   });
 }
 
-function hitWebEraserObjects(event, gesture) {
+function hitEraserObjects(event, gesture) {
   const {bounds, height, objects, objectHits} = gesture;
   for (const sample of [...(event.getCoalescedEvents?.() || []), event]) {
     const x = (sample.clientX - bounds.left) / bounds.width;
@@ -2515,8 +2528,8 @@ function hitWebEraserObjects(event, gesture) {
   }
 }
 
-function updateInk(event) {
-  const {sheet, stroke, text} = activeInk;
+function updateInk(event, isFinal = false) {
+  const {sheet, text} = activeInk;
   if (text) {
     const index = closestWord(text.layer, sheet.words, event.clientX, event.clientY);
     if (index !== null) {
@@ -2526,32 +2539,10 @@ function updateInk(event) {
     return;
   }
   if (activeInk.objectHits) {
-    hitWebEraserObjects(event, activeInk);
+    hitEraserObjects(event, activeInk);
     return;
   }
-  if (activeInk.pathData) {
-    appendWebInk(event, activeInk);
-    return;
-  }
-  const points = stroke.points;
-  const bounds = sheet.firstElementChild.getBoundingClientRect();
-  const minMovement = .25 / (window.devicePixelRatio || 1);
-  const events = event.getCoalescedEvents?.() || [];
-  let changed = false;
-  for (const sample of [...events, event]) {
-    if (points.length >= 4000) break;
-    const point = inkPoint(bounds, sample);
-    const [x,y] = points[points.length - 1];
-    if (Math.hypot((point[0] - x) * bounds.width, (point[1] - y) * bounds.height) < minMovement) continue;
-    points.push(point);
-    changed = true;
-  }
-  if (!changed) return;
-  if (stroke.tool === "eraser") {
-    if (!activeInk.frame) activeInk.frame = requestAnimationFrame(() => {
-      if (activeInk?.stroke === stroke) updateEraserPreview();
-    });
-  } else activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
+  appendInk(event, activeInk, isFinal);
 }
 
 function inkSegments(points, visit, linear) {
@@ -2587,7 +2578,7 @@ function sampleInk(points, aspect, step, visit, linear) {
 }
 
 function makeInkEraser(points, aspect, radius, linear) {
-  const cellSize = radius + (webWindow ? .033 : 0);
+  const cellSize = radius + .033;
   const cells = new Map();
   const key = (x,y) => x + "," + y;
   sampleInk(points, aspect, radius / 2, ([x,y]) => {
@@ -2627,7 +2618,7 @@ function eraseInkPlan(doc, sheet, {points, size, linear}) {
         if (note.rects.some(([l,t,w,h]) => Math.hypot(
           Math.max(l - x, x - l - w, 0), Math.max(t - y, y - t - h, 0) * aspect) <= radius)) hit = true;
       }, linear);
-      if (hit && webWindow && settings.eraserMode !== "object") {
+      if (hit && settings.eraserMode !== "object") {
         const updated = {...note, highlightCuts:[...(note.highlightCuts || []), cut]};
         next.push(updated);
         updatedNotes.push(updated);
@@ -2638,67 +2629,21 @@ function eraseInkPlan(doc, sheet, {points, size, linear}) {
       else next.push(note);
       continue;
     }
-    if (webWindow) {
-      const {stroke} = note;
-      const padding = (inkSize(stroke) + (stroke.tool === "highlighter" ? 1.5 : 0)) / 2000;
-      let hit = false;
-      sampleInk(stroke.points, aspect, radius / 2, point => {
-        if (!hit && isErased(point, padding)) hit = true;
-      }, stroke.linear);
-      if (!hit) next.push(note);
-      else if (settings.eraserMode === "object") {
-        if (!note.sessionOnly) deleted.push(note.id);
-      }
-      else {
-        const masked = {...note, stroke:{...stroke, cuts:[...(stroke.cuts || []), cut]}};
-        next.push(masked);
-        updatedNotes.push(masked);
-      }
-      continue;
+    const {stroke} = note;
+    const padding = (inkSize(stroke) + (stroke.tool === "highlighter" ? 1.5 : 0)) / 2000;
+    let hit = false;
+    sampleInk(stroke.points, aspect, radius / 2, point => {
+      if (!hit && isErased(point, padding)) hit = true;
+    }, stroke.linear);
+    if (!hit) next.push(note);
+    else if (settings.eraserMode === "object") deleted.push(note.id);
+    else {
+      const masked = {...note, stroke:{...stroke, cuts:[...(stroke.cuts || []), cut]}};
+      next.push(masked);
+      updatedNotes.push(masked);
     }
-    const pieces = [];
-    let hit = false, piece = [];
-    sampleInk(note.stroke.points, aspect, radius / 2, point => {
-      if (isErased(point)) {
-        hit = true;
-        if (piece.length) pieces.push(piece);
-        piece = [];
-      } else {
-        if (piece.length === 4000) {
-          pieces.push(piece);
-          piece = [piece[piece.length - 1]];
-        }
-        piece.push(point);
-      }
-    });
-    if (!hit) {
-      next.push(note);
-      continue;
-    }
-    if (piece.length) pieces.push(piece);
-    if (settings.eraserMode === "object" || !pieces.length) {
-      deleted.push(note.id);
-      continue;
-    }
-    pieces.forEach((part, index) => {
-      const fragment = {...note, id:index ? null : note.id, stroke:{...note.stroke, points:part}};
-      next.push(fragment);
-      updatedNotes.push(fragment);
-    });
   }
   return {next, linked, deleted, updatedNotes};
-}
-
-function updateEraserPreview() {
-  const {doc, sheet, stroke} = activeInk;
-  activeInk.frame = null;
-  drawMarks(doc, sheet, eraseInkPlan(doc, sheet, stroke).next);
-}
-
-function rememberSessionPens(doc) {
-  const pens = doc.notes.filter(note => note.sessionOnly);
-  if (pens.length) sessionPens.set(doc.id, pens);
-  else sessionPens.delete(doc.id);
 }
 
 function eraseInk(doc, sheet, stroke, objectHits) {
@@ -2710,16 +2655,15 @@ function eraseInk(doc, sheet, stroke, objectHits) {
       else if (!note.stroke && hasLinkedNote(note)) {
         next.push(note);
         linked.set(note, []);
-      } else if (!note.sessionOnly) deleted.push(note.id);
+      } else deleted.push(note.id);
     }
   }
   for (const id of deleted) save("delete_note", doc.id, id);
   for (const note of updatedNotes) {
     note.id ||= annotationId();
-    if (!note.sessionOnly) saveNote(doc, note);
+    saveNote(doc, note);
   }
   doc.notes = next;
-  if (webWindow) rememberSessionPens(doc);
   drawMarks(doc, sheet);
   updateNotes();
   confirmHighlightRemoval(doc, sheet, linked);
@@ -2727,9 +2671,8 @@ function eraseInk(doc, sheet, stroke, objectHits) {
 
 function finishInk(keep) {
   if (!activeInk) return;
-  const {sheet, doc, stroke, text, preview, pointer, frame, mask, objectHits} = activeInk;
+  const {sheet, doc, stroke, text, preview, pointer, mask, objectHits} = activeInk;
   activeInk = null;
-  if (frame) cancelAnimationFrame(frame);
   if ($("pages").hasPointerCapture(pointer)) $("pages").releasePointerCapture(pointer);
   preview?.remove();
   if (mask) {
@@ -2744,10 +2687,8 @@ function finishInk(keep) {
     } else if (!text) {
       const note = {id:annotationId(), page:Number(sheet.dataset.page), stroke,
         quote:"", body:"", rects:[], color:"amber", annotate:false};
-      if (webWindow && stroke.tool === "pen") note.sessionOnly = true;
       doc.notes.push(note);
-      if (note.sessionOnly) rememberSessionPens(doc);
-      else saveNote(doc, note);
+      saveNote(doc, note);
       drawMarks(doc, sheet);
     }
   } else if (stroke.tool === "eraser") drawMarks(doc, sheet);
@@ -2788,30 +2729,36 @@ $("pages").addEventListener("pointerdown", event => {
   const text = word ? {sheet, doc, layer:word.parentElement, start:index, end:index} : null;
   activeInk = {doc, sheet, stroke, text, pointer:event.pointerId, pointerType:event.pointerType};
   if (text) selection = selectWords(text);
-  else if (webWindow && (stroke.tool !== "eraser" || settings.eraserMode === "normal")) {
-    stroke.linear = true;
-    stroke.points[0] = first.map(value => Math.round(value * 10000) / 10000);
+  else if (stroke.tool !== "eraser" || settings.eraserMode === "normal") {
+    const linearInk = webWindow && event.pointerType === "pen";
+    if (linearInk) {
+      stroke.linear = true;
+      stroke.points[0] = first.map(value => Math.round(value * 10000) / 10000);
+    }
     activeInk.bounds = bounds;
     activeInk.height = inkHeight(face);
-    activeInk.pathData = "M" + inkPosition(stroke.points[0], activeInk.height);
-    if (stroke.tool === "eraser") previewWebEraser(activeInk);
+    const startPosition = inkPosition(stroke.points[0], activeInk.height);
+    activeInk.settledPath = "M" + startPosition;
+    activeInk.pathData = linearInk ? activeInk.settledPath : activeInk.settledPath + "L" + startPosition;
+    if (stroke.tool === "eraser") previewEraserMask(activeInk);
     else activeInk.preview = paintInk(sheet, stroke);
-  } else if (webWindow) {
+  } else {
     activeInk.bounds = bounds;
     activeInk.height = inkHeight(face);
-    activeInk.objects = webEraserObjects(doc, sheet);
+    activeInk.objects = eraserObjects(doc, sheet);
     activeInk.objectHits = new Set();
-    hitWebEraserObjects(event, activeInk);
-  } else if (stroke.tool === "eraser") updateEraserPreview();
-  else activeInk.preview = paintInk(sheet, stroke);
-  $("pages").setPointerCapture(event.pointerId);
+    hitEraserObjects(event, activeInk);
+  }
+  try {
+    $("pages").setPointerCapture(event.pointerId);
+  } catch {}
 }, true);
 $("pages").addEventListener("pointermove", event => {
   if (activeInk?.pointer === event.pointerId) updateInk(event);
 });
 $("pages").addEventListener("pointerup", event => {
   if (activeInk?.pointer !== event.pointerId) return;
-  updateInk(event);
+  updateInk(event, true);
   finishInk(true);
 });
 for (const type of ["pointercancel", "lostpointercapture"]) $("pages").addEventListener(type, event => {
@@ -2902,8 +2849,7 @@ $("undoDrawing").onclick = () => {
   if (!note) return;
   const {doc, number} = current;
   doc.notes = doc.notes.filter(item => item !== note);
-  if (note.sessionOnly) rememberSessionPens(doc);
-  else save("delete_note", doc.id, note.id);
+  save("delete_note", doc.id, note.id);
   drawMarks(doc, doc.sheets[number - 1]);
   updateNotes();
   syncDrawingControls();
@@ -2939,7 +2885,7 @@ function drawMarks(doc, sheet, annotations = doc.notes) {
   for (const note of notes) {
     if (note.stroke) {
       const group = paintInk(sheet, note.stroke);
-      if (webWindow) group.dataset.strokeId = note.id;
+      group.dataset.strokeId = note.id;
       continue;
     }
     note.rects.forEach(([x,y,w,h], index) => {
@@ -2958,7 +2904,7 @@ function drawMarks(doc, sheet, annotations = doc.notes) {
       if (index > 0 || !inMargin) mark.tabIndex = -1;
       mark.classList.toggle("plain-highlight", !inMargin);
       setRect(mark, [x,y,w,h]);
-      if (webWindow && note.highlightCuts?.length) maskHighlight(mark, [x,y,w,h], note.highlightCuts, inkHeight(face));
+      if (note.highlightCuts?.length) maskHighlight(mark, [x,y,w,h], note.highlightCuts, inkHeight(face));
       face.append(mark);
     });
   }
@@ -3071,6 +3017,7 @@ function confirmHighlightRemoval(doc, sheet, linked) {
 function saveRemainingHighlight(doc, note, rects) {
   if (rects.length || note.annotate || note.body) {
     const updated = {...note, rects};
+    if (!rects.length) delete updated.highlightCuts;
     saveNote(doc, updated);
     return updated;
   }
@@ -3267,7 +3214,7 @@ function addNote(annotate, pageOnly = false, anchor = selection) {
     color:settings.color, body:"", annotate};
   if (anchor?.image && !pageOnly) note.image = anchor.image;
   if (anchor?.ink && !pageOnly) note.ink = anchor.ink;
-  if (webWindow && !annotate && !pageOnly && anchor.quote && !anchor.image) {
+  if (!annotate && !pageOnly && anchor.quote && !anchor.image) {
     note.showInNotes = settings.highlightsInNotes;
   }
   doc.notes.push(note);

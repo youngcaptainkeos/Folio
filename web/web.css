@@ -1,5 +1,6 @@
 #webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
 #spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
+#webDownloads { text-decoration:none; }
 #webTransfer { width:min(400px, calc(100vw - 28px)); padding:18px; }
 .web-save-header,.web-save-actions,.web-save-scope { display:flex; align-items:center; gap:12px; }
 .web-save-header,.web-save-scope { justify-content:space-between; }
