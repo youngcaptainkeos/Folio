@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.PointF;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Build;
@@ -34,6 +35,7 @@ import android.widget.ProgressBar;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -52,6 +54,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 public final class ReaderActivity extends Activity {
     private static final int OPEN_PDF = 11;
@@ -86,6 +89,10 @@ public final class ReaderActivity extends Activity {
     private Button pageIndicator;
     private TextView progressText;
     private ProgressBar readingProgress;
+    private boolean drawActive;
+    private String drawTool = "pen", drawInk = "adaptive";
+    private LinearLayout drawBar;
+    private Button undoInk;
     private Button markRead;
     private final android.os.Handler positionHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable saveReadingPosition = this::persistReadingPosition;
@@ -216,6 +223,8 @@ public final class ReaderActivity extends Activity {
         pageIndicator = null;
         bookmarkAction = null;
         readerOptions = null;
+        drawBar = null;
+        undoInk = null;
         deckTitle = null;
         progressText = null;
         readingProgress = null;
@@ -949,6 +958,11 @@ public final class ReaderActivity extends Activity {
         JSONArray bookmark = item.state.optJSONObject("bookmarks").optJSONArray(String.valueOf(number));
         List<JSONObject> notes = notesForPage(item, number);
         page.setNotes(notes);
+        if (drawActive && !readingOnly) {
+            String tool = drawTool, ink = drawInk;
+            page.drawing(settings.getBoolean("handsDrawing", true), tool, ink,
+                    points -> finishDrawing(deck, number, tool, ink, points));
+        } else page.drawing(false, null, null, null);
         page.setOnClickListener(view -> {
             focusedPosition = PdfDeckSequence.position(deck, number);
             selectVisiblePage(focusedPosition);
@@ -969,9 +983,10 @@ public final class ReaderActivity extends Activity {
         if (bookmark != null && !hasMargin) addSpaced(row, bookmarkCard(item, bookmark, number), 6);
         for (JSONObject note : notes) {
             boolean diagram = note.has("image");
-            if (diagram || note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
+            if (showInNotes(note)) {
                 String body = note.optString("body");
-                String title = body.isEmpty() ? (diagram ? "Diagram capture" : "Page note") : body;
+                String title = body.isEmpty() ? (diagram ? "Diagram capture" :
+                        note.optBoolean("annotate") ? "Page note" : "Highlight") : body;
                 addSpaced(row, recentCard(title, note.optString("quote"),
                         () -> { if (diagram) showDiagram(item, number, note); else editNote(item, number, note); }), 6);
             }
@@ -1035,9 +1050,13 @@ public final class ReaderActivity extends Activity {
 
     private void showReaderOptions() {
         List<ReaderChrome.Entry> actions = new ArrayList<>();
+        if (getResources().getConfiguration().screenWidthDp < 650) {
+            actions.add(new ReaderChrome.Entry("Draw", "", drawActive, this::toggleDrawing));
+        }
         actions.add(new ReaderChrome.Entry("All notes", "", false, () -> showAnnotations(false)));
         actions.add(new ReaderChrome.Entry("Zoom", Math.round(zoom * 100) + "%", false, this::chooseZoom));
         actions.add(new ReaderChrome.Entry("Hide reader controls", "", false, () -> {
+            drawActive = false;
             readingOnly = true;
             showReader(currentPage);
         }));
@@ -1099,6 +1118,7 @@ public final class ReaderActivity extends Activity {
                 }
             } else {
                 for (JSONObject note : notesForPage(item, 0)) {
+                    if (!showInNotes(note)) continue;
                     int page = note.optInt("page", 1);
                     if (page > deck.count()) continue;
                     String body = note.optString("body");
@@ -1123,6 +1143,234 @@ public final class ReaderActivity extends Activity {
         label.setFocusable(true);
         label.setOnClickListener(view -> editBookmark(item, number));
         return label;
+    }
+
+    private void configureDrawing() {
+        if (drawBar == null || !(pageList instanceof ZoomListView)) return;
+        drawBar.setVisibility(drawActive ? View.VISIBLE : View.GONE);
+        if (drawActive) buildDrawBar();
+        ((ZoomListView) pageList).setDrawInput(drawActive, settings.getBoolean("handsDrawing", true));
+        refreshPageAnnotations();
+    }
+
+    private void toggleDrawing() {
+        drawActive = !drawActive;
+        configureDrawing();
+    }
+
+    private void buildDrawBar() {
+        drawBar.removeAllViews();
+        LinearLayout tools = new LinearLayout(this);
+        String[][] options = {{"pen", "Pen"}, {"highlighter", "Highlighter"},
+                {"text", "Highlight text"}, {"eraser", "Eraser"}};
+        for (String[] option : options) {
+            Button button = style.button(option[1], drawTool.equals(option[0]), () -> {
+                drawTool = option[0];
+                configureDrawing();
+            });
+            button.setTextSize(11);
+            button.setPadding(dp(3), dp(5), dp(3), dp(5));
+            addDockAction(tools, button);
+        }
+        drawBar.addView(tools);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        String[][] colors = {{"adaptive", "Black or white"}, {"blue", "Blue"}, {"red", "Red"}, {"gold", "Gold"}};
+        for (String[] color : colors) {
+            Button swatch = style.button(drawInk.equals(color[0]) ? "✓" : "●", false, () -> {
+                drawInk = color[0];
+                configureDrawing();
+            });
+            swatch.setContentDescription(color[1] + (drawInk.equals(color[0]) ? ", selected" : ""));
+            swatch.setTextColor("adaptive".equals(color[0]) ? style.color("ink") : SlideInk.color(color[0]));
+            swatch.setPadding(0, 0, 0, 0);
+            addDockAction(actions, swatch);
+        }
+        undoInk = chrome.action("Undo", this::undoDrawing);
+        undoInk.setContentDescription("Undo drawing on this slide");
+        addDockAction(actions, undoInk);
+        Button drawSettings = chrome.action("⚙", this::showDrawingSettings);
+        drawSettings.setContentDescription("Draw settings");
+        addDockAction(actions, drawSettings);
+        addDockAction(actions, chrome.action("Done", this::toggleDrawing));
+        drawBar.addView(actions);
+    }
+
+    private void showDrawingSettings() {
+        LinearLayout content = column();
+        content.setPadding(dp(16), 0, dp(16), dp(8));
+        addDrawingSwitch(content, "Hands drawing", "handsDrawing", true);
+        addSpaced(content, style.text("A stylus can always draw.", 12, "muted", false), 3);
+        addDrawingSwitch(content, "Add highlights to notes margin", "highlightsInNotes", false);
+        addDrawingSwitch(content, "Erase text highlights", "eraseTextHighlights", false);
+        addDrawingSwitch(content, "Object eraser", "objectEraser", false);
+        addSpaced(content, style.text("Turn off to erase only the part of a stroke you touch.", 12, "muted", false), 4);
+        AlertDialog panel = dialog().setTitle("Draw settings").setView(content)
+                .setPositiveButton("Done", null).show();
+        if (panel.getWindow() != null && getResources().getConfiguration().screenWidthDp < 650) {
+            panel.getWindow().setGravity(Gravity.BOTTOM);
+            panel.getWindow().setLayout(-1, -2);
+        }
+    }
+
+    private void addDrawingSwitch(LinearLayout content, String title, String key, boolean fallback) {
+        Switch toggle = new Switch(this);
+        toggle.setText(title);
+        toggle.setTextColor(style.color("ink"));
+        toggle.setMinimumHeight(dp(48));
+        toggle.setChecked(settings.getBoolean(key, fallback));
+        toggle.setOnCheckedChangeListener((view, checked) -> {
+            settings.edit().putBoolean(key, checked).apply();
+            configureDrawing();
+        });
+        content.addView(toggle);
+    }
+
+    private boolean showInNotes(JSONObject note) {
+        return !note.has("stroke") && (note.has("image") || note.optBoolean("annotate")
+                || !note.optString("body").isEmpty() || settings.getBoolean("highlightsInNotes", false));
+    }
+
+    private JSONObject latestDrawing() {
+        if (document == null) return null;
+        JSONObject latest = null;
+        for (JSONObject note : notesForPage(document, currentPage)) {
+            if (note.has("stroke") || note.has("ink") && !note.optBoolean("annotate")) latest = note;
+        }
+        return latest;
+    }
+
+    private void undoDrawing() {
+        JSONObject latest = latestDrawing();
+        if (latest == null) return;
+        try {
+            writeNote(document, latest.getString("id"), null);
+            refreshPageAnnotations();
+        } catch (Exception error) { showError(error); }
+    }
+
+    private void finishDrawing(PdfDeckSequence.Deck deck, int page, String tool, String ink, List<PointF> points) {
+        focusedPosition = PdfDeckSequence.position(deck, page);
+        selectVisiblePage(focusedPosition);
+        if ("text".equals(tool)) {
+            StudyLibrary source = readingLibrary;
+            worker.execute(() -> {
+                try {
+                    PdfTextSelection.Result match = PdfTextSelection.select(this, deck.file, page,
+                            points.get(0), points.get(points.size() - 1));
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || readingLibrary != source) return;
+                        if (match == null) {
+                            Toast.makeText(this, "Start on selectable text, or try Highlighter.",
+                                    Toast.LENGTH_SHORT).show();
+                        } else saveDrawing(deck.document, page, match.quote, match.rects, ink, null);
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> { if (!isDestroyed()) showError(error); });
+                }
+            });
+        } else if ("eraser".equals(tool)) {
+            eraseDrawing(deck.document, page, deck.ratios[page - 1], points);
+        } else {
+            try {
+                JSONObject stroke = new JSONObject().put("tool", tool).put("ink", ink)
+                        .put("points", SlideInk.encode(points));
+                saveDrawing(deck.document, page, "", new JSONArray(), ink, stroke);
+            } catch (Exception error) { showError(error); }
+        }
+    }
+
+    private void saveDrawing(StudyLibrary.Document item, int page, String quote, JSONArray rects,
+                             String ink, JSONObject stroke) {
+        try {
+            String id = UUID.randomUUID().toString();
+            JSONObject note = new JSONObject().put("id", id).put("page", page)
+                    .put("quote", quote).put("body", "").put("rects", rects)
+                    .put("color", "amber").put("annotate", false);
+            if (stroke == null) note.put("ink", ink);
+            else note.put("stroke", stroke);
+            writeNote(item, id, note);
+            refreshPageAnnotations();
+        } catch (Exception error) { showError(error); }
+    }
+
+    private void eraseDrawing(StudyLibrary.Document item, int page, float aspect, List<PointF> trail) {
+        if (busy) return;
+        Predicate<PointF> erased = SlideInk.eraser(trail, aspect);
+        boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", false);
+        boolean whole = settings.getBoolean("objectEraser", false);
+        List<PointF> sweep = new ArrayList<>();
+        if (eraseHighlights) SlideInk.sample(trail, aspect, sweep::add);
+        try {
+            JSONObject previous = item.state.getJSONObject("notes");
+            JSONObject next = new JSONObject(previous.toString());
+            boolean changed = false;
+            for (JSONObject note : notesForPage(item, page)) {
+                String id = note.getString("id");
+                JSONObject stroke = note.optJSONObject("stroke");
+                if (stroke == null) {
+                    if (eraseHighlights && !note.optBoolean("annotate") && note.optString("body").isEmpty()
+                            && !note.has("image") && sweep.stream().anyMatch(p -> hitsHighlight(note, p))) {
+                        next.remove(id);
+                        changed = true;
+                    }
+                    continue;
+                }
+                List<List<PointF>> pieces = new ArrayList<>();
+                List<PointF> remaining = new ArrayList<>();
+                boolean[] hit = {false};
+                SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), aspect, point -> {
+                    if (erased.test(point)) {
+                        hit[0] = true;
+                        if (!remaining.isEmpty()) pieces.add(new ArrayList<>(remaining));
+                        remaining.clear();
+                    } else {
+                        if (remaining.size() == SlideInk.MAX_POINTS) {
+                            pieces.add(new ArrayList<>(remaining));
+                            PointF end = remaining.get(remaining.size() - 1);
+                            remaining.clear();
+                            remaining.add(end);
+                        }
+                        remaining.add(point);
+                    }
+                });
+                if (!hit[0]) continue;
+                changed = true;
+                next.remove(id);
+                if (whole) continue;
+                if (!remaining.isEmpty()) pieces.add(remaining);
+                for (List<PointF> piece : pieces) {
+                    JSONObject fragment = new JSONObject(note.toString());
+                    JSONObject fragmentStroke = fragment.getJSONObject("stroke");
+                    String fragmentId = next.has(id) ? UUID.randomUUID().toString() : id;
+                    fragmentStroke.put("points", SlideInk.encode(piece));
+                    next.put(fragmentId, fragment.put("id", fragmentId));
+                }
+            }
+            if (!changed) return;
+            item.state.put("notes", next);
+            try {
+                readingLibrary.save(item);
+            } catch (Exception error) {
+                item.state.put("notes", previous);
+                throw error;
+            }
+            refreshPageAnnotations();
+        } catch (Exception error) { showError(error); }
+    }
+
+    private boolean hitsHighlight(JSONObject note, PointF point) {
+        JSONArray rects = note.optJSONArray("rects");
+        if (rects == null) return false;
+        for (int i = 0; i < rects.length(); i++) {
+            JSONArray rect = rects.optJSONArray(i);
+            if (rect == null) continue;
+            double x = rect.optDouble(0), y = rect.optDouble(1);
+            if (point.x >= x && point.x <= x + rect.optDouble(2)
+                    && point.y >= y && point.y <= y + rect.optDouble(3)) return true;
+        }
+        return false;
     }
 
     private void addReaderDock() {
@@ -1164,6 +1412,9 @@ public final class ReaderActivity extends Activity {
             updateReaderControls();
         });
         addDockAction(actions, markRead);
+        if (getResources().getConfiguration().screenWidthDp >= 650) {
+            addDockAction(actions, chrome.action("Draw", this::toggleDrawing));
+        }
         bookmarkAction = chrome.action("Bookmarks", () -> showAnnotations(true));
         addDockAction(actions, bookmarkAction);
         addDockAction(actions, chrome.action("Add note", () -> editNote(document, currentPage, null)));
@@ -1171,6 +1422,12 @@ public final class ReaderActivity extends Activity {
         readerOptions.setContentDescription("Reader options");
         actions.addView(readerOptions, new LinearLayout.LayoutParams(dp(48), -2));
         footer.addView(actions);
+        drawBar = column();
+        drawBar.setPadding(dp(5), dp(2), dp(5), 0);
+        drawBar.setVisibility(drawActive ? View.VISIBLE : View.GONE);
+        if (drawActive) buildDrawBar();
+        ((ZoomListView) pageList).setDrawInput(drawActive, settings.getBoolean("handsDrawing", true));
+        footer.addView(drawBar);
         root.addView(footer, new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -1181,6 +1438,7 @@ public final class ReaderActivity extends Activity {
 
     private void updateReaderControls() {
         if (pageIndicator == null) return;
+        if (undoInk != null) undoInk.setEnabled(latestDrawing() != null);
         deckTitle.setText(deckName(document.title));
         pageIndicator.setText(currentPage + " / " + pageCount);
         pageIndicator.setContentDescription("Page " + currentPage + " of " + pageCount + ". Jump to page");

@@ -4,13 +4,18 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PointF;
 import android.graphics.RectF;
+import android.view.MotionEvent;
 import android.view.View;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 final class PdfPageView extends View {
     private Bitmap bitmap;
@@ -20,6 +25,57 @@ final class PdfPageView extends View {
     private List<JSONObject> notes = java.util.Collections.emptyList();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF bounds = new RectF();
+    private Consumer<List<PointF>> draw;
+    private boolean hands;
+    private String tool, ink;
+    private List<PointF> draft;
+
+    void drawing(boolean hands, String tool, String ink, Consumer<List<PointF>> finish) {
+        this.hands = hands;
+        this.tool = tool;
+        this.ink = ink;
+        draw = finish;
+    }
+
+    private void point(float px, float py) {
+        if (draft.size() >= SlideInk.MAX_POINTS) return;
+        PointF point = new PointF(Math.max(0, Math.min(1, px / getWidth())),
+                Math.max(0, Math.min(1, py / getHeight())));
+        if (!draft.isEmpty()) {
+            PointF last = draft.get(draft.size() - 1);
+            if (Math.hypot(last.x - point.x, last.y - point.y) < .0005) return;
+        }
+        draft.add(point);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && draw != null && (hands || SlideInk.stylus(event))) {
+            if (bitmap == null) return super.onTouchEvent(event);
+            draft = new ArrayList<>();
+            point(event.getX(), event.getY());
+            getParent().requestDisallowInterceptTouchEvent(true);
+            invalidate();
+            return true;
+        }
+        if (draft == null) return super.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP ||
+                action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == 0) {
+            for (int i = 0; i < event.getHistorySize(); i++) {
+                point(event.getHistoricalX(i), event.getHistoricalY(i));
+            }
+            point(event.getX(), event.getY());
+            if (action != MotionEvent.ACTION_MOVE) {
+                List<PointF> completed = draft;
+                draft = null;
+                if (draw != null) draw.accept(completed);
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            draft = null;
+        }
+        invalidate();
+        return true;
+    }
 
     PdfPageView(Context context) {
         super(context);
@@ -66,9 +122,16 @@ final class PdfPageView extends View {
         paint.setAlpha(255);
         canvas.drawBitmap(bitmap, null, bounds, paint);
         for (JSONObject note : notes) {
+            JSONObject stroke = note.optJSONObject("stroke");
+            if (stroke != null) {
+                drawStroke(canvas, SlideInk.decode(stroke.optJSONArray("points")),
+                        stroke.optString("tool"), stroke.optString("ink"));
+                continue;
+            }
             JSONArray marks = note.optJSONArray("rects");
             if (marks == null) continue;
-            paint.setColor(highlightColor(note.optString("color")));
+            paint.setColor(note.has("ink") ? SlideInk.tint(note.optString("ink"), 92)
+                    : highlightColor(note.optString("color")));
             boolean diagram = note.has("image");
             paint.setStyle(diagram ? Paint.Style.STROKE : Paint.Style.FILL);
             if (diagram) paint.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
@@ -83,7 +146,42 @@ final class PdfPageView extends View {
                 canvas.drawRect(x, y, x + w, y + h, paint);
             }
         }
+        if (draft != null && !"text".equals(tool)) drawStroke(canvas, draft, tool, ink);
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawStroke(Canvas canvas, List<PointF> points, String type, String color) {
+        if (points.isEmpty()) return;
+        Path path = new Path();
+        PointF start = points.get(0);
+        path.moveTo(start.x * getWidth(), start.y * getHeight());
+        for (int i = 1; i < points.size(); i++) {
+            PointF point = points.get(i);
+            path.lineTo(point.x * getWidth(), point.y * getHeight());
+        }
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        if ("pen".equals(type)) {
+            strokePart(canvas, path, points, 6.5f, 0xffffffff);
+            strokePart(canvas, path, points, 4, SlideInk.color(color));
+        } else if ("eraser".equals(type)) {
+            strokePart(canvas, path, points, 28, 0x90888888);
+        } else {
+            strokePart(canvas, path, points, 16, SlideInk.tint(color, 97));
+        }
+    }
+
+    private void strokePart(Canvas canvas, Path path, List<PointF> points, float width, int color) {
+        float size = width * getWidth() / 1000;
+        paint.setColor(color);
+        if (points.size() == 1) {
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(points.get(0).x * getWidth(), points.get(0).y * getHeight(), size / 2, paint);
+        } else {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(size);
+            canvas.drawPath(path, paint);
+        }
     }
 
     private static int highlightColor(String color) {

@@ -9,6 +9,7 @@ dependencies {
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     // The scanner calls ActivityCompat and ContextCompat at runtime.
     implementation 'androidx.core:core:1.7.0'
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
 }
 
 android {

@@ -20,6 +20,13 @@ final class ZoomListView extends ListView {
     private boolean multiTouch;
     private boolean panning;
     private boolean vertical;
+    private boolean drawing, hands, drawGesture, penGesture;
+    private float centerX, centerY;
+
+    void setDrawInput(boolean drawing, boolean hands) {
+        this.drawing = drawing;
+        this.hands = hands;
+    }
     private float downX, downY, lastX;
     private float zoom;
     private float pendingZoom;
@@ -69,15 +76,29 @@ final class ZoomListView extends ListView {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             multiTouch = panning = vertical = false;
+            penGesture = drawing && SlideInk.stylus(event);
+            drawGesture = drawing && (hands || penGesture);
             downX = lastX = event.getX();
             downY = event.getY();
-        } else if (action == MotionEvent.ACTION_POINTER_DOWN && !multiTouch) {
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN && !multiTouch && !penGesture) {
             multiTouch = true;
+            centerX = (event.getX(0) + event.getX(1)) / 2;
+            centerY = (event.getY(0) + event.getY(1)) / 2;
             if (!panning) cancelListGesture(event);
         }
-        detector.onTouchEvent(event);
-        if (multiTouch) return true;
-        if (zoom > 1 && action == MotionEvent.ACTION_MOVE && !vertical) {
+        if (!penGesture) detector.onTouchEvent(event);
+        if (multiTouch) {
+            if (drawing && action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 2) {
+                float x = (event.getX(0) + event.getX(1)) / 2;
+                float y = (event.getY(0) + event.getY(1)) / 2;
+                pan.accept(Math.round(centerX - x));
+                scrollListBy(Math.round(centerY - y));
+                centerX = x;
+                centerY = y;
+            }
+            return true;
+        }
+        if (zoom > 1 && !drawGesture && action == MotionEvent.ACTION_MOVE && !vertical) {
             float x = event.getX();
             if (!panning) {
                 float horizontal = Math.abs(x - downX);
