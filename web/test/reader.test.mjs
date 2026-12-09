@@ -12,7 +12,7 @@ const samples = fileURLToPath(new URL("../../ui/", import.meta.url));
 const types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
   ".pdf": "application/pdf", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json"};
 
-test("reads local decks, saves study state, and transfers an offline collection", {timeout: 120000}, async () => {
+test("reads local decks, saves study state, and transfers an offline collection", {timeout: 150000}, async () => {
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");

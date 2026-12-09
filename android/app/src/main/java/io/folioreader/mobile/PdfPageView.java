@@ -167,6 +167,7 @@ final class PdfPageView extends View {
         } else if ("eraser".equals(type)) {
             strokePart(canvas, path, points, 28, 0x90888888);
         } else {
+            strokePart(canvas, path, points, 20, 0x52ffffff);
             strokePart(canvas, path, points, 16, SlideInk.tint(color, 97));
         }
     }

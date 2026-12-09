@@ -1206,7 +1206,9 @@ public final class ReaderActivity extends Activity {
         addDrawingSwitch(content, "Erase text highlights", "eraseTextHighlights", false);
         addDrawingSwitch(content, "Object eraser", "objectEraser", false);
         addSpaced(content, style.text("Turn off to erase only the part of a stroke you touch.", 12, "muted", false), 4);
-        AlertDialog panel = dialog().setTitle("Draw settings").setView(content)
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog panel = dialog().setTitle("Draw settings").setView(scroll)
                 .setPositiveButton("Done", null).show();
         if (panel.getWindow() != null && getResources().getConfiguration().screenWidthDp < 650) {
             panel.getWindow().setGravity(Gravity.BOTTOM);

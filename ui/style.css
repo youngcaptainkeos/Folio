@@ -724,6 +724,7 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
 .draw-layer { position:absolute; inset:0; pointer-events:none; width:100%; height:100%; }
 .draw-layer .pen-outline { stroke:var(--ink-outline); stroke-width:6.5; }
 .draw-layer .pen-stroke { stroke:var(--draw-ink); stroke-width:4; }
+.draw-layer .highlighter-outline { stroke:var(--ink-outline); stroke-width:20; opacity:.32; }
 .draw-layer .highlighter-stroke { stroke:var(--draw-ink); stroke-width:16; opacity:.38; }
 .reading-text-view .draw-layer { display:none; }
 #pages.drawing .sheet-face { cursor:crosshair; }

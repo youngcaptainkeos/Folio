@@ -2246,8 +2246,12 @@ function noteInMargin(note) {
 }
 
 function drawingOnPage() {
-  return current?.doc.notes?.findLast(note =>
-    note.page === current.number && (note.stroke || note.ink));
+  const notes = current?.doc.notes || [];
+  for (let index = notes.length - 1; index >= 0; index--) {
+    const note = notes[index];
+    if (note.page === current.number && (note.stroke || note.ink)) return note;
+  }
+  return null;
 }
 
 function setDrawSettings(open) {
@@ -2306,8 +2310,11 @@ function paintInk(sheet, stroke, group) {
     group = document.createElementNS(svgNamespace, "g");
     group.setAttribute("class", "draw-ink");
     group.dataset.ink = drawInks.includes(stroke.ink) ? stroke.ink : "adaptive";
-    const layers = stroke.tool === "pen" ? ["pen-outline", "pen-stroke"]
-      : [stroke.tool === "eraser" ? "eraser-preview" : "highlighter-stroke"];
+    const layers = {
+      pen:["pen-outline", "pen-stroke"],
+      highlighter:["highlighter-outline", "highlighter-stroke"],
+      eraser:["eraser-preview"]
+    }[stroke.tool];
     for (const name of layers) {
       const path = document.createElementNS(svgNamespace, "path");
       path.setAttribute("class", name);
@@ -5519,6 +5526,11 @@ if (webWindow) {
   const scroll = $("scroll");
   let distance = 0, previousCenter;
   const updatePinch = event => {
+    if (activeInk?.pointerType === "pen") {
+      if (event.cancelable) event.preventDefault();
+      distance = 0;
+      return;
+    }
     if (event.touches.length !== 2 || diagramDrag || !canUseReaderZoom()) {
       distance = 0;
       return;
