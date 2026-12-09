@@ -144,6 +144,44 @@
       status.textContent = "Imported " + count + (count === 1 ? " PDF." : " PDFs.");
     });
 
+    const desktopDialog = $("webDesktopDialog");
+    const desktopLaunch = $("webLaunchDesktop");
+    const desktopStatus = $("webDesktopStatus");
+    let desktopBackup;
+    let desktopRequest = 0;
+    $("webDesktop").onclick = async event => {
+      event.preventDefault();
+      const activePath = getCollection()?.path;
+      const request = ++desktopRequest;
+      desktopBackup = null;
+      desktopLaunch.hidden = !!activePath;
+      desktopLaunch.href = "folio-reader://open";
+      desktopStatus.textContent = activePath ? "Preparing your collection…" : "Open the installed Folio app or download it from GitHub.";
+      desktopDialog.showModal();
+      if (!activePath) return;
+      try {
+        await flush();
+        const {blob} = await transfer.prepareBackup(activePath);
+        if (request !== desktopRequest) return;
+        const token = crypto.randomUUID().replaceAll("-", "");
+        desktopBackup = {filename: "Folio-" + token + ".folio", blob};
+        desktopLaunch.href = "folio-reader://open/" + token + "/" + blob.size;
+        desktopLaunch.hidden = false;
+        desktopStatus.textContent = "Folio opens this collection from Downloads. If you save the backup elsewhere, use Import backup in the app.";
+      } catch (error) {
+        if (request === desktopRequest) desktopStatus.textContent = error.message;
+      }
+    };
+    desktopLaunch.onclick = () => {
+      if (desktopBackup) library.download(desktopBackup.filename, desktopBackup.blob);
+      desktopStatus.textContent = "If Folio doesn’t open, install or update it from GitHub Releases.";
+    };
+    $("webCloseDesktop").onclick = () => desktopDialog.close();
+    desktopDialog.onclose = () => {
+      desktopRequest++;
+      desktopBackup = null;
+    };
+
     const homeImport = $("openBackup");
     homeImport.onclick = async () => {
       try {

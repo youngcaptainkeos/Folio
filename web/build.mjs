@@ -43,6 +43,7 @@ replace('<script src="app.js" defer></script>', `<link rel="stylesheet" href="we
 replace('<div class="brand"><img src="icon.svg" alt=""><span>folio<span>.</span></span></div>',
   '<button id="webHome" class="brand" type="button" aria-label="Folio Home"><img src="icon.svg" alt=""><span>folio<span>.</span></span></button>');
 replace('<div class="top-actions">', `<div class="top-actions">
+    <a id="webDesktop" class="button small" href="https://github.com/youngcaptainkeos/Folio/releases" aria-label="Open in desktop" title="Open in desktop" aria-haspopup="dialog" aria-controls="webDesktopDialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span>Open in desktop</span></a>
     <button id="webUpdate" class="button small" type="button" hidden>Update Folio</button>`);
 replace(">Open a document</button>", ">Open PDFs</button>");
 replace('<aside id="sidebar" class="sidebar" aria-label="Deck index">', `<button id="webDeckBackdrop" type="button" aria-label="Close Decks" tabindex="-1" hidden></button>

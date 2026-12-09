@@ -26,3 +26,17 @@
     <button id="webBackupCollection" class="button primary" type="button" data-transfer>Download .folio</button>
   </div>
 </dialog>
+
+<dialog id="webDesktopDialog" aria-labelledby="webDesktopTitle">
+  <div class="web-save-header">
+    <h2 id="webDesktopTitle">Open in desktop</h2>
+    <button id="webCloseDesktop" class="icon" type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <p id="webDesktopStatus" role="status"></p>
+  <div class="web-save-actions">
+    <a class="button small" href="https://github.com/youngcaptainkeos/Folio/releases" target="_blank" rel="noopener noreferrer">Download Folio</a>
+    <a id="webLaunchDesktop" class="button primary" hidden>Open Folio</a>
+  </div>
+</dialog>

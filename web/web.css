@@ -1,6 +1,11 @@
 #webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
 #spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
 #webDownloads { text-decoration:none; }
+#webDesktop,#webDesktopDialog .button { text-decoration:none; }
+#webDesktop { gap:6px; white-space:nowrap; }
+#webDesktop svg { width:17px; height:17px; flex:none; }
+#webDesktopDialog { width:min(420px, calc(100vw - 28px)); padding:18px; }
+#webDesktopStatus { margin:8px 0 14px; font-size:13px; color:var(--muted); }
 #webTransfer { width:min(420px, calc(100vw - 28px)); padding:18px; }
 .web-save-header,.web-save-actions { display:flex; align-items:center; gap:10px; justify-content:space-between; }
 .web-save-header h2 { margin:0; }
@@ -25,6 +30,8 @@ dialog { max-height:calc(100dvh - 20px); overflow:auto; }
   .top { display:grid; grid-template-columns:minmax(0,1fr) auto; min-height:0; gap:2px 8px; padding:5px 9px; }
   .top-leading,.top-actions { min-width:0; gap:4px; }
   .top-actions { flex-wrap:nowrap; }
+  #webDesktop { width:42px; min-height:42px; padding:0; }
+  #webDesktop span { display:none; }
   .top-leading .brand img { width:28px; height:28px; }
   .top-leading .brand { font-size:21px; }
   .collection-bar { grid-row:2; grid-column:1 / -1; }

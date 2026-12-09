@@ -40,7 +40,7 @@
     };
   }
 
-  async function backup(path, selected) {
+  async function prepareBackup(path, selected) {
     const {state, changes} = await library.transaction(false, source => ({
       state: snapshot(source, path),
       changes: source.backupChanges || {}
@@ -77,7 +77,12 @@
     const header = new DataView(new ArrayBuffer(4));
     header.setUint32(0, metadata.size);
     const filename = library.cleanName(path ? state.collections[path].title : "Folio library") + ".folio";
-    library.download(filename, new Blob([header.buffer, metadata, ...files], {type}));
+    return {filename, blob: new Blob([header.buffer, metadata, ...files], {type}), state, changes};
+  }
+
+  async function backup(path, selected) {
+    const {filename, blob, state, changes} = await prepareBackup(path, selected);
+    library.download(filename, blob);
     await library.backupWrite(local => {
       for (const [key, revision] of Object.entries(changes)) {
         const colon = key.indexOf(":");
@@ -177,5 +182,5 @@
     return {count: files.size, primary};
   }
 
-  window.folioWebTransfer = {backup, restore};
+  window.folioWebTransfer = {backup, prepareBackup, restore};
 })();

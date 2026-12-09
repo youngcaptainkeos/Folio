@@ -6,6 +6,8 @@ Use **Save backup** in the header to export selected decks, the active collectio
 
 From [PESUmate+](https://github.com/RealAdhi/pesumate-plus), choose **Open in Folio Web** to study a course unit as a collection of separate decks in a new Chrome tab. The extension transfers the collection directly inside Chrome. For offline sharing or desktop import, choose **Folio backup (.folio)** in PESUmate+ and open the downloaded file in Folio.
 
+Use **Open in desktop** in the header to launch an installed copy of Folio. When a collection is open, the browser saves a .folio file and the desktop app imports it from your system Downloads folder. If your browser saves elsewhere, use **Import backup** in the app. The dialog links to GitHub Releases for installation or updates.
+
 On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
 
 Open **Draw** to sketch on a slide. Pen marks, freehand highlights, and text highlights are saved. Use **Pixel eraser** to remove only the part you touch or **Object eraser** to remove a whole mark. Under **Settings → Reading**, choose whether new text highlights also appear in Notes.

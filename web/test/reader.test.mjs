@@ -373,6 +373,23 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.equal(await page.locator("#controlsHint").isVisible(), true);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#focusExit").isVisible(), false);
+    await page.locator("#webDesktop").click();
+    const desktopLink = page.locator("#webLaunchDesktop");
+    await desktopLink.waitFor();
+    const launch = new URL(await desktopLink.getAttribute("href"));
+    assert.equal(launch.protocol, "folio-reader:");
+    assert.equal(launch.hostname, "open");
+    const [, token, size] = launch.pathname.split("/");
+    assert.match(token, /^[0-9a-f]{32}$/);
+    assert.equal(await page.locator("#webDesktopDialog a").first().getAttribute("href"),
+      "https://github.com/youngcaptainkeos/Folio/releases");
+    await desktopLink.evaluate(link => link.addEventListener("click", event => event.preventDefault()));
+    const desktopFile = page.waitForEvent("download");
+    await desktopLink.click();
+    const desktopDownload = await desktopFile;
+    assert.equal(desktopDownload.suggestedFilename(), "Folio-" + token + ".folio");
+    assert.equal((await readFile(await desktopDownload.path())).length, Number(size));
+    await page.locator("#webCloseDesktop").click();
     const needsBackup = page.locator(".web-backup-label");
     await needsBackup.waitFor();
     const triggersWarning = () => !window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
