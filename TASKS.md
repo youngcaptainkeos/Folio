@@ -8,7 +8,7 @@ None recorded.
 
 ## Active
 
-None recorded.
+- Archive Folio Web analytics and serve a lifetime total. Assigned to Codex CLI on `agent/cli`. Scope includes the standalone Cloudflare Worker, D1 schema, and deployment instructions.
 
 ## Completed
 
