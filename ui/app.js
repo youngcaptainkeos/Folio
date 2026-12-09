@@ -2433,20 +2433,6 @@ $("pages").addEventListener("dblclick", event => {
   showWordSelection(wordSelection(word), event);
 });
 
-function placeNotes(sheet, rects) {
-  const stage = $("stage") || $("scroll").parentElement;
-  const workspace = stage.parentElement.getBoundingClientRect();
-  if (!rects?.length) {
-    noteSide = "right";
-    return;
-  }
-  const bounds = sheet.firstElementChild.getBoundingClientRect();
-  const selectionLeft = bounds.left + Math.min(...rects.map(rect => rect[0])) * bounds.width;
-  const selectionRight = bounds.left + Math.max(...rects.map(rect => rect[0] + rect[2])) * bounds.width;
-  const leftSpace = selectionLeft - workspace.left - ($("sidebar").hidden ? 0 : $("sidebar").offsetWidth);
-  noteSide = leftSpace > workspace.right - selectionRight ? "left" : "right";
-}
-
 function showNotes(show) {
   if (!show) stopDiagramCapture();
   anchorLayout(() => {
@@ -2496,7 +2482,6 @@ function addNote(annotate, pageOnly = false, anchor = selection) {
   clearSelection();
   selectedNote = note.id;
   if (annotate) {
-    placeNotes(doc.sheets[page - 1], note.rects);
     showNotes(true);
   } else {
     updateNotes();
@@ -2697,7 +2682,6 @@ $("pages").addEventListener("click", event => {
     const note = doc.notes.find(item => item.id === mark.dataset.mark);
     if (note) {
       selectedNote = note.id;
-      placeNotes(sheet, note.rects);
       showNotes(true);
       drawMarks(doc, sheet);
       $("noteList").querySelector(".selected")?.scrollIntoView({block:"nearest"});

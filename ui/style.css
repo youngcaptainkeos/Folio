@@ -354,11 +354,13 @@ h1,h2,p { margin:0; }
 .note-card.selected { border-color:var(--aux); }
 .quote { padding:1px 0 6px; cursor:pointer; border:0; background:transparent; color:var(--aux); text-align:left; font-size:11px; line-height:1.4; width:100%; overflow-wrap:anywhere; }
 .note-card textarea { width:100%; display:block; min-height:57px; padding:7px; border:1px solid var(--line); background:var(--bg); border-radius:7px; resize:vertical; font-size:12px; }
-.note-controls { display:flex; align-items:center; justify-content:space-between; gap:5px; margin-top:5px; }
+.note-controls { display:flex; align-items:center; gap:7px; margin-top:10px; }
+.note-controls > span { display:flex; flex-wrap:wrap; gap:4px; margin-inline-end:auto; }
+.note-controls .swatch { margin:0; }
 .swatch { border:0; width:19px; height:19px; padding:0; border-radius:50%; background:var(--mark-line); margin-right:4px; }
 .swatch[aria-pressed="true"] { outline:1px solid var(--ink); outline-offset:1px; }
-.note-controls .icon { height:27px; min-height:27px; width:28px; }
-.note-controls .save-note { margin-inline-start:auto; min-height:27px; padding:0 8px; border-radius:7px; font-size:11px; }
+.note-controls .icon { flex:none; height:27px; min-height:27px; width:28px; }
+.note-controls .save-note { min-height:32px; padding:4px 11px; border-radius:7px; font-size:12px; }
 .note-controls .save-note:enabled { background:var(--accent); color:var(--accent-ink); border-color:transparent; }
 .note-controls .save-note:enabled:hover { filter:brightness(1.1); }
 .note-controls .save-note:disabled { color:var(--muted); opacity:1; }
