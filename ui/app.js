@@ -2809,7 +2809,7 @@ function saveExactBrushSize() {
   reflectBrushSize(true);
 }
 
-let brushPointer = null, brushReturnTimer = 0, brushTuneTimer = 0;
+let brushPointer = null, brushReturnTimer = 0, brushTuneTimer = 0, brushExpandFrame = 0;
 function setBrushFrame(slider, rect) {
   slider.style.setProperty("--brush-left", rect.left + "px");
   slider.style.setProperty("--brush-top", rect.top + "px");
@@ -2818,10 +2818,12 @@ function setBrushFrame(slider, rect) {
 }
 
 function clearBrushFloat() {
+  cancelAnimationFrame(brushExpandFrame);
+  brushExpandFrame = 0;
   clearTimeout(brushReturnTimer);
   brushReturnTimer = 0;
   const slider = $("brushSlider");
-  slider.classList.remove("is-floating");
+  slider.classList.remove("is-floating", "is-animating", "is-popped");
   for (const prop of ["--brush-left", "--brush-top", "--brush-width", "--brush-height"]) {
     slider.style.removeProperty(prop);
   }
@@ -2831,40 +2833,59 @@ function endBrushDrag(event) {
   if (brushPointer === null) return;
   if (event?.pointerId != null && brushPointer !== event.pointerId) return;
   brushPointer = null;
+  cancelAnimationFrame(brushExpandFrame);
+  brushExpandFrame = 0;
   clearTimeout(brushTuneTimer);
   brushTuneTimer = 0;
   const slider = $("brushSlider");
-  slider.classList.remove("is-dragging", "is-tuning");
+  slider.classList.remove("is-dragging", "is-popped", "is-tuning");
   if (!slider.classList.contains("is-floating")) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     clearBrushFloat();
     return;
   }
+  slider.classList.add("is-animating");
   setBrushFrame(slider, $("brushSliderSlot").getBoundingClientRect());
   clearTimeout(brushReturnTimer);
-  brushReturnTimer = setTimeout(clearBrushFloat, 230);
+  brushReturnTimer = setTimeout(clearBrushFloat, 290);
 }
 
 $("drawSize").addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0 || event.target.disabled) return;
   brushPointer = event.pointerId;
+  cancelAnimationFrame(brushExpandFrame);
+  brushExpandFrame = 0;
   clearTimeout(brushReturnTimer);
   brushReturnTimer = 0;
   const slider = $("brushSlider");
   const slotRect = $("brushSliderSlot").getBoundingClientRect();
-  if (slotRect.width > 0 && slotRect.height > 0) {
-    if (!slider.classList.contains("is-floating")) {
-      setBrushFrame(slider, slotRect);
-      slider.classList.add("is-floating");
-      void slider.offsetWidth;
-    }
-    const width = Math.min(280, Math.max(196, Math.round(innerWidth * 0.26)), Math.max(120, innerWidth - 24));
-    const height = 54;
-    const left = between(Math.round(slotRect.left + slotRect.width / 2 - width / 2), 12, Math.max(12, innerWidth - width - 12));
-    const top = between(Math.round(slotRect.top - 2), 8, Math.max(8, innerHeight - height - 60));
-    setBrushFrame(slider, {left, top, width, height});
-  }
   slider.classList.add("is-dragging");
+  if (slotRect.width <= 0 || slotRect.height <= 0) return;
+  const width = Math.min(280, Math.max(196, Math.round(innerWidth * 0.26)), Math.max(120, innerWidth - 24));
+  const height = 54;
+  const left = between(Math.round(slotRect.left + slotRect.width / 2 - width / 2), 12, Math.max(12, innerWidth - width - 12));
+  const top = between(Math.round(slotRect.top - 2), 8, Math.max(8, innerHeight - height - 60));
+  const expand = () => {
+    brushExpandFrame = 0;
+    if (brushPointer === null) return;
+    slider.classList.add("is-animating");
+    setBrushFrame(slider, {left, top, width, height});
+    slider.classList.add("is-popped");
+  };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    slider.classList.add("is-floating");
+    expand();
+    return;
+  }
+  if (!slider.classList.contains("is-floating")) {
+    slider.classList.remove("is-animating");
+    setBrushFrame(slider, slotRect);
+    slider.classList.add("is-floating");
+    void slider.offsetWidth;
+  }
+  slider.classList.add("is-animating");
+  void slider.offsetWidth;
+  brushExpandFrame = requestAnimationFrame(expand);
 });
 document.addEventListener("pointerup", endBrushDrag, true);
 document.addEventListener("pointercancel", endBrushDrag, true);
