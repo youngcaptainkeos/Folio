@@ -137,7 +137,7 @@ jobs:
           $tag = "v$version"
           $notes = @(
             "- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"
-            "- Dynamic popout brush size slider, per-slide Read check toggles, and N hotkey for margin notes"
+            "- Dynamic popout brush size slider, per-slide Read check toggles, and M hotkey for margin notes"
             "- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
           ) -join "`n"
           gh release view $tag --json tagName 2>$null

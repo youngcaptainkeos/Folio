@@ -73,7 +73,7 @@ const hotkeys = {
   spotifyToggle: {label:"Spotify: Play or pause", keys:["Alt+Shift+k"], once:true, run:() => void refreshSpotify("toggle")},
   spotifyNext: {label:"Spotify: Next track", keys:["Alt+Shift+l"], once:true, run:() => void refreshSpotify("next")},
   bookmark: {label:"Bookmark current page", keys:["b"], reader:true, once:true, run:openBookmark},
-  notes: {label:"Toggle margin notes", keys:["n"], reader:true, once:true, run:() => { if (current?.doc?.total) showNotes($("notes").hidden); }}
+  notes: {label:"Toggle margin notes", keys:["m"], reader:true, once:true, run:() => { if (current?.doc?.total) showNotes($("notes").hidden); }}
 };
 
 let token = 0;
@@ -5348,9 +5348,9 @@ let editingHotkey;
 function effectiveKeys(action) {
   const custom = settings.hotkeys?.[action];
   if (custom) return [custom];
-  // Keep an existing custom K or N binding when upgrading from an older version.
+  // Keep an existing custom K or M binding when upgrading from an older version.
   if (action === "studyPause" && Object.values(settings.hotkeys || {}).includes("k")) return [];
-  if (action === "notes" && Object.values(settings.hotkeys || {}).includes("n")) return [];
+  if (action === "notes" && Object.values(settings.hotkeys || {}).includes("m")) return [];
   return hotkeys[action].keys;
 }
 

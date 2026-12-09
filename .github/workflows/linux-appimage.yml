@@ -124,7 +124,7 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and N hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
+          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and M hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
           if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "Folio $version" --notes "$notes" || gh release view "$tag" --json tagName >/dev/null
           fi
@@ -147,7 +147,7 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and N hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
+          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and M hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
           if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "Folio $version" --notes "$notes" || gh release view "$tag" --json tagName >/dev/null
           fi
