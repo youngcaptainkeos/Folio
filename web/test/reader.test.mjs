@@ -158,9 +158,14 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await exactSize.fill("11");
     await exactSize.press("Enter");
     assert.equal(await page.locator("#drawSize").inputValue(), "11");
-    await drawGesture(.25, .4, .75);
+    let livePath;
+    await drawGesture(.25, .4, .75, async () => {
+      livePath = await penStrokes.first().getAttribute("d");
+      assert.match(livePath, /L/);
+      assert.doesNotMatch(livePath, /Q/);
+    });
     assert.equal(await penStrokes.count(), 1);
-    assert.match(await penStrokes.first().getAttribute("d"), /Q/);
+    assert.equal(await penStrokes.first().getAttribute("d"), livePath);
     assert.equal(await penStrokes.first().evaluate(stroke => stroke.parentElement.children.length), 1);
     assert.equal(await face.locator("svg.draw-layer").getAttribute("shape-rendering"), "geometricPrecision");
     assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 11);
@@ -169,8 +174,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await exactSize.fill("2");
     await exactSize.press("Enter");
     const cuts = face.locator("mask path");
+    const originalInk = await penStrokes.first().elementHandle();
     await drawGesture(.5, .4, .5, async () => {
-      assert.equal(await cuts.count(), 1, "the eraser previews its mask before release");
+      assert.equal(await cuts.count(), 1, "the eraser previews one mask before release");
+      assert.equal(await originalInk.evaluate(path => path.isConnected), true, "preview keeps the original SVG on screen");
+      assert.match(await face.locator(".draw-content").getAttribute("mask"), /^url/);
       assert.equal(await penStrokes.count(), 1);
       assert.equal(await penStrokes.first().getAttribute("d"), originalPath);
     });

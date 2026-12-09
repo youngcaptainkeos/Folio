@@ -2352,27 +2352,59 @@ function inkLayer(sheet) {
     layer.setAttribute("aria-hidden", "true");
     layer.setAttribute("preserveAspectRatio", "none");
     layer.setAttribute("shape-rendering", "geometricPrecision");
+    if (webWindow) {
+      const content = document.createElementNS(svgNamespace, "g");
+      content.setAttribute("class", "draw-content");
+      layer.append(content);
+    }
     face.append(layer);
   }
   const height = inkHeight(face);
   layer.setAttribute("viewBox", "0 0 1000 " + height);
-  return {layer, height};
+  return {layer, height, content:layer.querySelector(".draw-content") || layer};
 }
 
-function inkPath(points, height) {
-  const position = ([x,y]) => (x * 1000).toFixed(4) + " " + (y * height).toFixed(4);
+const inkPosition = ([x,y], height) => (x * 1000).toFixed(4) + " " + (y * height).toFixed(4);
+
+function inkPath(points, height, linear) {
+  const position = point => inkPosition(point, height);
   let path = "M" + position(points[0]);
   inkSegments(points, (start, control, end) => {
     path += control ? "Q" + position(control) + " " + position(end) : "L" + position(end);
-  });
+  }, linear);
   return path;
 }
 
-function maskErasedInk(layer, group, stroke, height) {
+function createInkMask(layer, target, bounds) {
   const mask = document.createElementNS(svgNamespace, "mask");
   mask.id = "ink-mask-" + annotationId();
   mask.setAttribute("maskUnits", "userSpaceOnUse");
   mask.setAttribute("mask-type", "luminance");
+  const visible = document.createElementNS(svgNamespace, "rect");
+  for (const [name, value] of Object.entries(bounds)) {
+    mask.setAttribute(name, value);
+    visible.setAttribute(name, value);
+  }
+  visible.setAttribute("fill", "white");
+  mask.append(visible);
+  layer.append(mask);
+  target.setAttribute("mask", "url(#" + mask.id + ")");
+  return mask;
+}
+
+function addEraserPath(mask, cut, height) {
+  const path = document.createElementNS(svgNamespace, "path");
+  path.setAttribute("d", inkPath(cut.points, height, cut.linear));
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "black");
+  path.setAttribute("stroke-width", cut.size);
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  mask.append(path);
+  return path;
+}
+
+function maskErasedInk(layer, group, stroke, height) {
   const xs = stroke.points.map(point => point[0] * 1000);
   const ys = stroke.points.map(point => point[1] * height);
   const padding = inkSize(stroke) / 2 + 2;
@@ -2381,29 +2413,20 @@ function maskErasedInk(layer, group, stroke, height) {
     width: Math.max(...xs) - Math.min(...xs) + 2 * padding,
     height: Math.max(...ys) - Math.min(...ys) + 2 * padding
   };
-  const visible = document.createElementNS(svgNamespace, "rect");
-  for (const [name, value] of Object.entries(bounds)) {
-    mask.setAttribute(name, value);
-    visible.setAttribute(name, value);
-  }
-  visible.setAttribute("fill", "white");
-  mask.append(visible);
-  for (const cut of stroke.cuts) {
-    const path = document.createElementNS(svgNamespace, "path");
-    path.setAttribute("d", inkPath(cut.points, height));
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", "black");
-    path.setAttribute("stroke-width", cut.size);
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("stroke-linejoin", "round");
-    mask.append(path);
-  }
-  layer.append(mask);
-  group.setAttribute("mask", "url(#" + mask.id + ")");
+  const mask = createInkMask(layer, group, bounds);
+  for (const cut of stroke.cuts) addEraserPath(mask, cut, height);
+}
+
+function previewWebEraser(gesture) {
+  const {layer, content, height} = inkLayer(gesture.sheet);
+  const mask = createInkMask(layer, content, {x:0, y:0, width:1000, height});
+  gesture.mask = mask;
+  gesture.eraserPath = addEraserPath(mask, gesture.stroke, height);
+  gesture.height = height;
 }
 
 function paintInk(sheet, stroke, group) {
-  const {layer, height} = inkLayer(sheet);
+  const {layer, height, content} = inkLayer(sheet);
   if (!group) {
     group = document.createElementNS(svgNamespace, "g");
     group.setAttribute("class", "draw-ink");
@@ -2422,9 +2445,9 @@ function paintInk(sheet, stroke, group) {
     }
   }
   // Reattach the preview if an annotation refresh rebuilt the overlay mid-stroke.
-  if (group.parentNode !== layer) layer.append(group);
+  if (group.parentNode !== content) content.append(group);
   group.style.setProperty("--stroke-size", inkSize(stroke));
-  const path = inkPath(stroke.points, height);
+  const path = inkPath(stroke.points, height, stroke.linear);
   for (const part of group.children) part.setAttribute("d", path);
   if (webWindow && stroke.cuts?.length) maskErasedInk(layer, group, stroke, height);
   return group;
@@ -2435,6 +2458,63 @@ function inkPoint(bounds, event) {
           between((event.clientY - bounds.top) / bounds.height, 0, 1)];
 }
 
+function appendWebInk(event, gesture) {
+  const {stroke, bounds, height} = gesture;
+  if (gesture.mask && !gesture.mask.isConnected) previewWebEraser(gesture);
+  if (gesture.preview && !gesture.preview.isConnected) {
+    inkLayer(gesture.sheet).content.append(gesture.preview);
+  }
+  const paths = gesture.eraserPath ? [gesture.eraserPath] : gesture.preview.children;
+  const points = stroke.points;
+  const previousLength = points.length;
+  for (const sample of [...(event.getCoalescedEvents?.() || []), event]) {
+    if (points.length >= 4000) break;
+    const point = inkPoint(bounds, sample).map(value => Math.round(value * 10000) / 10000);
+    const [x,y] = points[points.length - 1];
+    if (x === point[0] && y === point[1]) continue;
+    points.push(point);
+    gesture.pathData += "L" + inkPosition(point, height);
+  }
+  if (points.length !== previousLength) {
+    for (const path of paths) path.setAttribute("d", gesture.pathData);
+  }
+}
+
+function webEraserObjects(doc, sheet) {
+  const elements = new Map();
+  for (const element of sheet.querySelectorAll(".draw-ink[data-stroke-id], [data-mark]")) {
+    const id = element.dataset.strokeId || element.dataset.mark;
+    if (!elements.has(id)) elements.set(id, []);
+    elements.get(id).push(element);
+  }
+  return doc.notes.filter(note => elements.has(note.id) &&
+    (note.stroke || settings.eraseTextHighlights && overlapsHighlight(note, sheet))).map(note => {
+    const marks = elements.get(note.id);
+    return {note, marks, paths:note.stroke ? marks[0].querySelectorAll("path") : null};
+  });
+}
+
+function hitWebEraserObjects(event, gesture) {
+  const {bounds, height, objects, objectHits} = gesture;
+  for (const sample of [...(event.getCoalescedEvents?.() || []), event]) {
+    const x = (sample.clientX - bounds.left) / bounds.width;
+    const y = (sample.clientY - bounds.top) / bounds.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) continue;
+    const point = new DOMPoint(x * 1000, y * height);
+    for (const {note, marks, paths} of objects) {
+      if (objectHits.has(note)) continue;
+      const hit = paths ? Array.from(paths).some(path => path.isPointInStroke(point)) :
+        note.rects.some(([left, top, width, lineHeight]) =>
+          x >= left && x <= left + width && y >= top && y <= top + lineHeight);
+      if (!hit) continue;
+      objectHits.add(note);
+      if (note.stroke || !hasLinkedNote(note)) {
+        for (const mark of marks) mark.style.visibility = "hidden";
+      }
+    }
+  }
+}
+
 function updateInk(event) {
   const {sheet, stroke, text} = activeInk;
   if (text) {
@@ -2443,6 +2523,14 @@ function updateInk(event) {
       text.end = index;
       selection = selectWords(text);
     }
+    return;
+  }
+  if (activeInk.objectHits) {
+    hitWebEraserObjects(event, activeInk);
+    return;
+  }
+  if (activeInk.pathData) {
+    appendWebInk(event, activeInk);
     return;
   }
   const points = stroke.points;
@@ -2466,7 +2554,11 @@ function updateInk(event) {
   } else activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
 }
 
-function inkSegments(points, visit) {
+function inkSegments(points, visit, linear) {
+  if (linear && points.length > 1) {
+    for (let index = 1; index < points.length; index++) visit(points[index - 1], null, points[index]);
+    return;
+  }
   let start = points[0];
   for (let index = 1; index < points.length - 1; index++) {
     const control = points[index];
@@ -2478,7 +2570,7 @@ function inkSegments(points, visit) {
   visit(start, null, points[points.length - 1]);
 }
 
-function sampleInk(points, aspect, step, visit) {
+function sampleInk(points, aspect, step, visit, linear) {
   const distance = ([x,y], [otherX,otherY]) => Math.hypot(x - otherX, (y - otherY) * aspect);
   visit(points[0]);
   inkSegments(points, (start, control, end) => {
@@ -2491,10 +2583,10 @@ function sampleInk(points, aspect, step, visit) {
         ? u * u * value + 2 * t * u * control[i] + t * t * end[i]
         : u * value + t * end[i]));
     }
-  });
+  }, linear);
 }
 
-function makeInkEraser(points, aspect, radius) {
+function makeInkEraser(points, aspect, radius, linear) {
   const cellSize = radius + (webWindow ? .033 : 0);
   const cells = new Map();
   const key = (x,y) => x + "," + y;
@@ -2502,7 +2594,7 @@ function makeInkEraser(points, aspect, radius) {
     const id = key(Math.floor(x / cellSize), Math.floor(y * aspect / cellSize));
     if (!cells.has(id)) cells.set(id, []);
     cells.get(id).push([x, y * aspect]);
-  });
+  }, linear);
   return ([x,y], padding = 0) => {
     y *= aspect;
     const ix = Math.floor(x / cellSize), iy = Math.floor(y / cellSize);
@@ -2513,11 +2605,12 @@ function makeInkEraser(points, aspect, radius) {
   };
 }
 
-function eraseInkPlan(doc, sheet, {points, size}) {
+function eraseInkPlan(doc, sheet, {points, size, linear}) {
   const bounds = sheet.firstElementChild.getBoundingClientRect();
   const aspect = bounds.height / bounds.width;
   const radius = size / 2000;
-  const isErased = makeInkEraser(points, aspect, radius);
+  const isErased = makeInkEraser(points, aspect, radius, linear);
+  const cut = {points, size, ...(linear ? {linear} : {})};
   const next = [];
   const linked = new Map();
   const deleted = [];
@@ -2533,9 +2626,9 @@ function eraseInkPlan(doc, sheet, {points, size}) {
       sampleInk(points, aspect, radius / 2, ([x,y]) => {
         if (note.rects.some(([l,t,w,h]) => Math.hypot(
           Math.max(l - x, x - l - w, 0), Math.max(t - y, y - t - h, 0) * aspect) <= radius)) hit = true;
-      });
+      }, linear);
       if (hit && webWindow && settings.eraserMode !== "object") {
-        const updated = {...note, highlightCuts:[...(note.highlightCuts || []), {points, size}]};
+        const updated = {...note, highlightCuts:[...(note.highlightCuts || []), cut]};
         next.push(updated);
         updatedNotes.push(updated);
       } else if (hit && hasLinkedNote(note)) {
@@ -2551,13 +2644,13 @@ function eraseInkPlan(doc, sheet, {points, size}) {
       let hit = false;
       sampleInk(stroke.points, aspect, radius / 2, point => {
         if (!hit && isErased(point, padding)) hit = true;
-      });
+      }, stroke.linear);
       if (!hit) next.push(note);
       else if (settings.eraserMode === "object") {
         if (!note.sessionOnly) deleted.push(note.id);
       }
       else {
-        const masked = {...note, stroke:{...stroke, cuts:[...(stroke.cuts || []), {points, size}]}};
+        const masked = {...note, stroke:{...stroke, cuts:[...(stroke.cuts || []), cut]}};
         next.push(masked);
         updatedNotes.push(masked);
       }
@@ -2608,8 +2701,18 @@ function rememberSessionPens(doc) {
   else sessionPens.delete(doc.id);
 }
 
-function eraseInk(doc, sheet, stroke) {
-  const {next, linked, deleted, updatedNotes} = eraseInkPlan(doc, sheet, stroke);
+function eraseInk(doc, sheet, stroke, objectHits) {
+  const plan = objectHits ? {next:[], linked:new Map(), deleted:[], updatedNotes:[]} : eraseInkPlan(doc, sheet, stroke);
+  const {next, linked, deleted, updatedNotes} = plan;
+  if (objectHits) {
+    for (const note of doc.notes) {
+      if (!objectHits.has(note)) next.push(note);
+      else if (!note.stroke && hasLinkedNote(note)) {
+        next.push(note);
+        linked.set(note, []);
+      } else if (!note.sessionOnly) deleted.push(note.id);
+    }
+  }
   for (const id of deleted) save("delete_note", doc.id, id);
   for (const note of updatedNotes) {
     note.id ||= annotationId();
@@ -2624,16 +2727,20 @@ function eraseInk(doc, sheet, stroke) {
 
 function finishInk(keep) {
   if (!activeInk) return;
-  const {sheet, doc, stroke, text, preview, pointer, frame} = activeInk;
+  const {sheet, doc, stroke, text, preview, pointer, frame, mask, objectHits} = activeInk;
   activeInk = null;
   if (frame) cancelAnimationFrame(frame);
   if ($("pages").hasPointerCapture(pointer)) $("pages").releasePointerCapture(pointer);
   preview?.remove();
+  if (mask) {
+    mask.parentElement?.querySelector(".draw-content").removeAttribute("mask");
+    mask.remove();
+  }
   if (keep && sheet.isConnected) {
     if (text && selection) {
       addNote(false, false, {...selection, ink:stroke.ink});
     } else if (stroke.tool === "eraser") {
-      eraseInk(doc, sheet, stroke);
+      eraseInk(doc, sheet, stroke, objectHits);
     } else if (!text) {
       const note = {id:annotationId(), page:Number(sheet.dataset.page), stroke,
         quote:"", body:"", rects:[], color:"amber", annotate:false};
@@ -2674,13 +2781,28 @@ $("pages").addEventListener("pointerdown", event => {
   event.stopImmediatePropagation();
   clearSelection();
   activate(doc, Number(sheet.dataset.page));
-  const stroke = {tool:drawTool, ink:drawInk, size:Number($("drawSize").value),
-    points:[inkPoint(face.getBoundingClientRect(), event)]};
+  const bounds = face.getBoundingClientRect();
+  const first = inkPoint(bounds, event);
+  const stroke = {tool:drawTool, ink:drawInk, size:Number($("drawSize").value), points:[first]};
   const index = word ? Number(word.dataset.word) : null;
   const text = word ? {sheet, doc, layer:word.parentElement, start:index, end:index} : null;
   activeInk = {doc, sheet, stroke, text, pointer:event.pointerId, pointerType:event.pointerType};
   if (text) selection = selectWords(text);
-  else if (stroke.tool === "eraser") updateEraserPreview();
+  else if (webWindow && (stroke.tool !== "eraser" || settings.eraserMode === "normal")) {
+    stroke.linear = true;
+    stroke.points[0] = first.map(value => Math.round(value * 10000) / 10000);
+    activeInk.bounds = bounds;
+    activeInk.height = inkHeight(face);
+    activeInk.pathData = "M" + inkPosition(stroke.points[0], activeInk.height);
+    if (stroke.tool === "eraser") previewWebEraser(activeInk);
+    else activeInk.preview = paintInk(sheet, stroke);
+  } else if (webWindow) {
+    activeInk.bounds = bounds;
+    activeInk.height = inkHeight(face);
+    activeInk.objects = webEraserObjects(doc, sheet);
+    activeInk.objectHits = new Set();
+    hitWebEraserObjects(event, activeInk);
+  } else if (stroke.tool === "eraser") updateEraserPreview();
   else activeInk.preview = paintInk(sheet, stroke);
   $("pages").setPointerCapture(event.pointerId);
 }, true);
@@ -2792,8 +2914,8 @@ function maskHighlight(mark, rect, cuts, height) {
   if (width <= 0 || boxHeight <= 0) return;
   const box = `x="${x}" y="${y}" width="${width}" height="${boxHeight}"`;
   const paper = `<rect ${box} fill="white"/>`;
-  const gaps = cuts.map(({points, size}) =>
-    `<path d="${inkPath(points, height)}" stroke-width="${size}"/>`).join("");
+  const gaps = cuts.map(({points, size, linear}) =>
+    `<path d="${inkPath(points, height, linear)}" stroke-width="${size}"/>`).join("");
   const source = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${boxHeight}" preserveAspectRatio="none"><mask id="cut" maskUnits="userSpaceOnUse" ${box}>${paper}<g fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round">${gaps}</g></mask><g mask="url(#cut)">${paper}</g></svg>`;
   mark.style.maskImage = 'url("data:image/svg+xml,' + encodeURIComponent(source) + '")';
   mark.style.maskSize = "100% 100%";
@@ -2816,7 +2938,8 @@ function drawMarks(doc, sheet, annotations = doc.notes) {
   }
   for (const note of notes) {
     if (note.stroke) {
-      paintInk(sheet, note.stroke);
+      const group = paintInk(sheet, note.stroke);
+      if (webWindow) group.dataset.strokeId = note.id;
       continue;
     }
     note.rects.forEach(([x,y,w,h], index) => {

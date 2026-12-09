@@ -18,11 +18,12 @@
 
   const validSize = size => Number.isInteger(size) && size >= 1 && size <= 64;
   const validCuts = cuts => cuts == null || Array.isArray(cuts)
-    && cuts.every(cut => object(cut) && validSize(cut.size) && validPoints(cut.points));
+    && cuts.every(cut => object(cut) && validSize(cut.size) && validPoints(cut.points)
+      && (cut.linear == null || typeof cut.linear === "boolean"));
   function validStroke(stroke) {
     return object(stroke) && ["pen", "highlighter"].includes(stroke.tool) && drawInks.includes(stroke.ink)
       && (stroke.size == null || validSize(stroke.size)) && validPoints(stroke.points)
-      && validCuts(stroke.cuts);
+      && (stroke.linear == null || typeof stroke.linear === "boolean") && validCuts(stroke.cuts);
   }
 
   function snapshot(state, path) {
