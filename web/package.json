@@ -1,0 +1,14 @@
+{
+  "name": "folio-web",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "playwright": "^1.61.1"
+  }
+}

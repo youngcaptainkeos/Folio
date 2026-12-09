@@ -1,0 +1,52 @@
+name: Folio Web
+
+on:
+  push:
+    branches: [main]
+    paths: [web/**, ui/**, .github/workflows/web.yml]
+  pull_request:
+    paths: [web/**, ui/**, .github/workflows/web.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web --omit=optional
+      - run: npm --prefix web run build
+      - run: npm exec --prefix web -- playwright install --with-deps ${{ matrix.browser }}
+      - run: npm --prefix web test
+        env:
+          FOLIO_BROWSER: ${{ matrix.browser }}
+      - uses: actions/upload-pages-artifact@v3
+        if: matrix.browser == 'chromium' && github.event_name != 'pull_request'
+        with:
+          path: dist/web
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Deploy Folio Web
+        id: publish
+        uses: actions/deploy-pages@v4

@@ -169,6 +169,8 @@ If you ran Folio directly from an extracted source folder on Windows or macOS, r
 
 ## Features
 
+**Folio Web.** Open and study local PDFs in a browser. See the [web guide](web/README.md) and [desktop feature coverage](docs/folio-web-plan.md).
+
 **Android preview.** Read PDFs offline and send a copy or sync study progress from desktop using **Nearby**. See the [Android preview guide](android/README.md) for installation and pairing and [Nearby troubleshooting](docs/nearby-troubleshooting.md) for firewall and port instructions.
 
 | | |

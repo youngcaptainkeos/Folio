@@ -1,0 +1,31 @@
+# Folio Web
+
+Folio Web runs in a browser on iPhone, iPad, Android, Windows, macOS, and Linux. Use **Open PDFs** to select one or several files. **Open study folder** opens a folder if the browser's file picker supports it. Imported PDFs are kept in this browser so you can return without picking them again. The host serves the app and sample slides. Your local PDFs and study data are processed on the device.
+
+Use **Transfer and backup** in the header to export the active collection or your full library. On another browser, import the downloaded `.folio` file through the same menu. Keep a backup before clearing site storage. Existing annotations with the same ID and existing collection progress are preserved on import.
+
+On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
+
+Export PowerPoint slides to PDF before importing. The browser provides local study audio and a link to Spotify. Use native Folio for direct PowerPoint import or Nearby transfers with Android.
+
+## Development
+
+Use Node.js 24 from the repository root.
+
+```sh
+npm ci --prefix web --omit=optional
+npm --prefix web run build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web
+```
+
+Open `http://127.0.0.1:8000/`. For browser tests, install both Playwright engines and dependencies, then run the tests.
+
+```sh
+npm exec --prefix web -- playwright install --with-deps chromium webkit
+npm --prefix web test
+FOLIO_BROWSER=webkit npm --prefix web test
+```
+
+The GitHub Actions workflow runs both browser tests. To publish, configure GitHub Pages to use GitHub Actions and run **Folio Web** manually from the default branch. The web build is written to `dist/web/`. For other static hosts, serve that directory over HTTPS without rewriting JavaScript modules or their MIME types.
+
+The [implementation plan](../docs/folio-web-plan.md) maps the desktop features to their browser equivalents and follow-up work.

@@ -71,10 +71,12 @@ const hotkeys = {
 
 let token = 0;
 const waiting = new Map();
-const localWindow = window.location?.hostname === "127.0.0.1" && window.location.protocol === "http:";
+const webWindow = typeof window.folioWebCall === "function";
+const localWindow = !webWindow && window.location?.hostname === "127.0.0.1" && window.location.protocol === "http:";
 let nativeClipboard = false;
 
 function call(method, ...args) {
+  if (webWindow) return window.folioWebCall(method, ...args);
   if (localWindow) {
     const body = JSON.stringify({method, args});
     return fetch("rpc", {method:"POST", headers:{"Content-Type":"application/json"},
@@ -121,7 +123,7 @@ let syncTimer;
 const chunks = new Map();
 const loaded = new Set();
 const progressWrites = new Map();
-const readingUpdates = localWindow && typeof BroadcastChannel === "function"
+const readingUpdates = (localWindow || webWindow) && typeof BroadcastChannel === "function"
   ? new BroadcastChannel("folio-reading") : null;
 const readingThreshold = 8000;
 const estimateRefreshMs = 60_000;
@@ -271,7 +273,7 @@ function showRecent() {
 async function pick(kind) {
   try {
     const path = await call("choose", kind);
-    if (path) await openCollection(path, kind);
+    if (path) await openCollection(path, webWindow && path.startsWith("group:") ? "folder" : kind);
   } catch (error) {
     tell(error.message);
   }
@@ -2013,6 +2015,10 @@ function updateFullscreenButton() {
 }
 
 async function toggleFullscreen() {
+  if (webWindow && !document.fullscreenEnabled) {
+    setControlsHidden(!controlsHidden);
+    return;
+  }
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
@@ -4525,7 +4531,8 @@ document.addEventListener("keydown", event => {
     setControlsHidden(false);
     return;
   }
-  const action = Object.keys(hotkeys).find(name => (!hotkeys[name].reader || !$("reader").hidden) &&
+  const action = Object.keys(hotkeys).find(name => (!webWindow || !name.startsWith("spotify")) &&
+    (!hotkeys[name].reader || !$("reader").hidden) &&
     effectiveKeys(name).includes(key));
   if (action) {
     event.preventDefault();
@@ -4544,7 +4551,7 @@ document.addEventListener("visibilitychange", () => {
     saveLibrarySession();
   }
 });
-if (localWindow) {
+if (localWindow || webWindow) {
   window.addEventListener("focus", () => window.folioBridge.focus(true));
   window.addEventListener("blur", () => window.folioBridge.focus(false));
   window.addEventListener("pagehide", () => {
@@ -4664,7 +4671,7 @@ $("dismissSessionRestore").onclick = () => {
 const tourSteps = [
   {
     title:"Meet the two headers",
-    description:"The top bar has tabs, Home, Settings, theme, Spotify, and window controls. The reader bar has page navigation and Rewind me, AFK and Focus, Mark as read, bookmarks, search, zoom, page colours, and margin notes.",
+    description:"The top bar has tabs, Home, Settings, and theme. The reader bar has page navigation and Rewind me, AFK and Focus, Mark as read, bookmarks, search, zoom, page colours, and margin notes.",
     targets:["#appHeader", "#reader .toolbar"],
   },
   {
@@ -4964,15 +4971,44 @@ async function boot() {
     const active = await call("booted");
     focused = localWindow ? document.hasFocus() : active;
     void setupWindowControls();
-    spotifyReady = true;
+    spotifyReady = !webWindow;
     syncSpotifyVisibility();
     if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
     else $("tourWelcome").hidden = Boolean(settings.tourWelcomeSeen || recent.length);
     $("sessionRestore").hidden = !previousLibrarySession;
-    if (!data.initial?.scope) setTimeout(() => { void checkForUpdates(true); }, 1200);
+    if (!webWindow && !data.initial?.scope) setTimeout(() => { void checkForUpdates(true); }, 1200);
   } catch (error) {
     tell("Folio couldn’t start. " + error.message);
     call("startupError", error.message).catch(() => {});
   }
+}
+if (webWindow) {
+  window.folioWebShell({
+    tell, openCollection, showHome, getCollection: () => collection,
+    flush: async () => { clock(); flushTime(true); saveLibrarySession(); await writes; },
+    refresh: async () => { recent = await call("recent"); showRecent(); }
+  });
+  const scroll = $("scroll");
+  let distance = 0;
+  let lastTouch = 0;
+  const updatePinch = event => {
+    if (event.touches.length !== 2 || diagramDrag) {
+      distance = 0;
+      return;
+    }
+    const [a, b] = event.touches;
+    const next = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (event.cancelable) event.preventDefault();
+    lastTouch = performance.now();
+    if (distance > 0 && next > 0) queuePinch(next / distance, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    distance = next;
+  };
+  scroll.addEventListener("touchstart", updatePinch, {passive:false});
+  scroll.addEventListener("touchmove", updatePinch, {passive:false});
+  for (const type of ["touchend", "touchcancel"]) scroll.addEventListener(type, () => { distance = 0; });
+  // Safari can emit glass-touch and trackpad gesture events for the same surface.
+  scroll.addEventListener("gesturechange", event => {
+    if (performance.now() - lastTouch < 350) event.stopImmediatePropagation();
+  }, {capture:true});
 }
 void boot();

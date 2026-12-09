@@ -1,0 +1,20 @@
+#webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
+#spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
+.web-actions { display:flex; flex-wrap:wrap; gap:8px; }
+#webAudio { width:100%; }
+#webMusicButton { font-size:19px; }
+dialog { max-height:calc(100dvh - 20px); overflow:auto; }
+#webUpdate { white-space:nowrap; }
+@media (max-width:650px) {
+  .workspace .sidebar { position:absolute; inset:0 auto 0 0; width:min(280px, 84vw); z-index:7; box-shadow:0 5px 26px var(--shadow); }
+  .top { padding-inline:8px; }
+  .top-actions { flex:0 0 auto; margin-inline-start:auto; }
+  .collection-bar { order:3; flex:1 0 100%; }
+  .toolbar .icon, .top-actions > .icon { min-width:34px; }
+  .toolbar { padding-block:4px; }
+  .toolbar .tools-right { justify-content:flex-start; }
+  .reader .notes { top:0; width:min(300px, 88vw); z-index:8; }
+  .scroll { scrollbar-width:thin; }
+  #pages { padding-inline:5px; }
+  #progressDock { max-width:calc(100vw - 12px); }
+}

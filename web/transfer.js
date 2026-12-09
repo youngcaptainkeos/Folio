@@ -1,0 +1,120 @@
+"use strict";
+
+(() => {
+  const library = window.folioWebLibrary;
+  const type = "application/octet-stream";
+  const format = "folio-web-library";
+  const maxManifest = 32 * 1024 * 1024;
+  const idPattern = /^[a-f0-9]{64}$/;
+  const pathPattern = /^(?:demo|(?:pdf|group):[a-f0-9]{64})$/;
+  const object = value => value && typeof value === "object" && !Array.isArray(value);
+
+  function snapshot(state, path) {
+    if (!path) return state;
+    const selected = state.collections[path];
+    if (!selected) throw new Error("Open a collection before exporting it.");
+    const ids = selected.entries.map(entry => entry.id);
+    const paths = new Set([path, ...ids.map(id => "pdf:" + id)]);
+    return {
+      settings: {},
+      docs: Object.fromEntries(ids.map(id => [id, state.docs[id]])),
+      collections: Object.fromEntries(Object.entries(state.collections).filter(([id]) => paths.has(id))),
+      scopes: Object.fromEntries(Object.entries(state.scopes).filter(([id]) => paths.has(id)))
+    };
+  }
+
+  async function backup(path) {
+    const state = await library.transaction(false, state => snapshot(state, path));
+    const descriptors = [];
+    const files = [];
+    for (const id of Object.keys(state.docs)) {
+      const pdf = await library.getFile(id);
+      if (!pdf) throw new Error("A PDF is missing from browser storage. Open it again before exporting.");
+      descriptors.push({id, size: pdf.size});
+      files.push(pdf);
+    }
+    if (!files.length) throw new Error("Add a PDF before exporting.");
+    const metadata = new Blob([JSON.stringify({format, version: 1, state, files: descriptors})]);
+    if (metadata.size > maxManifest) throw new Error("This library contains too many annotations for one backup. Export one collection at a time.");
+    const header = new DataView(new ArrayBuffer(4));
+    header.setUint32(0, metadata.size);
+    const filename = library.cleanName(path ? state.collections[path].title : "Folio library") + ".folio";
+    library.download(filename, new Blob([header.buffer, metadata, ...files], {type}));
+  }
+
+  function checkState(state) {
+    if (![state, state.collections, state.docs, state.scopes, state.settings].every(object)) {
+      throw new Error("The Folio library data is missing.");
+    }
+    for (const [id, entry] of Object.entries(state.docs)) {
+      if (!idPattern.test(id) || !object(entry) || !object(entry.marks) || !object(entry.notes)
+        || Object.values(entry.marks).some(mark => !Array.isArray(mark) || mark.length !== 2 ||
+          mark.some(value => typeof value !== "string"))
+        || Object.values(entry.notes).some(note => !object(note) || !Number.isInteger(note.page) || note.page < 1)) {
+        throw new Error("The backup contains invalid study data.");
+      }
+    }
+    for (const [path, item] of Object.entries(state.collections)) {
+      if (!pathPattern.test(path) || item?.path !== path || !["file", "folder"].includes(item.kind)
+        || typeof item.title !== "string" || typeof item.originalTitle !== "string"
+        || !Array.isArray(item.entries) || !item.entries.length || item.entries.some(entry =>
+          !object(entry) || !Object.hasOwn(state.docs, entry.id) || entry.path !== "pdf:" + entry.id
+          || typeof entry.title !== "string" || typeof entry.filename !== "string")) {
+        throw new Error("The backup contains an invalid collection.");
+      }
+    }
+    for (const [path, scope] of Object.entries(state.scopes)) {
+      if (!pathPattern.test(path) || !object(scope?.docs) || !Array.isArray(scope.intervals)
+        || !Number.isInteger(scope.epoch) || scope.epoch < 0
+        || scope.intervals.some(interval => !Array.isArray(interval) || interval.length !== 2 ||
+          !interval.every(Number.isFinite) || interval[1] < interval[0])
+        || Object.entries(scope.docs).some(([id, doc]) => !Object.hasOwn(state.docs, id) ||
+          !object(doc?.pages) || !Number.isInteger(doc.position) || !Number.isInteger(doc.reached)
+          || Object.values(doc.pages).some(page => !Array.isArray(page) || page.length !== 2 ||
+            !Number.isFinite(page[0]) || typeof page[1] !== "boolean"))) {
+        throw new Error("The backup contains invalid reading progress.");
+      }
+    }
+  }
+
+  async function restore(file) {
+    if (file.size < 5) throw new Error("Choose a Folio backup file.");
+    const size = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
+    if (!size || size > maxManifest || file.size < size + 4) throw new Error("This is not a supported Folio backup.");
+    let manifest;
+    try { manifest = JSON.parse(await file.slice(4, size + 4).text()); }
+    catch { throw new Error("The backup header is damaged."); }
+    if (manifest?.format !== format || manifest.version !== 1 || !Array.isArray(manifest.files)) {
+      throw new Error("This is not a supported Folio backup.");
+    }
+    const {state} = manifest;
+    checkState(state);
+    const files = new Map();
+    let offset = size + 4;
+    for (const {id, size} of manifest.files) {
+      if (!Object.hasOwn(state.docs, id) || files.has(id) || !Number.isSafeInteger(size)
+        || size <= 0 || offset + size > file.size) throw new Error("The backup contains invalid PDF data.");
+      const pdf = file.slice(offset, offset + size, "application/pdf");
+      if (await library.hash(pdf) !== id) throw new Error("A PDF in the backup failed its integrity check.");
+      files.set(id, pdf);
+      offset += size;
+    }
+    if (offset !== file.size || files.size !== Object.keys(state.docs).length) {
+      throw new Error("The backup is incomplete.");
+    }
+    await library.transaction(true, (local, store) => {
+      for (const [id, pdf] of files) {
+        store.put(pdf, id);
+        const existing = local.docs[id];
+        local.docs[id] = existing ? {marks: {...state.docs[id].marks, ...existing.marks},
+          notes: {...state.docs[id].notes, ...existing.notes}} : state.docs[id];
+      }
+      local.collections = {...state.collections, ...local.collections};
+      local.scopes = {...state.scopes, ...local.scopes};
+      local.settings = {...state.settings, ...local.settings};
+    });
+    return files.size;
+  }
+
+  window.folioWebTransfer = {backup, restore};
+})();
