@@ -9,6 +9,14 @@
   const pathPattern = /^(?:demo|(?:pdf|group):[a-f0-9]{64})$/;
   const object = value => value && typeof value === "object" && !Array.isArray(value);
 
+  const drawInks = ["adaptive", "blue", "red", "gold"];
+  function validStroke(stroke) {
+    return object(stroke) && ["pen", "highlighter"].includes(stroke.tool) && drawInks.includes(stroke.ink)
+      && Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 4000
+      && stroke.points.every(point => Array.isArray(point) && point.length === 2
+        && point.every(value => Number.isFinite(value) && value >= 0 && value <= 1));
+  }
+
   function snapshot(state, path) {
     if (!path) return {settings: state.settings, docs: state.docs, collections: state.collections, scopes: state.scopes};
     const selected = state.collections[path];
@@ -87,6 +95,8 @@
           !/^[a-zA-Z0-9_-]{1,100}$/.test(key) || !Number.isInteger(note.page) || note.page < 1
           || (note.quote != null && typeof note.quote !== "string")
           || (note.body != null && typeof note.body !== "string")
+          || (note.ink != null && !drawInks.includes(note.ink))
+          || (note.stroke != null && !validStroke(note.stroke))
           || !Array.isArray(note.rects) || note.rects.some(rect =>
             !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)))) {
         throw new Error("The backup contains invalid study data.");

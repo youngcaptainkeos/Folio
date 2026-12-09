@@ -557,6 +557,7 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
             </div>
           </div>
           <button class="icon optional" id="markRead" type="button" title="Mark page read or unread" aria-label="Mark page read" aria-pressed="false"></button>
+          <button class="icon draw-toggle" id="drawToggle" type="button" title="Draw on slides" aria-label="Draw" aria-expanded="false" aria-controls="drawTools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-9 4 4M3 21h18"/></svg></button>
           <button class="icon" id="bookmarkPage" type="button" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false"></button>
           <button class="icon" id="findButton" type="button" title="Find in slides" aria-label="Find in slides" aria-expanded="false" aria-controls="findBar"></button>
           <button class="icon" id="zoomOut" type="button" title="Zoom out" aria-label="Zoom out"></button>
@@ -566,6 +567,36 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
           <button class="button small" id="pdfTextView" type="button" hidden>Original PDF</button>
           <button class="icon" id="notesButton" type="button" title="Toggle margin notes" aria-label="Toggle margin notes" aria-expanded="false"></button>
         </div>
+      </div>
+      <div id="drawTools" class="draw-tools" role="group" aria-label="Drawing tools" hidden>
+        <div class="draw-tool-options" role="group" aria-label="Drawing tool">
+          <button class="button small" type="button" data-draw-tool="pen">Pen</button>
+          <button class="button small" type="button" data-draw-tool="highlighter">Highlighter</button>
+          <button class="button small" type="button" data-draw-tool="text">Highlight text</button>
+          <button class="button small" type="button" data-draw-tool="eraser">Eraser</button>
+        </div>
+        <div class="draw-tool-options" role="group" aria-label="Drawing color">
+          <button class="draw-color" type="button" data-ink="adaptive" aria-label="Black or white" title="Black or white"></button>
+          <button class="draw-color" type="button" data-ink="blue" aria-label="Blue" title="Blue"></button>
+          <button class="draw-color" type="button" data-ink="red" aria-label="Red" title="Red"></button>
+          <button class="draw-color" type="button" data-ink="gold" aria-label="Gold" title="Gold"></button>
+        </div>
+        <button class="icon" id="undoDrawing" type="button" aria-label="Undo drawing on this slide" title="Undo drawing"></button>
+        <button class="icon" id="drawSettingsToggle" type="button" aria-label="Draw settings" title="Draw settings" aria-expanded="false" aria-controls="drawSettings"></button>
+        <button class="icon" id="closeDraw" type="button" aria-label="Close Draw" title="Close Draw"></button>
+        <section id="drawSettings" class="draw-settings" aria-label="Draw settings" hidden>
+          <strong>Draw settings</strong>
+          <label><input id="handsDrawing" type="checkbox"> Hands drawing</label>
+          <p>A stylus can always draw. Turn this on to draw with a finger, mouse, or trackpad.</p>
+          <label><input id="highlightsInNotes" type="checkbox"> Add highlights to notes margin</label>
+          <label><input id="eraseTextHighlights" type="checkbox"> Erase text highlights</label>
+          <label for="eraserMode">Eraser type</label>
+          <select id="eraserMode">
+            <option value="normal">Normal eraser</option>
+            <option value="object">Object eraser</option>
+          </select>
+          <button class="button small" id="closeDrawSettings" type="button">Done</button>
+        </section>
       </div>
       <form id="findBar" class="find-bar" role="search" aria-label="Find in slides" hidden>
         <input id="findInput" type="search" aria-label="Search slide text" placeholder="Find in slides" maxlength="500" autocomplete="off" spellcheck="false">

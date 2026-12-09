@@ -37,6 +37,7 @@ const icons = {
   fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   exitFullscreen: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  undo: '<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10"/>',
   rename: '<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 15Z"/>',
   maximize: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
   collapse: '<path d="M4 4h16M7 15l5-5 5 5"/>',
@@ -106,7 +107,8 @@ function call(method, ...args) {
   });
 }
 
-let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single"};
+let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single", handsDrawing:true, highlightsInNotes:false, eraserMode:"normal", eraseTextHighlights:false};
+let drawOpen = false, drawTool = "pen", drawInk = "adaptive", activeInk;
 let showOriginalPdf = false;
 let guidedTour = null;
 let collection, recent = [], current = null;
@@ -284,6 +286,7 @@ async function pick(kind) {
 }
 
 function showHome() {
+  setDrawing(false);
   if (webWindow) resetPhoneControls();
   finishDeckDrag(false);
   closeDeckMenu();
@@ -527,6 +530,7 @@ function goBackInReading() {
 }
 
 function clearTabView() {
+  setDrawing(false);
   finishDeckDrag(false);
   closeDeckMenu();
   stopDiagramCapture();
@@ -2007,6 +2011,7 @@ function setHeaderCollapsed(collapsed) {
 
 function setControlsHidden(hidden) {
   if (hidden) {
+    setDrawing(false);
     setFocusTimerOpen(false, true);
     closeFind(false);
     closeSpotifyStatus();
@@ -2233,10 +2238,316 @@ $("findInput").addEventListener("keydown", event => {
   }
 });
 
+const svgNamespace = "http://www.w3.org/2000/svg";
+const drawInks = ["adaptive", "blue", "red", "gold"];
+
+function noteInMargin(note) {
+  return !note.stroke && (note.annotate || note.body || note.image || settings.highlightsInNotes);
+}
+
+function drawingOnPage() {
+  return current?.doc.notes?.findLast(note =>
+    note.page === current.number && (note.stroke || note.ink));
+}
+
+function setDrawSettings(open) {
+  $("drawSettings").hidden = !open;
+  $("drawSettingsToggle").setAttribute("aria-expanded", open);
+  if (open) $("handsDrawing").focus({preventScroll:true});
+}
+
+function setDrawing(active) {
+  if (active) {
+    if (!current) return;
+    stopDiagramCapture();
+    clearSelection();
+  } else {
+    finishInk(false);
+    setDrawSettings(false);
+  }
+  drawOpen = active;
+  $("drawToggle").setAttribute("aria-expanded", active);
+  $("drawTools").hidden = !active;
+  syncDrawingControls();
+}
+
+function syncDrawingControls() {
+  $("pages").classList.toggle("drawing", drawOpen);
+  $("pages").classList.toggle("drawing-hands", drawOpen && settings.handsDrawing);
+  $("handsDrawing").checked = settings.handsDrawing;
+  $("eraserMode").value = settings.eraserMode;
+  $("eraseTextHighlights").checked = settings.eraseTextHighlights;
+  $("highlightsInNotes").checked = settings.highlightsInNotes;
+  $("undoDrawing").disabled = !drawingOnPage();
+  $("drawTools").querySelectorAll("[data-draw-tool],button[data-ink]").forEach(button => {
+    button.setAttribute("aria-pressed", button.dataset.drawTool === drawTool || button.dataset.ink === drawInk);
+  });
+}
+
+function inkLayer(sheet) {
+  const face = sheet.firstElementChild;
+  let layer = face.querySelector(".draw-layer");
+  if (!layer) {
+    layer = document.createElementNS(svgNamespace, "svg");
+    layer.setAttribute("class", "draw-layer");
+    layer.setAttribute("aria-hidden", "true");
+    layer.setAttribute("preserveAspectRatio", "none");
+    face.append(layer);
+  }
+  const [width, heightPart] = face.style.getPropertyValue("--ratio").split("/").map(Number);
+  const height = width > 0 && heightPart > 0 ? 1000 * heightPart / width : 1000;
+  layer.setAttribute("viewBox", "0 0 1000 " + height);
+  return {layer, height};
+}
+
+function paintInk(sheet, stroke, group) {
+  const {layer, height} = inkLayer(sheet);
+  if (!group) {
+    group = document.createElementNS(svgNamespace, "g");
+    group.setAttribute("class", "draw-ink");
+    group.dataset.ink = drawInks.includes(stroke.ink) ? stroke.ink : "adaptive";
+    const layers = stroke.tool === "pen" ? ["pen-outline", "pen-stroke"]
+      : [stroke.tool === "eraser" ? "eraser-preview" : "highlighter-stroke"];
+    for (const name of layers) {
+      const path = document.createElementNS(svgNamespace, "path");
+      path.setAttribute("class", name);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      group.append(path);
+    }
+  }
+  // Reattach the preview if an annotation refresh rebuilt the overlay mid-stroke.
+  if (group.parentNode !== layer) layer.append(group);
+  const points = stroke.points.length === 1 ? [stroke.points[0], stroke.points[0]] : stroke.points;
+  const path = points.map(([x,y], index) => (index ? "L" : "M") +
+    (x * 1000).toFixed(2) + " " + (y * height).toFixed(2)).join("");
+  for (const part of group.children) part.setAttribute("d", path);
+  return group;
+}
+
+function inkPoint(face, event) {
+  const bounds = face.getBoundingClientRect();
+  return [between((event.clientX - bounds.left) / bounds.width, 0, 1),
+          between((event.clientY - bounds.top) / bounds.height, 0, 1)];
+}
+
+function updateInk(event) {
+  const {sheet, stroke, text} = activeInk;
+  if (text) {
+    const index = closestWord(text.layer, sheet.words, event.clientX, event.clientY);
+    if (index !== null) {
+      text.end = index;
+      selection = selectWords(text);
+    }
+    return;
+  }
+  const points = stroke.points;
+  const point = inkPoint(sheet.firstElementChild, event);
+  const [x,y] = points[points.length - 1];
+  if (Math.hypot(point[0] - x, point[1] - y) < .0005 || points.length >= 4000) return;
+  points.push(point);
+  activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
+}
+
+function sampleInk(points, aspect, step, visit) {
+  visit(points[0]);
+  for (let index = 1; index < points.length; index++) {
+    const [x,y] = points[index - 1];
+    const [endX,endY] = points[index];
+    const steps = Math.ceil(Math.hypot(endX - x, (endY - y) * aspect) / step);
+    for (let part = 1; part <= steps; part++) {
+      visit([x + (endX - x) * part / steps, y + (endY - y) * part / steps]);
+    }
+  }
+}
+
+function makeInkEraser(points, aspect) {
+  const radius = .014;
+  const cells = new Map();
+  const key = (x,y) => x + "," + y;
+  sampleInk(points, aspect, radius / 2, ([x,y]) => {
+    const id = key(Math.floor(x / radius), Math.floor(y * aspect / radius));
+    if (!cells.has(id)) cells.set(id, []);
+    cells.get(id).push([x, y * aspect]);
+  });
+  return ([x,y]) => {
+    y *= aspect;
+    const ix = Math.floor(x / radius), iy = Math.floor(y / radius);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      if (cells.get(key(ix + dx, iy + dy))?.some(([px,py]) => Math.hypot(px - x, py - y) <= radius)) return true;
+    }
+    return false;
+  };
+}
+
+function eraseInk(doc, sheet, points) {
+  const bounds = sheet.firstElementChild.getBoundingClientRect();
+  const aspect = bounds.height / bounds.width;
+  const isErased = makeInkEraser(points, aspect);
+  const next = [];
+  for (const note of doc.notes) {
+    const erasableHighlight = settings.eraseTextHighlights && note.rects.length && !note.annotate && !note.body && !note.image;
+    if (note.page !== Number(sheet.dataset.page) || (!note.stroke && !erasableHighlight)) {
+      next.push(note);
+      continue;
+    }
+    if (!note.stroke) {
+      let hit = false;
+      sampleInk(points, aspect, .007, ([x,y]) => {
+        if (note.rects.some(([l,t,w,h]) => x >= l && x <= l+w && y >= t && y <= t+h)) hit = true;
+      });
+      if (hit) save("delete_note", doc.id, note.id);
+      else next.push(note);
+      continue;
+    }
+    const pieces = [];
+    let hit = false, piece = [];
+    sampleInk(note.stroke.points, aspect, .007, point => {
+      if (isErased(point)) {
+        hit = true;
+        if (piece.length) pieces.push(piece);
+        piece = [];
+      } else {
+        if (piece.length === 4000) {
+          pieces.push(piece);
+          piece = [piece[piece.length - 1]];
+        }
+        piece.push(point);
+      }
+    });
+    if (!hit) {
+      next.push(note);
+      continue;
+    }
+    if (piece.length) pieces.push(piece);
+    if (settings.eraserMode === "object" || !pieces.length) {
+      save("delete_note", doc.id, note.id);
+      continue;
+    }
+    pieces.forEach((part, index) => {
+      const fragment = {...note, id:index ? annotationId() : note.id, stroke:{...note.stroke, points:part}};
+      next.push(fragment);
+      saveNote(doc, fragment);
+    });
+  }
+  doc.notes = next;
+  drawMarks(doc, sheet);
+  updateNotes();
+}
+
+function finishInk(keep) {
+  if (!activeInk) return;
+  const {sheet, doc, stroke, text, preview, pointer} = activeInk;
+  activeInk = null;
+  if ($("pages").hasPointerCapture(pointer)) $("pages").releasePointerCapture(pointer);
+  preview?.remove();
+  if (keep && sheet.isConnected) {
+    if (text && selection) {
+      addNote(false, false, {...selection, ink:stroke.ink});
+    } else if (stroke.tool === "eraser") {
+      eraseInk(doc, sheet, stroke.points);
+    } else if (!text) {
+      const note = {id:annotationId(), page:Number(sheet.dataset.page), stroke,
+        quote:"", body:"", rects:[], color:"amber", annotate:false};
+      doc.notes.push(note);
+      saveNote(doc, note);
+      drawMarks(doc, sheet);
+    }
+  }
+  clearSelection();
+  syncDrawingControls();
+}
+
+$("pages").addEventListener("pointerdown", event => {
+  if (!drawOpen) return;
+  if (activeInk && event.pointerType === "touch" && activeInk.pointerType === "touch") {
+    finishInk(false);
+    return;
+  }
+  if (activeInk || !event.isPrimary || event.button !== 0 ||
+      (event.pointerType !== "pen" && !settings.handsDrawing)) return;
+  const face = event.target.closest('.sheet-face[data-ready="true"]');
+  if (!face) return;
+  if ($("pages").classList.contains("reading-text-view") && drawTool !== "text") {
+    tell("Switch to Original PDF to draw freehand.");
+    return;
+  }
+  const sheet = face.parentElement;
+  const doc = chunks.get(sheet.closest(".deck-section"));
+  if (!doc) return;
+  const word = drawTool === "text" ? event.target.closest(".word") : null;
+  if (drawTool === "text" && !word) {
+    if (!sheet.words.length) tell("This slide has no selectable text. Try Highlighter.");
+    return;
+  }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  clearSelection();
+  activate(doc, Number(sheet.dataset.page));
+  const stroke = {tool:drawTool, ink:drawInk, points:[inkPoint(face, event)]};
+  const index = word ? Number(word.dataset.word) : null;
+  const text = word ? {sheet, doc, layer:word.parentElement, start:index, end:index} : null;
+  activeInk = {doc, sheet, stroke, text, pointer:event.pointerId, pointerType:event.pointerType};
+  if (text) selection = selectWords(text);
+  else activeInk.preview = paintInk(sheet, stroke);
+  $("pages").setPointerCapture(event.pointerId);
+}, true);
+$("pages").addEventListener("pointermove", event => {
+  if (activeInk?.pointer === event.pointerId) updateInk(event);
+});
+$("pages").addEventListener("pointerup", event => {
+  if (activeInk?.pointer !== event.pointerId) return;
+  updateInk(event);
+  finishInk(true);
+});
+for (const type of ["pointercancel", "lostpointercapture"]) $("pages").addEventListener(type, event => {
+  if (activeInk?.pointer === event.pointerId) finishInk(false);
+});
+
+$("drawToggle").onclick = () => setDrawing(!drawOpen);
+$("closeDraw").onclick = () => {
+  setDrawing(false);
+  (phoneViewport?.matches ? $("webReaderMore") : $("drawToggle")).focus({preventScroll:true});
+};
+$("drawSettingsToggle").onclick = () => setDrawSettings($("drawSettings").hidden);
+$("closeDrawSettings").onclick = () => {
+  setDrawSettings(false);
+  $("drawSettingsToggle").focus({preventScroll:true});
+};
+$("eraseTextHighlights").onchange = event => preference("eraseTextHighlights", event.target.checked);
+$("eraserMode").onchange = event => preference("eraserMode", event.target.value);
+$("handsDrawing").onchange = event => {
+  preference("handsDrawing", event.target.checked);
+  syncDrawingControls();
+};
+$("highlightsInNotes").onchange = event => {
+  preference("highlightsInNotes", event.target.checked);
+  for (const doc of collection?.docs || []) for (const sheet of doc.sheets || []) drawMarks(doc, sheet);
+  updateNotes();
+};
+$("drawTools").addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.drawTool) drawTool = button.dataset.drawTool;
+  if (button.dataset.ink) drawInk = button.dataset.ink;
+  syncDrawingControls();
+});
+$("undoDrawing").onclick = () => {
+  const note = drawingOnPage();
+  if (!note) return;
+  const {doc, number} = current;
+  doc.notes = doc.notes.filter(item => item !== note);
+  save("delete_note", doc.id, note.id);
+  drawMarks(doc, doc.sheets[number - 1]);
+  updateNotes();
+  syncDrawingControls();
+};
+
 function drawMarks(doc, sheet) {
   if (!sheet?.rendered) return;
   const face = sheet.firstElementChild;
-  face.querySelectorAll(".mark").forEach(mark => mark.remove());
+  face.querySelectorAll(".mark,.draw-layer").forEach(mark => mark.remove());
   const notes = doc.notes.filter(note => note.page === Number(sheet.dataset.page));
   if (settings.dyslexiaMode || face.querySelector(".word[data-color]")) {
     const words = face.querySelectorAll(".word");
@@ -2249,15 +2560,25 @@ function drawMarks(doc, sheet) {
     });
   }
   for (const note of notes) {
+    if (note.stroke) {
+      paintInk(sheet, note.stroke);
+      continue;
+    }
     note.rects.forEach(([x,y,w,h], index) => {
       const mark = document.createElement("button");
       mark.type = "button";
       mark.className = "mark" + (selectedNote === note.id ? " selected" : "");
       mark.dataset.mark = note.id;
       mark.dataset.color = note.color;
+      if (note.ink) {
+        mark.dataset.ink = note.ink;
+        mark.classList.add("draw-ink");
+      }
       mark.classList.toggle("diagram-mark", Boolean(note.image));
-      mark.setAttribute("aria-label", note.image ? "Open diagram note" : "Open annotation for " + note.quote);
-      if (index > 0) mark.tabIndex = -1;
+      const inMargin = noteInMargin(note);
+      mark.setAttribute("aria-label", (inMargin ? "Open annotation for " : "Highlight: ") + (note.image ? "captured diagram" : note.quote));
+      if (index > 0 || !inMargin) mark.tabIndex = -1;
+      mark.classList.toggle("plain-highlight", !inMargin);
       setRect(mark, [x,y,w,h]);
       face.append(mark);
     });
@@ -2337,7 +2658,7 @@ document.addEventListener("pointerdown", event => {
 
 $("pages").addEventListener("pointerdown", event => {
   const word = event.target.closest(".word");
-  if (!word || event.button !== 0 || event.isPrimary === false) return;
+  if (drawOpen || !word || event.button !== 0 || event.isPrimary === false) return;
   drag = {...wordSelection(word), pointer:event.pointerId, x:event.clientX, y:event.clientY, started:false};
 });
 
@@ -2428,7 +2749,7 @@ document.addEventListener("pointercancel", event => {
 });
 $("pages").addEventListener("dblclick", event => {
   const word = event.target.closest(".word");
-  if (!word || event.button !== 0) return;
+  if (drawOpen || !word || event.button !== 0) return;
   clearSelection();
   showWordSelection(wordSelection(word), event);
 });
@@ -2469,14 +2790,19 @@ async function finishNoteEditing(card, doc, note) {
   }
 }
 
+function annotationId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8,"0")).join("");
+}
+
 function addNote(annotate, pageOnly = false, anchor = selection) {
   if (!current?.doc.total || (!anchor && !pageOnly)) return;
   const doc = pageOnly ? current.doc : anchor.doc;
   const page = pageOnly ? current.number : Number(anchor.sheet.dataset.page);
-  const note = {id:Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8,"0")).join(""),
+  const note = {id:annotationId(),
     page, quote:pageOnly ? "" : anchor.quote, rects:pageOnly ? [] : anchor.rects,
     color:settings.color, body:"", annotate};
   if (anchor?.image && !pageOnly) note.image = anchor.image;
+  if (anchor?.ink && !pageOnly) note.ink = anchor.ink;
   doc.notes.push(note);
   saveNote(doc, note);
   clearSelection();
@@ -2499,6 +2825,7 @@ function stopDiagramCapture() {
 }
 
 $("captureDiagram").onclick = () => {
+  setDrawing(false);
   if ($("pages").classList.contains("capturing-diagram")) {
     stopDiagramCapture();
     return;
@@ -2583,9 +2910,10 @@ function validDiagramImage(image) {
 }
 
 function updateNotes() {
+  if (drawOpen) syncDrawingControls();
   if ($("notes").hidden || !current) return;
   const {doc, number} = current;
-  const notes = doc.notes?.filter(note => note.page === number) || [];
+  const notes = doc.notes?.filter(note => note.page === number && noteInMargin(note)) || [];
   $("notesPage").textContent = "Page " + number + (doc.total ? " of " + doc.total : "");
   $("addPageNote").disabled = $("captureDiagram").disabled = !doc.total;
   $("noteList").innerHTML = notes.length ? notes.map(note => {
@@ -2649,6 +2977,7 @@ $("noteList").addEventListener("click", event => {
     save("delete_note", doc.id, note.id);
   } else if (button.classList.contains("swatch")) {
     note.color = button.dataset.color;
+    delete note.ink;
     preference("color", note.color);
     saveNote(doc, note);
   } else if (button.classList.contains("add-body")) {
@@ -2680,7 +3009,7 @@ $("pages").addEventListener("click", event => {
   if (mark) {
     activate(doc, Number(sheet.dataset.page));
     const note = doc.notes.find(item => item.id === mark.dataset.mark);
-    if (note) {
+    if (note && noteInMargin(note)) {
       selectedNote = note.id;
       showNotes(true);
       drawMarks(doc, sheet);
@@ -2739,7 +3068,7 @@ async function renderNoteCompilation(tab) {
     const pages = [];
     const sections = sourceCollection.docs.map(doc => {
       const grouped = new Map();
-      for (const note of notes[doc.id] || []) {
+      for (const note of (notes[doc.id] || []).filter(noteInMargin)) {
         if (!grouped.has(note.page)) grouped.set(note.page, []);
         grouped.get(note.page).push(note);
       }
@@ -2893,7 +3222,7 @@ async function openAllNotes() {
     if (!dialog.open || request !== allNotesRequest) return;
     allNotesRows = [];
     const sections = docs.map(doc => {
-      const cards = (notes[doc.id] || []).map(note => {
+      const cards = (notes[doc.id] || []).filter(noteInMargin).map(note => {
         const title = noteKind(note);
         const index = allNotesRows.push({doc, note}) - 1;
         return '<article class="note-card" data-note-row="' + index + '"><header><strong>' + title +
@@ -2931,9 +3260,10 @@ async function exportNotes() {
   if (!collection) return;
   const blocks = ["# " + nice(collection.title)];
   for (const doc of collection.docs) {
-    if (!doc.notes?.length) continue;
+    const notes = doc.notes?.filter(noteInMargin);
+    if (!notes?.length) continue;
     blocks.push("## " + nice(doc.title));
-    for (const note of [...doc.notes].sort((a,b) => a.page-b.page)) {
+    for (const note of notes.sort((a,b) => a.page-b.page)) {
       const quote = note.quote ? "\n\n> " + note.quote.replace(/\n/g,"\n> ") : "";
       const diagram = validDiagramImage(note.image) ? "\n\n![Captured diagram](" + note.image + ")" : "";
       blocks.push("### Page " + note.page + quote + diagram + (note.body ? "\n\n" + note.body : ""));
@@ -2953,6 +3283,9 @@ async function exportNotes() {
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
 buttonIcon("focusTimerIcon", "timer");
 buttonIcon("studyPausedIcon", "pause");
+buttonIcon("undoDrawing", "undo");
+buttonIcon("drawSettingsToggle", "settings");
+buttonIcon("closeDraw", "close");
 
 let focusTimer = null;
 let focusTimerTick;
@@ -4569,6 +4902,12 @@ $("hotkeysList").onkeydown = event => {
 };
 
 document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && drawOpen && !document.querySelector("dialog[open]")) {
+    event.preventDefault();
+    if (!$("drawSettings").hidden) $("closeDrawSettings").click();
+    else $("closeDraw").click();
+    return;
+  }
   if (event.key === "Escape" && deckMenuTarget) {
     event.preventDefault();
     closeDeckMenu(true);
@@ -5155,7 +5494,7 @@ function setupPhoneControls() {
     webMobileRewind: "readingBack", webMobileNewTab: "newWindow", webMobileReadingView: "hideUiButton"
   };
   for (const [id, target] of Object.entries(actions)) $(id).onclick = () => $(target).click();
-  const labels = {markRead:"Mark read", bookmarkPage:"Bookmark", findButton:"Find", zoomOut:"Zoom out",
+  const labels = {drawToggle:"Draw", markRead:"Mark read", bookmarkPage:"Bookmark", findButton:"Find", zoomOut:"Zoom out",
     zoomIn:"Zoom in", paper:"Page color", notesButton:"Notes"};
   for (const [id, label] of Object.entries(labels)) $(id).dataset.phoneLabel = label;
   $("webReaderTools").addEventListener("click", event => {
@@ -5175,8 +5514,10 @@ if (webWindow) {
     flush: async () => { clock(); flushTime(true); saveLibrarySession(); await writes; },
     refresh: async () => { recent = await call("recent"); showRecent(); }
   });
+}
+{
   const scroll = $("scroll");
-  let distance = 0;
+  let distance = 0, previousCenter;
   const updatePinch = event => {
     if (event.touches.length !== 2 || diagramDrag || !canUseReaderZoom()) {
       distance = 0;
@@ -5186,7 +5527,16 @@ if (webWindow) {
     const next = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     if (event.cancelable) event.preventDefault();
     lastReaderTouchPinch = performance.now();
-    if (distance > 0 && next > 0) queuePinch(next / distance, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    if (activeInk?.pointerType === "touch") finishInk(false);
+    const center = {x:(a.clientX + b.clientX) / 2, y:(a.clientY + b.clientY) / 2};
+    if (distance > 0 && next > 0) {
+      if (drawOpen && settings.handsDrawing) {
+        scroll.scrollLeft += previousCenter.x - center.x;
+        scroll.scrollTop += previousCenter.y - center.y;
+      }
+      queuePinch(next / distance, center.x, center.y);
+    }
+    previousCenter = center;
     distance = next;
   };
   scroll.addEventListener("touchstart", updatePinch, {passive:false});
