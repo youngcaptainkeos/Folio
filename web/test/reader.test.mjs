@@ -64,7 +64,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#bookmarkName").fill("Review this slide");
     await page.locator("#bookmarkSave").click();
     await page.locator("#bookmarkDialog").waitFor({state: "hidden"});
-    await page.locator("#markRead").click();
+    assert.equal(await page.locator("#markRead").count(), 0);
+    const firstReadToggle = page.locator('.sheet[data-page="1"] .caption-read-toggle').first();
+    await firstReadToggle.click();
+    assert.equal(await firstReadToggle.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('.sheet[data-page="1"] .caption-status').first().textContent(), "Read");
     await page.locator("#notesButton").click();
     await page.locator("#addPageNote").click();
     const note = page.locator("#noteList textarea");
@@ -148,9 +152,19 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.mouse.move(sizeTrack.x + sizeTrack.width / 3, sizeTrack.y + sizeTrack.height / 2);
     await page.mouse.down();
     assert.equal(await page.locator("#brushSlider.is-dragging").count(), 1);
+    await page.waitForFunction(minWidth => document.getElementById("brushSlider").getBoundingClientRect().width >= minWidth,
+      sizeTrack.width + 60);
+    const expandedTrack = await page.locator("#brushSlider").boundingBox();
+    assert.ok(expandedTrack.width > sizeTrack.width + 40, "slider enlarges when held");
+    assert.ok(expandedTrack.height > sizeTrack.height, "slider pops out taller when held");
+    assert.equal(await page.locator("#brushPopHud").isVisible(), true);
     await page.mouse.move(sizeTrack.x + sizeTrack.width / 2, sizeTrack.y + sizeTrack.height / 2, {steps:6});
     await page.mouse.up();
     assert.equal(await page.locator("#brushSlider.is-dragging").count(), 0);
+    await page.waitForFunction(() => !document.getElementById("brushSlider").classList.contains("is-floating"));
+    const restoredTrack = await page.locator("#brushSlider").boundingBox();
+    assert.ok(Math.abs(restoredTrack.width - sizeTrack.width) <= 2, "slider returns to inline width");
+    assert.ok(Math.abs(restoredTrack.height - sizeTrack.height) <= 2, "slider returns to inline height");
     assert.equal(await exactSize.inputValue(), await page.locator("#drawSize").inputValue());
     await exactSize.fill("90");
     await exactSize.press("Enter");

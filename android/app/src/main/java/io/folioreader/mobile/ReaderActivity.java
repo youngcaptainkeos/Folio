@@ -97,7 +97,7 @@ public final class ReaderActivity extends Activity {
     private LinearLayout drawBar;
     private Button undoInk;
     private Button nativeDrawToggle;
-    private Button markRead;
+    private PopupWindow brushHudPopup;
     private final android.os.Handler positionHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable saveReadingPosition = this::persistReadingPosition;
     private BooleanSupplier saveOpenNote;
@@ -263,7 +263,7 @@ public final class ReaderActivity extends Activity {
         deckTitle = null;
         progressText = null;
         readingProgress = null;
-        markRead = null;
+        dismissBrushHud();
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(style.color("bg"));
@@ -1026,6 +1026,7 @@ public final class ReaderActivity extends Activity {
             row.addView(viewport, new LinearLayout.LayoutParams(-1, -2));
         }
         if (readingOnly) return row;
+        addSpaced(row, slideCaption(deck, number), 4);
         if (bookmark != null && !hasMargin) addSpaced(row, bookmarkCard(item, bookmark, number), 6);
         for (JSONObject note : notes) {
             boolean diagram = note.has("image");
@@ -1038,6 +1039,40 @@ public final class ReaderActivity extends Activity {
             }
         }
         return row;
+    }
+
+    private LinearLayout slideCaption(PdfDeckSequence.Deck deck, int number) {
+        StudyLibrary.Document item = deck.document;
+        boolean marked = StudyLibrary.isRead(item, number);
+        LinearLayout caption = new LinearLayout(this);
+        caption.setGravity(Gravity.CENTER_VERTICAL);
+        caption.setPadding(dp(2), dp(2), dp(2), 0);
+        TextView pageLabel = style.text("Page " + number + " / " + deck.count(), 11, "muted", false);
+        caption.addView(pageLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        if (marked) {
+            TextView readLabel = style.text("Read", 11, "muted", false);
+            readLabel.setPadding(0, 0, dp(6), 0);
+            caption.addView(readLabel);
+        }
+        Button toggle = new Button(this);
+        toggle.setText("✓");
+        toggle.setTextSize(11);
+        toggle.setAllCaps(false);
+        toggle.setMinWidth(0);
+        toggle.setMinimumWidth(0);
+        toggle.setMinHeight(0);
+        toggle.setMinimumHeight(0);
+        toggle.setPadding(0, 0, 0, 0);
+        toggle.setTextColor(style.color(marked ? "aux" : "muted"));
+        toggle.setBackground(style.surface("surface", marked ? "aux" : "line", 7));
+        toggle.setContentDescription((marked ? "Mark page " + number + " unread" : "Mark page " + number + " read"));
+        toggle.setTooltipText(marked ? "Mark page unread" : "Mark page read");
+        toggle.setOnClickListener(view -> {
+            changeState(item, () -> StudyLibrary.toggleRead(item, number));
+            refreshPageAnnotations();
+        });
+        caption.addView(toggle, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        return caption;
     }
 
     private String deckName(String title) {
@@ -1192,6 +1227,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void configureDrawing() {
+        dismissBrushHud();
         if (drawBar == null || !(pageList instanceof ZoomListView)) return;
         drawBar.setVisibility(drawActive ? View.VISIBLE : View.GONE);
         if (nativeDrawToggle != null) nativeDrawToggle.setText(drawActive ? "Close Draw" : "Draw");
@@ -1253,16 +1289,22 @@ public final class ReaderActivity extends Activity {
             finishBrushValueEdit(exact);
             return true;
         });
+        TextView[] hudLabel = new TextView[1];
+        View[] hudDot = new View[1];
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
                 if (!user) return;
                 settings.edit().putInt("drawSize_" + tool, value).apply();
                 exact.setText(String.valueOf(value));
+                updateBrushHud(hudDot[0], hudLabel[0], value);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {
                 if (exact.hasFocus()) finishBrushValueEdit(exact);
+                showBrushHud(bar, hudDot, hudLabel, bar.getProgress());
             }
-            @Override public void onStopTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                dismissBrushHud();
+            }
         });
         tools.addView(size, new LinearLayout.LayoutParams(0, dp(48), 2));
         tools.addView(exact, new LinearLayout.LayoutParams(dp(40), dp(48)));
@@ -1309,6 +1351,52 @@ public final class ReaderActivity extends Activity {
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(exact.getWindowToken(), 0);
         exact.clearFocus();
+    }
+
+    private void showBrushHud(SeekBar anchor, View[] dotRef, TextView[] labelRef, int value) {
+        dismissBrushHud();
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(12), dp(8), dp(12), dp(8));
+        pill.setBackground(style.surface("surface", "aux", 24));
+        pill.setElevation(dp(8));
+        View dot = new View(this);
+        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(style.color("aux"));
+        dot.setBackground(circle);
+        pill.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        TextView text = style.text(value + " px", 13, "ink", true);
+        text.setPadding(dp(8), 0, 0, 0);
+        pill.addView(text);
+        dotRef[0] = dot;
+        labelRef[0] = text;
+        updateBrushHud(dot, text, value);
+        pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        PopupWindow popup = new PopupWindow(pill, -2, -2, false);
+        popup.setTouchable(false);
+        popup.setOutsideTouchable(false);
+        int xOff = Math.max(0, (anchor.getWidth() - pill.getMeasuredWidth()) / 2);
+        int yOff = -anchor.getHeight() - pill.getMeasuredHeight() - dp(8);
+        popup.showAsDropDown(anchor, xOff, yOff);
+        brushHudPopup = popup;
+    }
+
+    private void updateBrushHud(View dot, TextView label, int value) {
+        if (label != null) label.setText(value + " px");
+        if (dot != null && dot.getLayoutParams() != null) {
+            int size = Math.max(dp(5), Math.min(dp(20), dp(Math.round(4 + value * 0.25f))));
+            dot.getLayoutParams().width = size;
+            dot.getLayoutParams().height = size;
+            dot.requestLayout();
+        }
+    }
+
+    private void dismissBrushHud() {
+        if (brushHudPopup != null) {
+            try { brushHudPopup.dismiss(); } catch (Exception ignored) {}
+            brushHudPopup = null;
+        }
     }
 
     private int brushSize(String tool) {
@@ -1604,11 +1692,6 @@ public final class ReaderActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         if (readingSequence.decks().size() > 1) addDockAction(actions, chrome.action("Decks", this::showDecks));
-        markRead = chrome.action("Mark read", () -> {
-            changeState(document, () -> StudyLibrary.toggleRead(document, currentPage));
-            updateReaderControls();
-        });
-        addDockAction(actions, markRead);
         if (getResources().getConfiguration().screenWidthDp >= 650) {
             nativeDrawToggle = chrome.action(drawActive ? "Close Draw" : "Draw", this::toggleDrawing);
             addDockAction(actions, nativeDrawToggle);
@@ -1644,9 +1727,6 @@ public final class ReaderActivity extends Activity {
         for (PdfDeckSequence.Deck deck : readingSequence.decks()) read += pagesRead(deck);
         progressText.setText(read + " / " + readingSequence.count() + " read");
         readingProgress.setProgress(read);
-        boolean marked = StudyLibrary.isRead(document, currentPage);
-        markRead.setText(marked ? "Read ✓" : "Mark read");
-        markRead.setTextColor(style.color(marked ? "aux" : "ink"));
         boolean bookmarked = document.state.optJSONObject("bookmarks").has(String.valueOf(currentPage));
         bookmarkAction.setTextColor(style.color(bookmarked ? "aux" : "ink"));
     }
@@ -1664,7 +1744,7 @@ public final class ReaderActivity extends Activity {
         String[] titles = {"Move through slides", "Track reading progress", "Keep bookmarks and notes"};
         String[] steps = {
                 "Scroll through pages and decks. Pinch to zoom or tap Decks to jump.",
-                "Tap Mark read to record this page. The bar shows how much of the collection you’ve read.",
+                "Tap the ✓ below a slide to record it as read. The bar shows how much of the collection you’ve read.",
                 "Tap Bookmarks to save or revisit pages. Use Add note to write a note."
         };
         LinearLayout tour = card("raised", 12, 14);

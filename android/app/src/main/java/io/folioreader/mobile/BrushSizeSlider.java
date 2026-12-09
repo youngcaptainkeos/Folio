@@ -56,7 +56,7 @@ final class BrushSizeSlider extends SeekBar {
         float left = getPaddingLeft(), right = getWidth() - getPaddingRight();
         if (right <= left) return;
         float center = getHeight() / 2f;
-        float half = style.dp(2) + emphasis * style.dp(1);
+        float half = style.dp(2) + emphasis * style.dp(3);
         float handle = left + (right - left) * position;
         int accent = style.color("accent"), aux = style.color("aux");
 
@@ -68,23 +68,23 @@ final class BrushSizeSlider extends SeekBar {
         paint.setShader(null);
         if (holding && animate && handle > left) {
             float beam = left + (handle - left) * ((now - pressTime) % 850L) / 850f;
-            float spread = style.dp(12);
+            float spread = style.dp(14);
             paint.setShader(new LinearGradient(beam - spread, center, beam + spread, center,
-                    new int[]{0x00ffffff, 0x88ffffff, 0x00ffffff}, null, Shader.TileMode.CLAMP));
+                    new int[]{0x00ffffff, 0x99ffffff, 0x00ffffff}, null, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(left, center - half, handle, center + half, half, half, paint);
             paint.setShader(null);
         }
         if (emphasis > .02f || isFocused()) {
             paint.setColor(aux);
-            paint.setAlpha(isFocused() ? 96 : (int) (96 * emphasis));
-            canvas.drawCircle(handle, center, style.dp(11), paint);
+            paint.setAlpha(isFocused() ? 96 : (int) (110 * emphasis));
+            canvas.drawCircle(handle, center, style.dp(10) + emphasis * style.dp(6), paint);
         }
         paint.setColor(aux);
         paint.setAlpha(isEnabled() ? 255 : 115);
-        canvas.drawCircle(handle, center, style.dp(6) + emphasis * style.dp(2), paint);
+        canvas.drawCircle(handle, center, style.dp(6) + emphasis * style.dp(4), paint);
         paint.setColor(style.color("accent-ink"));
         paint.setAlpha(isEnabled() ? 255 : 115);
-        canvas.drawCircle(handle, center, style.dp(4) + emphasis * style.dp(1), paint);
+        canvas.drawCircle(handle, center, style.dp(4) + emphasis * style.dp(2), paint);
 
         if (animate && (holding || Math.abs(target - position) > .0005f ||
                 Math.abs(targetEmphasis - emphasis) > .01f)) postInvalidateOnAnimation();

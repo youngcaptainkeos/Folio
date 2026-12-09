@@ -923,8 +923,12 @@ function buildDeckSheets(doc) {
     sheet.className = "sheet";
     sheet.dataset.page = index + 1;
     sheet.innerHTML = '<div class="sheet-face" data-ready="false"><div class="placeholder">Loading page…</div></div>' +
-      '<div class="sheet-caption"><span>Page ' + (index + 1) + " / " + doc.total + '</span><span class="caption-status"></span></div>';
+      '<div class="sheet-caption"><span>Page ' + (index + 1) + " / " + doc.total + '</span>' +
+      '<span class="caption-actions"><span class="caption-status"></span>' +
+      '<button class="caption-read-toggle" type="button" aria-label="Mark page ' + (index + 1) +
+      ' read" aria-pressed="false" title="Mark page read">' + icon("check") + '</button></span></div>';
     sheet.firstElementChild.style.setProperty("--ratio", w + " / " + h);
+    drawCaption(doc, sheet);
     drawPageBookmark(doc, sheet);
     spread.append(sheet);
     return sheet;
@@ -1339,10 +1343,6 @@ function updateHeader() {
   if (document.activeElement !== $("pageInput")) $("pageInput").value = page ?? "";
   $("pageTotal").textContent = pending ? "/ …" : total ? "/ " + total + (unavailable ? "+" : "") : "/ –";
   $("pageTotal").title = unavailable ? "Total for available decks" : "Total pages";
-  $("markRead").disabled = !ready || !doc?.total;
-  const done = Boolean(doc && current && doc.pages?.[current.number]?.[1]);
-  $("markRead").setAttribute("aria-pressed", done);
-  $("markRead").setAttribute("aria-label", done ? "Mark page unread" : "Mark page read");
   const index = collection?.docs.indexOf(doc) ?? 0;
   $("previous").disabled = !current || (index === 0 && current.number <= 1);
   $("next").disabled = !current || (!doc.total && index >= (collection?.docs.length || 1) - 1);
@@ -1585,7 +1585,16 @@ async function saveBookmark(title, description = "") {
 }
 
 function drawCaption(doc, sheet) {
-  sheet.querySelector(".caption-status").textContent = doc.pages?.[sheet.dataset.page]?.[1] ? "Read ✓" : "";
+  if (!sheet) return;
+  const page = Number(sheet.dataset.page);
+  const done = Boolean(doc.pages?.[page]?.[1]);
+  sheet.querySelector(".caption-status").textContent = done ? "Read" : "";
+  const toggle = sheet.querySelector(".caption-read-toggle");
+  if (toggle) {
+    toggle.setAttribute("aria-pressed", done);
+    toggle.setAttribute("aria-label", done ? "Mark page " + page + " unread" : "Mark page " + page + " read");
+    toggle.title = done ? "Mark page unread" : "Mark page read";
+  }
 }
 
 function drawPageBookmark(doc, sheet) {
@@ -1972,11 +1981,11 @@ async function resetReadingProgress() {
   }
 }
 
-function setDone(done, manual = false) {
-  const {doc, number} = current;
+function setDone(done, manual = false, doc = current?.doc, number = current?.number) {
+  if (!doc || !number) return;
   const state = pageState(doc, number);
   if (state[1] === done) return;
-  if (!done && manual) suppressAutoRead = true;
+  if (!done && manual && current?.doc === doc && current.number === number) suppressAutoRead = true;
   state[1] = done;
   flushTime();
   save("progress", doc.id, number, 0, done, collection.scope).catch(() => {
@@ -2778,9 +2787,11 @@ $("closeDrawSettings").onclick = () => {
   $("drawSettingsToggle").focus({preventScroll:true});
 };
 function reflectBrushSize(forceValue = false) {
-  const slider = $("drawSize"), exact = $("drawSizeValue");
+  const slider = $("drawSize"), exact = $("drawSizeValue"), box = $("brushSlider");
   const fraction = (Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
-  $("brushSlider").style.setProperty("--brush-position", fraction);
+  box.style.setProperty("--brush-position", fraction);
+  box.style.setProperty("--brush-dot", between(4 + Number(slider.value) * 0.25, 5, 20).toFixed(1) + "px");
+  $("brushPopNumber").textContent = slider.value + " px";
   slider.setAttribute("aria-valuetext", slider.value + " of " + slider.max);
   if (forceValue || document.activeElement !== exact) exact.value = slider.value;
 }
@@ -2798,17 +2809,62 @@ function saveExactBrushSize() {
   reflectBrushSize(true);
 }
 
-let brushPointer = null;
+let brushPointer = null, brushReturnTimer = 0, brushTuneTimer = 0;
+function setBrushFrame(slider, rect) {
+  slider.style.setProperty("--brush-left", rect.left + "px");
+  slider.style.setProperty("--brush-top", rect.top + "px");
+  slider.style.setProperty("--brush-width", rect.width + "px");
+  slider.style.setProperty("--brush-height", rect.height + "px");
+}
+
+function clearBrushFloat() {
+  clearTimeout(brushReturnTimer);
+  brushReturnTimer = 0;
+  const slider = $("brushSlider");
+  slider.classList.remove("is-floating");
+  for (const prop of ["--brush-left", "--brush-top", "--brush-width", "--brush-height"]) {
+    slider.style.removeProperty(prop);
+  }
+}
+
 function endBrushDrag(event) {
+  if (brushPointer === null) return;
   if (event?.pointerId != null && brushPointer !== event.pointerId) return;
   brushPointer = null;
-  $("brushSlider").classList.remove("is-dragging");
+  clearTimeout(brushTuneTimer);
+  brushTuneTimer = 0;
+  const slider = $("brushSlider");
+  slider.classList.remove("is-dragging", "is-tuning");
+  if (!slider.classList.contains("is-floating")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    clearBrushFloat();
+    return;
+  }
+  setBrushFrame(slider, $("brushSliderSlot").getBoundingClientRect());
+  clearTimeout(brushReturnTimer);
+  brushReturnTimer = setTimeout(clearBrushFloat, 230);
 }
 
 $("drawSize").addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0 || event.target.disabled) return;
   brushPointer = event.pointerId;
-  $("brushSlider").classList.add("is-dragging");
+  clearTimeout(brushReturnTimer);
+  brushReturnTimer = 0;
+  const slider = $("brushSlider");
+  const slotRect = $("brushSliderSlot").getBoundingClientRect();
+  if (slotRect.width > 0 && slotRect.height > 0) {
+    if (!slider.classList.contains("is-floating")) {
+      setBrushFrame(slider, slotRect);
+      slider.classList.add("is-floating");
+      void slider.offsetWidth;
+    }
+    const width = Math.min(280, Math.max(196, Math.round(innerWidth * 0.26)), Math.max(120, innerWidth - 24));
+    const height = 54;
+    const left = between(Math.round(slotRect.left + slotRect.width / 2 - width / 2), 12, Math.max(12, innerWidth - width - 12));
+    const top = between(Math.round(slotRect.top - 2), 8, Math.max(8, innerHeight - height - 60));
+    setBrushFrame(slider, {left, top, width, height});
+  }
+  slider.classList.add("is-dragging");
 });
 document.addEventListener("pointerup", endBrushDrag, true);
 document.addEventListener("pointercancel", endBrushDrag, true);
@@ -2816,6 +2872,12 @@ window.addEventListener("blur", endBrushDrag);
 $("drawSize").oninput = event => {
   settings.drawSizes = {...settings.drawSizes, [drawTool]:Number(event.target.value)};
   reflectBrushSize(true);
+  if (brushPointer !== null) {
+    const slider = $("brushSlider");
+    slider.classList.add("is-tuning");
+    clearTimeout(brushTuneTimer);
+    brushTuneTimer = setTimeout(() => slider.classList.remove("is-tuning"), 220);
+  }
 };
 $("drawSize").onchange = () => preference("drawSizes", settings.drawSizes);
 $("drawSizeValue").onblur = saveExactBrushSize;
@@ -3448,6 +3510,9 @@ $("pages").addEventListener("click", event => {
     doc.error = null;
     drawPending(doc);
     void openDeck(doc);
+  } else if (event.target.closest(".caption-read-toggle")) {
+    const pageNumber = Number(sheet?.dataset.page);
+    if (doc && pageNumber) setDone(!pageState(doc, pageNumber)[1], true, doc, pageNumber);
   } else if (event.target.closest(".retry-page")) {
     sheet.failed = false;
     void loadPage(doc, sheet);
@@ -3965,7 +4030,7 @@ if (typeof ResizeObserver === "function") {
     document.querySelector(".tools-right"), $("focusTimerButton"));
 }
 
-Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
+Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
   nearbyButton:webWindow ? "saveBackup" : "phone", settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
@@ -5128,7 +5193,6 @@ $("bookmarkForm").onsubmit = event => {
 $("previous").onclick = () => navigate(-1);
 $("next").onclick = () => navigate(1);
 $("readingBack").onclick = goBackInReading;
-$("markRead").onclick = () => setDone(!pageState(current.doc,current.number)[1], true);
 $("pageInput").addEventListener("focus", event => event.target.select());
 $("pageInput").addEventListener("change", async event => {
   const input = event.target;
@@ -5567,7 +5631,7 @@ $("dismissSessionRestore").onclick = () => {
 const tourSteps = [
   {
     title:"Meet the two headers",
-    description:"The top bar has tabs, Home, Settings, and theme. The reader bar has page navigation and Rewind me, AFK and Focus, Mark as read, bookmarks, search, zoom, page colours, and margin notes.",
+    description:"The top bar has tabs, Home, Settings, and theme. The reader bar has page navigation and Rewind me, AFK and Focus, bookmarks, search, zoom, page colours, and margin notes.",
     targets:["#appHeader", "#reader .toolbar"],
   },
   {
@@ -5577,8 +5641,8 @@ const tourSteps = [
   },
   {
     title:"See how progress works",
-    description:"Click the ✓ to mark a page as read. Each deck has its own count in the sidebar. Open the bottom progress bar for the whole collection, study time, and the estimated finish time. In Settings, Cumulative counts through your furthest page and Pages read counts pages marked read.",
-    targets:["#progressDock", "#markRead", "#deckList"],
+    description:"Click the ✓ at the bottom right of a slide to mark it as read. Each deck has its own count in the sidebar. Open the bottom progress bar for the whole collection, study time, and the estimated finish time. In Settings, Cumulative counts through your furthest page and Pages read counts pages marked read.",
+    targets:["#progressDock", ".sheet.active-page .caption-read-toggle", "#deckList"],
   },
   {
     title:"Highlight and save a note",
@@ -5936,7 +6000,7 @@ function setupPhoneControls() {
     webMobileRewind: "readingBack", webMobileNewTab: "newWindow", webMobileReadingView: "hideUiButton"
   };
   for (const [id, target] of Object.entries(actions)) $(id).onclick = () => $(target).click();
-  const labels = {drawToggle:"Draw", markRead:"Mark read", bookmarkPage:"Bookmark", findButton:"Find", zoomOut:"Zoom out",
+  const labels = {drawToggle:"Draw", bookmarkPage:"Bookmark", findButton:"Find", zoomOut:"Zoom out",
     zoomIn:"Zoom in", paper:"Page color", notesButton:"Notes"};
   for (const [id, label] of Object.entries(labels)) $(id).dataset.phoneLabel = label;
   $("webReaderTools").addEventListener("click", event => {
