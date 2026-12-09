@@ -6,14 +6,23 @@ import re
 import sys
 import threading
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, QStandardPaths, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QWidget
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from chromium import APP_ID, UI, WINDOW_TITLE, LocalReader, initial_selection
+from folio_launch import is_launch_url, wait_for_backup
 from study import Study
+
+
+class FolioApplication(QApplication):
+    def event(self, event):
+        if event.type() == QEvent.Type.FileOpen and (handler := getattr(self, "open_source", None)):
+            handler(event.file() or event.url().toString())
+            return True
+        return super().event(event)
 
 
 class ReaderPage(QWebEnginePage):
@@ -251,20 +260,34 @@ def main():
     if sys.platform == "win32":
         from ctypes import windll
         windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-    app = QApplication([sys.argv[0]])
+    app = FolioApplication([sys.argv[0]])
     app.setApplicationName("Folio")
     app.setDesktopFileName(APP_ID)
     packaged_icon = UI / "folio.png"
     app.setWindowIcon(QIcon(str(packaged_icon if packaged_icon.is_file() else UI / "icon.svg")))
     desktop = DesktopWindows(app)
     try:
-        selections = [initial_selection(source) for source in sys.argv[1:] or [None]]
         with QtReader(desktop) as server:
             service = threading.Thread(target=server.serve_forever, daemon=True)
             service.start()
             try:
-                for selection in selections:
-                    desktop.open(*server.register_window(selection))
+                def open_source(source):
+                    if not is_launch_url(source):
+                        desktop.open(*server.register_window(initial_selection(source)))
+                        return
+                    # Keep Qt responsive while the browser saves the backup.
+                    downloads = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+                    def open_backup():
+                        try:
+                            selection = wait_for_backup(source, downloads or Path.home() / "Downloads")
+                        except ValueError as error:
+                            selection = {"message": str(error)}
+                        desktop.invoke(desktop.open, *server.register_window(selection))
+                    threading.Thread(target=open_backup, daemon=True).start()
+
+                app.open_source = open_source
+                for source in sys.argv[1:] or [None]:
+                    open_source(source)
                 return app.exec()
             finally:
                 server.shutdown()

@@ -15,6 +15,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
+from folio_launch import is_launch_url, wait_for_backup
 from folio_paths import open_creator_profile
 from nearby import Nearby, METHODS as NEARBY_METHODS
 from study import Study, SUPPORTED
@@ -46,6 +47,20 @@ class Reader(Gtk.Application):
             source = item.get_path()
             if source:
                 self.open_window({"path": source, "kind": "folder" if Path(source).is_dir() else "file"})
+            elif is_launch_url(item.get_uri()):
+                downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+                pending = self.pool.submit(wait_for_backup, item.get_uri(), downloads or Path.home() / "Downloads")
+                self.hold()
+                pending.add_done_callback(lambda result: GLib.idle_add(self.open_browser_backup, result))
+
+    def open_browser_backup(self, pending):
+        try:
+            self.open_window(pending.result())
+        except ValueError as error:
+            self.open_window({"message": str(error)})
+        finally:
+            self.release()
+        return False
 
     def open_window(self, initial=None):
         window = ReaderWindow(self, initial)

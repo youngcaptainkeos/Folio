@@ -13,6 +13,7 @@ import tempfile
 import threading
 from urllib.parse import urlsplit
 
+from folio_launch import file_launch_path, is_launch_url, wait_for_backup
 from folio_paths import open_creator_profile
 from nearby import Nearby, METHODS as NEARBY_METHODS
 from study import Study
@@ -214,10 +215,21 @@ def find_browser():
     return None
 
 
+def downloads_folder():
+    if command := shutil.which("xdg-user-dir"):
+        result = subprocess.run([command, "DOWNLOAD"], capture_output=True, text=True, check=False)
+        path = result.stdout.strip()
+        if result.returncode == 0 and path and Path(path).is_absolute():
+            return path
+    return Path.home() / "Downloads"
+
+
 def initial_selection(source):
     if source is None:
         return None
-    path = Path(source).expanduser().resolve(strict=True)
+    if is_launch_url(source):
+        return wait_for_backup(source, downloads_folder())
+    path = Path(file_launch_path(source)).expanduser().resolve(strict=True)
     return {"path": str(path), "kind": "folder" if path.is_dir() else "file"}
 
 

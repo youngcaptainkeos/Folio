@@ -5956,7 +5956,8 @@ async function boot() {
     void setupWindowControls();
     spotifyReady = !webWindow;
     syncSpotifyVisibility();
-    if (data.initial) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
+    if (data.initial?.path) await openCollection(data.initial.path, data.initial.kind, data.initial.page, data.initial.scope);
+    if (data.initial?.message) tell(data.initial.message);
     else $("tourWelcome").hidden = Boolean(settings.tourWelcomeSeen || recent.length);
     const restoreAfterUpdate = !data.initial && (webWindow
       ? sessionStorage.getItem("folio-restore-after-update") === "1"
