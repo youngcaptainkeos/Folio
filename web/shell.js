@@ -156,7 +156,7 @@
       desktopBackup = null;
       desktopLaunch.hidden = !!activePath;
       desktopLaunch.href = "folio-reader://open";
-      desktopStatus.textContent = activePath ? "Preparing your collection…" : "Open the installed Folio app or download it from GitHub.";
+      desktopStatus.textContent = activePath ? "Preparing your collection…" : "Open Folio on this computer.";
       desktopDialog.showModal();
       if (!activePath) return;
       try {
@@ -174,7 +174,7 @@
     };
     desktopLaunch.onclick = () => {
       if (desktopBackup) library.download(desktopBackup.filename, desktopBackup.blob);
-      desktopStatus.textContent = "If Folio doesn’t open, install or update it from GitHub Releases.";
+      desktopStatus.textContent = "If prompted, allow your browser to open Folio.";
     };
     $("webCloseDesktop").onclick = () => desktopDialog.close();
     desktopDialog.onclose = () => {
