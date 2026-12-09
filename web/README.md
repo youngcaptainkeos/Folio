@@ -6,6 +6,8 @@ Use **Save backup** in the header to export selected decks, the active collectio
 
 On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
 
+Tap the pencil icon to open the drawing tools. In Draw settings, choose **Pixel eraser** to clear the area it touches, or **Object eraser** to remove a whole mark. In **Settings → Reading**, choose whether new text highlights appear in Notes. Text highlights stay on the PDF either way. Pen strokes in Folio Web disappear when you reload or close the reader. Freehand highlights are saved on the PDF.
+
 Export PowerPoint slides to PDF before importing. Use native Folio for direct PowerPoint import or Nearby transfers with Android.
 
 ## Development

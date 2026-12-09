@@ -13,20 +13,30 @@
   function validStroke(stroke) {
     return object(stroke) && ["pen", "highlighter"].includes(stroke.tool) && drawInks.includes(stroke.ink)
       && (stroke.size == null || Number.isInteger(stroke.size) && stroke.size >= 1 && stroke.size <= 64)
-      && Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 4000
-      && stroke.points.every(point => Array.isArray(point) && point.length === 2
+      && validPoints(stroke.points);
+  }
+
+  function validPoints(points) {
+    return Array.isArray(points) && points.length > 0 && points.length <= 4000
+      && points.every(point => Array.isArray(point) && point.length === 2
         && point.every(value => Number.isFinite(value) && value >= 0 && value <= 1));
   }
 
+  function withoutPen(doc) {
+    return {...doc, notes:Object.fromEntries(Object.entries(doc.notes).filter(([, note]) => note.stroke?.tool !== "pen"))};
+  }
+
   function snapshot(state, path) {
-    if (!path) return {settings: state.settings, docs: state.docs, collections: state.collections, scopes: state.scopes};
+    if (!path) return {settings:state.settings,
+      docs:Object.fromEntries(Object.entries(state.docs).map(([id, doc]) => [id, withoutPen(doc)])),
+      collections:state.collections, scopes:state.scopes};
     const selected = state.collections[path];
     if (!selected) throw new Error("Open a collection before exporting it.");
     const ids = selected.entries.map(entry => entry.id);
     const paths = new Set([path, ...ids.map(id => "pdf:" + id)]);
     return {
       settings: {},
-      docs: Object.fromEntries(ids.map(id => [id, state.docs[id]])),
+      docs: Object.fromEntries(ids.map(id => [id, withoutPen(state.docs[id])])),
       collections: Object.fromEntries(Object.entries(state.collections).filter(([id]) => paths.has(id))),
       scopes: Object.fromEntries(Object.entries(state.scopes).filter(([id]) => paths.has(id)))
     };
@@ -98,6 +108,10 @@
           || (note.body != null && typeof note.body !== "string")
           || (note.ink != null && !drawInks.includes(note.ink))
           || (note.stroke != null && !validStroke(note.stroke))
+          || (note.showInNotes != null && typeof note.showInNotes !== "boolean")
+          || (note.highlightCuts != null && (!Array.isArray(note.highlightCuts) ||
+            note.highlightCuts.some(cut => !object(cut) || !Number.isInteger(cut.size) ||
+              cut.size < 1 || cut.size > 64 || !validPoints(cut.points))))
           || !Array.isArray(note.rects) || note.rects.some(rect =>
             !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)))) {
         throw new Error("The backup contains invalid study data.");
@@ -155,8 +169,9 @@
       for (const [id, pdf] of files) {
         store.put(pdf, id);
         const existing = local.docs[id];
-        local.docs[id] = existing ? {marks: {...state.docs[id].marks, ...existing.marks},
-          notes: {...state.docs[id].notes, ...existing.notes}} : state.docs[id];
+        const incoming = withoutPen(state.docs[id]);
+        local.docs[id] = existing ? {marks: {...incoming.marks, ...existing.marks},
+          notes: {...incoming.notes, ...existing.notes}} : incoming;
       }
       local.collections = {...state.collections, ...local.collections};
       local.scopes = {...state.scopes, ...local.scopes};

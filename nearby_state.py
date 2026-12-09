@@ -15,6 +15,13 @@ DIAGRAM_PREFIX = "data:image/jpeg;base64,"
 EMPTY_STATE = {"position": 1, "read": [], "bookmarks": {}, "notes": {}}
 
 
+def valid_drawing_points(points):
+    return (isinstance(points, list) and 1 <= len(points) <= 4000 and
+            all(isinstance(point, list) and len(point) == 2 and
+                all(type(value) in (int, float) and 0 <= value <= 1 for value in point)
+                for point in points))
+
+
 def validate_state(state, total):
     def page_number(value):
         if type(value) is not int or not 1 <= value <= total:
@@ -59,6 +66,18 @@ def validate_state(state, total):
                             "body": string(note.get("body", ""), 24000),
                             "quote": string(note.get("quote", ""), 24000), "rects": rects,
                             "color": color, "annotate": bool(note.get("annotate", True))}
+        if "showInNotes" in note:
+            if type(note["showInNotes"]) is not bool:
+                raise ValueError("Invalid Notes visibility.")
+            clean_notes[key]["showInNotes"] = note["showInNotes"]
+        cuts = note.get("highlightCuts")
+        if cuts is not None:
+            if (not isinstance(cuts, list) or
+                    any(not isinstance(cut, dict) or type(cut.get("size")) is not int or
+                        not 1 <= cut["size"] <= 64 or not valid_drawing_points(cut.get("points"))
+                        for cut in cuts)):
+                raise ValueError("Invalid highlight erasure.")
+            clean_notes[key]["highlightCuts"] = [{"points": cut["points"], "size": cut["size"]} for cut in cuts]
         inks = ("adaptive", "blue", "red", "gold", "lime", "violet", "aqua", "amber")
         ink = note.get("ink")
         if ink is not None:
@@ -70,10 +89,7 @@ def validate_state(state, total):
             if not isinstance(stroke, dict) or stroke.get("tool") not in ("pen", "highlighter") or stroke.get("ink") not in inks:
                 raise ValueError("Invalid drawing tool or colour.")
             points = stroke.get("points")
-            if (not isinstance(points, list) or not 1 <= len(points) <= 4000 or
-                    any(not isinstance(point, list) or len(point) != 2 or
-                        any(type(value) not in (int, float) or not 0 <= value <= 1 for value in point)
-                        for point in points)):
+            if not valid_drawing_points(points):
                 raise ValueError("Invalid drawing points.")
             clean_notes[key]["stroke"] = {"tool": stroke["tool"], "ink": stroke["ink"], "points": points}
             size = stroke.get("size")
