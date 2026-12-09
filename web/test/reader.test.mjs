@@ -131,6 +131,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
       await page.mouse.up();
     };
     const penStrokes = face.locator(".pen-stroke");
+    const inkPage = await face.evaluate(element => element.closest(".sheet").dataset.page);
     assert.equal(await page.locator("#drawTools").evaluate(tools => Boolean(tools.closest(".toolbar"))), true);
     assert.equal(await page.locator("#drawToggle").getAttribute("aria-label"), "Close Draw");
     assert.equal(await page.locator("#closeDraw").isVisible(), false);
@@ -445,10 +446,14 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     await page.reload();
     await page.locator("#reader").waitFor();
-    await face.locator("img").first().waitFor();
-    assert.equal(await penStrokes.count(), 1, "saved pen strokes persist when the reader reloads");
-    assert.equal(await face.locator("mask path").count(), 2, "pen stroke cuts persist across reload");
-    assert.equal(await face.locator(".highlighter-stroke").count(), 1);
+    const restoredPage = page.locator(`.sheet[data-page="${inkPage}"]`);
+    await restoredPage.scrollIntoViewIfNeeded();
+    await page.waitForFunction(pageNumber => {
+      const face = document.querySelector(`.sheet[data-page="${pageNumber}"] .sheet-face[data-ready=true]`);
+      return face?.querySelectorAll(".pen-stroke").length === 1 &&
+        face.querySelectorAll("mask path").length === 2 &&
+        face.querySelectorAll(".highlighter-stroke").length === 1;
+    }, inkPage);
     await page.locator("#settingsButton").click();
     const downloadsLink = page.locator("#webDownloads");
     assert.equal(await downloadsLink.isVisible(), true);
