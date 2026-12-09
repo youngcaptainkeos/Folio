@@ -59,6 +59,23 @@ def validate_state(state, total):
                             "body": string(note.get("body", ""), 24000),
                             "quote": string(note.get("quote", ""), 24000), "rects": rects,
                             "color": color, "annotate": bool(note.get("annotate", True))}
+        inks = ("adaptive", "blue", "red", "gold")
+        ink = note.get("ink")
+        if ink is not None:
+            if ink not in inks:
+                raise ValueError("Invalid drawing colour.")
+            clean_notes[key]["ink"] = ink
+        stroke = note.get("stroke")
+        if stroke is not None:
+            if not isinstance(stroke, dict) or stroke.get("tool") not in ("pen", "highlighter") or stroke.get("ink") not in inks:
+                raise ValueError("Invalid drawing tool or colour.")
+            points = stroke.get("points")
+            if (not isinstance(points, list) or not 1 <= len(points) <= 4000 or
+                    any(not isinstance(point, list) or len(point) != 2 or
+                        any(type(value) not in (int, float) or not 0 <= value <= 1 for value in point)
+                        for point in points)):
+                raise ValueError("Invalid drawing points.")
+            clean_notes[key]["stroke"] = {"tool": stroke["tool"], "ink": stroke["ink"], "points": points}
         image = note.get("image")
         if image is not None:
             if not isinstance(image, str) or len(image) > 4 * 1024 * 1024 or not image.startswith(DIAGRAM_PREFIX):
