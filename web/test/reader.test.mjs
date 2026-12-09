@@ -131,7 +131,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
       await page.mouse.up();
     };
     const penStrokes = face.locator(".pen-stroke");
-    const inkPage = await face.evaluate(element => element.closest(".sheet").dataset.page);
+    const inkSlide = await face.evaluate(element => {
+      const doc = element.closest(".deck-section").dataset.doc;
+      const page = element.closest(".sheet").dataset.page;
+      return `.deck-section[data-doc="${CSS.escape(doc)}"] .sheet[data-page="${page}"]`;
+    });
     assert.equal(await page.locator("#drawTools").evaluate(tools => Boolean(tools.closest(".toolbar"))), true);
     assert.equal(await page.locator("#drawToggle").getAttribute("aria-label"), "Close Draw");
     assert.equal(await page.locator("#closeDraw").isVisible(), false);
@@ -446,14 +450,14 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     await page.reload();
     await page.locator("#reader").waitFor();
-    const restoredPage = page.locator(`.sheet[data-page="${inkPage}"]`);
+    const restoredPage = page.locator(inkSlide);
     await restoredPage.scrollIntoViewIfNeeded();
-    await page.waitForFunction(pageNumber => {
-      const face = document.querySelector(`.sheet[data-page="${pageNumber}"] .sheet-face[data-ready=true]`);
+    await page.waitForFunction(slide => {
+      const face = document.querySelector(slide + " .sheet-face[data-ready=true]");
       return face?.querySelectorAll(".pen-stroke").length === 1 &&
         face.querySelectorAll("mask path").length === 2 &&
         face.querySelectorAll(".highlighter-stroke").length === 1;
-    }, inkPage);
+    }, inkSlide);
     await page.locator("#settingsButton").click();
     const downloadsLink = page.locator("#webDownloads");
     assert.equal(await downloadsLink.isVisible(), true);
