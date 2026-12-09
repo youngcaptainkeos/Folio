@@ -1,0 +1,22 @@
+name = "folio-analytics"
+main = "worker.mjs"
+compatibility_date = "2026-12-09"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ACCOUNT_TAG = "replace-with-cloudflare-account-id"
+SITE_TAG = "replace-with-folio-web-analytics-site-tag"
+TRACKING_START = "YYYY-MM-DD"
+
+[triggers]
+crons = ["17 6 * * *"]
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[[d1_databases]]
+binding = "ARCHIVE"
+database_name = "folio-analytics"
+database_id = "replace-with-d1-database-id"
