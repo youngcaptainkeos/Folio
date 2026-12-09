@@ -1227,7 +1227,18 @@ function resizePages() {
     pages.style.setProperty("--bookmark-rail", rail + "px");
   });
 }
-new ResizeObserver(resizePages).observe($("scroll"));
+function observeLayout(callback, ...targets) {
+  let frame = 0;
+  const observer = new ResizeObserver(() => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      callback();
+    });
+  });
+  targets.forEach(target => observer.observe(target));
+}
+observeLayout(resizePages, $("scroll"));
 
 async function navigate(delta) {
   if (!current) return;
@@ -2786,7 +2797,7 @@ function showDiagram(image) {
 }
 
 $("diagramImage").onload = sizeDiagram;
-new ResizeObserver(sizeDiagram).observe($("diagramCanvas"));
+observeLayout(sizeDiagram, $("diagramCanvas"));
 $("diagramZoomIn").onclick = () => { diagramZoom = Math.min(8, diagramZoom * 1.5); sizeDiagram(); };
 $("diagramZoomOut").onclick = () => { diagramZoom = Math.max(0.5, diagramZoom / 1.5); sizeDiagram(); };
 $("diagramFit").onclick = () => { diagramZoom = 1; sizeDiagram(); };
@@ -3142,10 +3153,8 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("focus", () => { if (focusTimer) updateFocusTimer(); });
 window.addEventListener("resize", positionFocusTimerPanel);
 if (typeof ResizeObserver === "function") {
-  const timerLayout = new ResizeObserver(positionFocusTimerPanel);
-  timerLayout.observe(document.querySelector(".toolbar"));
-  timerLayout.observe(document.querySelector(".tools-right"));
-  timerLayout.observe($("focusTimerButton"));
+  observeLayout(positionFocusTimerPanel, document.querySelector(".toolbar"),
+    document.querySelector(".tools-right"), $("focusTimerButton"));
 }
 
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",

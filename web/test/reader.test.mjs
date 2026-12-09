@@ -80,6 +80,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const archive = await (await download).path();
     const second = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     const mobile = await second.newPage();
+    mobile.on("pageerror", error => errors.push(error.message));
     await mobile.goto(url);
     await mobile.locator("#nearbyButton").click();
     const restore = mobile.waitForEvent("filechooser");
