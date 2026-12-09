@@ -752,7 +752,6 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
 
 .mark.plain-highlight, #pages.drawing .mark { pointer-events:none; }
 
-.draw-layer .eraser-preview { stroke:var(--ink-outline); stroke-width:var(--stroke-size); opacity:.52; stroke-dasharray:2 5; }
 .draw-settings select { background:var(--raised); border:1px solid var(--line); border-radius:7px; padding:7px; }
 
 

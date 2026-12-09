@@ -2345,8 +2345,7 @@ function paintInk(sheet, stroke, group) {
     group.dataset.ink = drawInks.includes(stroke.ink) ? stroke.ink : "adaptive";
     const layers = {
       pen:["pen-outline", "pen-stroke"],
-      highlighter:["highlighter-outline", "highlighter-stroke"],
-      eraser:["eraser-preview"]
+      highlighter:["highlighter-outline", "highlighter-stroke"]
     }[stroke.tool];
     for (const name of layers) {
       const path = document.createElementNS(svgNamespace, "path");
@@ -2396,7 +2395,12 @@ function updateInk(event) {
     points.push(point);
     changed = true;
   }
-  if (changed) activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
+  if (!changed) return;
+  if (stroke.tool === "eraser") {
+    if (!activeInk.frame) activeInk.frame = requestAnimationFrame(() => {
+      if (activeInk?.stroke === stroke) updateEraserPreview();
+    });
+  } else activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
 }
 
 function inkSegments(points, visit) {
@@ -2445,13 +2449,15 @@ function makeInkEraser(points, aspect, radius) {
   };
 }
 
-function eraseInk(doc, sheet, {points, size}) {
+function eraseInkPlan(doc, sheet, {points, size}) {
   const bounds = sheet.firstElementChild.getBoundingClientRect();
   const aspect = bounds.height / bounds.width;
   const radius = size / 2000;
   const isErased = makeInkEraser(points, aspect, radius);
   const next = [];
   const linked = new Map();
+  const deleted = [];
+  const fragments = [];
   for (const note of doc.notes) {
     const erasableHighlight = settings.eraseTextHighlights && overlapsHighlight(note, sheet);
     if (note.page !== Number(sheet.dataset.page) || (!note.stroke && !erasableHighlight)) {
@@ -2467,10 +2473,8 @@ function eraseInk(doc, sheet, {points, size}) {
       if (hit && hasLinkedNote(note)) {
         linked.set(note, []);
         next.push(note);
-      } else {
-        const remaining = hit ? saveRemainingHighlight(doc, note, []) : note;
-        if (remaining) next.push(remaining);
-      }
+      } else if (hit) deleted.push(note.id);
+      else next.push(note);
       continue;
     }
     const pieces = [];
@@ -2494,14 +2498,30 @@ function eraseInk(doc, sheet, {points, size}) {
     }
     if (piece.length) pieces.push(piece);
     if (settings.eraserMode === "object" || !pieces.length) {
-      save("delete_note", doc.id, note.id);
+      deleted.push(note.id);
       continue;
     }
     pieces.forEach((part, index) => {
-      const fragment = {...note, id:index ? annotationId() : note.id, stroke:{...note.stroke, points:part}};
+      const fragment = {...note, id:index ? null : note.id, stroke:{...note.stroke, points:part}};
       next.push(fragment);
-      saveNote(doc, fragment);
+      fragments.push(fragment);
     });
+  }
+  return {next, linked, deleted, fragments};
+}
+
+function updateEraserPreview() {
+  const {doc, sheet, stroke} = activeInk;
+  activeInk.frame = null;
+  drawMarks(doc, sheet, eraseInkPlan(doc, sheet, stroke).next);
+}
+
+function eraseInk(doc, sheet, stroke) {
+  const {next, linked, deleted, fragments} = eraseInkPlan(doc, sheet, stroke);
+  for (const id of deleted) save("delete_note", doc.id, id);
+  for (const fragment of fragments) {
+    fragment.id ||= annotationId();
+    saveNote(doc, fragment);
   }
   doc.notes = next;
   drawMarks(doc, sheet);
@@ -2511,8 +2531,9 @@ function eraseInk(doc, sheet, {points, size}) {
 
 function finishInk(keep) {
   if (!activeInk) return;
-  const {sheet, doc, stroke, text, preview, pointer} = activeInk;
+  const {sheet, doc, stroke, text, preview, pointer, frame} = activeInk;
   activeInk = null;
+  if (frame) cancelAnimationFrame(frame);
   if ($("pages").hasPointerCapture(pointer)) $("pages").releasePointerCapture(pointer);
   preview?.remove();
   if (keep && sheet.isConnected) {
@@ -2527,7 +2548,7 @@ function finishInk(keep) {
       saveNote(doc, note);
       drawMarks(doc, sheet);
     }
-  }
+  } else if (stroke.tool === "eraser") drawMarks(doc, sheet);
   clearSelection();
   syncDrawingControls();
 }
@@ -2564,6 +2585,7 @@ $("pages").addEventListener("pointerdown", event => {
   const text = word ? {sheet, doc, layer:word.parentElement, start:index, end:index} : null;
   activeInk = {doc, sheet, stroke, text, pointer:event.pointerId, pointerType:event.pointerType};
   if (text) selection = selectWords(text);
+  else if (stroke.tool === "eraser") updateEraserPreview();
   else activeInk.preview = paintInk(sheet, stroke);
   $("pages").setPointerCapture(event.pointerId);
 }, true);
@@ -2624,11 +2646,11 @@ $("undoDrawing").onclick = () => {
   syncDrawingControls();
 };
 
-function drawMarks(doc, sheet) {
+function drawMarks(doc, sheet, annotations = doc.notes) {
   if (!sheet?.rendered) return;
   const face = sheet.firstElementChild;
   face.querySelectorAll(".mark,.draw-layer").forEach(mark => mark.remove());
-  const notes = doc.notes.filter(note => note.page === Number(sheet.dataset.page));
+  const notes = annotations.filter(note => note.page === Number(sheet.dataset.page));
   if (settings.dyslexiaMode || face.querySelector(".word[data-color]")) {
     const words = face.querySelectorAll(".word");
     const textMarks = notes.filter(note => !note.image && note.rects.length);

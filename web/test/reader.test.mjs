@@ -112,12 +112,13 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#closeNotes").click();
     await page.locator("#drawToggle").click();
     const face = page.locator(".sheet-face[data-ready=true]").first();
-    const drawGesture = async (x, y, end = x) => {
+    const drawGesture = async (x, y, end = x, beforeRelease) => {
       const bounds = await face.boundingBox();
       const center = bounds.y + bounds.height * y;
       await page.mouse.move(bounds.x + bounds.width * x, center);
       await page.mouse.down();
       await page.mouse.move(bounds.x + bounds.width * end, center, {steps:10});
+      if (beforeRelease) await beforeRelease();
       await page.mouse.up();
     };
     const penStrokes = face.locator(".pen-stroke");
@@ -144,7 +145,9 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.match(await penStrokes.first().getAttribute("d"), /Q/);
     assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 5);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
-    await drawGesture(.5, .4);
+    await drawGesture(.5, .4, .5, async () => {
+      assert.equal(await penStrokes.count(), 2, "ink disappears before the eraser is released");
+    });
     assert.equal(await penStrokes.count(), 2);
     await page.locator("#drawSettingsToggle").click();
     await page.locator("#eraserMode").selectOption("object");

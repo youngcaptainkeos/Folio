@@ -16,6 +16,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.IntSupplier;
 
 final class PdfPageView extends View {
@@ -27,6 +28,8 @@ final class PdfPageView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF bounds = new RectF();
     private BiConsumer<List<PointF>, Integer> draw;
+    private BiFunction<List<PointF>, Integer, List<JSONObject>> erasePreview;
+    private List<JSONObject> previewNotes;
     private IntSupplier size;
     private int draftSize;
     private boolean hands, light;
@@ -38,11 +41,13 @@ final class PdfPageView extends View {
     }
 
     void drawing(boolean hands, String tool, String ink, IntSupplier size,
-                 BiConsumer<List<PointF>, Integer> finish) {
+                 BiConsumer<List<PointF>, Integer> finish,
+                 BiFunction<List<PointF>, Integer, List<JSONObject>> erasePreview) {
         this.hands = hands;
         this.tool = tool;
         this.ink = ink;
         this.size = size;
+        this.erasePreview = erasePreview;
         draw = finish;
     }
 
@@ -64,6 +69,7 @@ final class PdfPageView extends View {
             draft = new ArrayList<>();
             draftSize = size.getAsInt();
             point(event.getX(), event.getY());
+            if (erasePreview != null) previewNotes = erasePreview.apply(draft, draftSize);
             getParent().requestDisallowInterceptTouchEvent(true);
             invalidate();
             return true;
@@ -78,10 +84,12 @@ final class PdfPageView extends View {
             if (action != MotionEvent.ACTION_MOVE) {
                 List<PointF> completed = draft;
                 draft = null;
+                previewNotes = null;
                 if (draw != null) draw.accept(completed, draftSize);
-            }
+            } else if (erasePreview != null) previewNotes = erasePreview.apply(draft, draftSize);
         } else if (action == MotionEvent.ACTION_CANCEL) {
             draft = null;
+            previewNotes = null;
         }
         invalidate();
         return true;
@@ -131,7 +139,7 @@ final class PdfPageView extends View {
         bounds.set(0, 0, getWidth(), getHeight());
         paint.setAlpha(255);
         canvas.drawBitmap(bitmap, null, bounds, paint);
-        for (JSONObject note : notes) {
+        for (JSONObject note : previewNotes == null ? notes : previewNotes) {
             JSONObject stroke = note.optJSONObject("stroke");
             if (stroke != null) {
                 drawStroke(canvas, SlideInk.decode(stroke.optJSONArray("points")),
@@ -157,7 +165,9 @@ final class PdfPageView extends View {
                 canvas.drawRect(x, y, x + w, y + h, paint);
             }
         }
-        if (draft != null && !"text".equals(tool)) drawStroke(canvas, draft, tool, ink, draftSize);
+        if (draft != null && !"text".equals(tool) && !"eraser".equals(tool)) {
+            drawStroke(canvas, draft, tool, ink, draftSize);
+        }
         paint.setStyle(Paint.Style.FILL);
     }
 
@@ -176,8 +186,6 @@ final class PdfPageView extends View {
         if ("pen".equals(type)) {
             strokePart(canvas, path, points, width + .8f, 0x47ffffff);
             strokePart(canvas, path, points, width, SlideInk.color(color, light));
-        } else if ("eraser".equals(type)) {
-            strokePart(canvas, path, points, width, 0x85888888);
         } else {
             strokePart(canvas, path, points, width + 1.5f, 0x29ffffff);
             strokePart(canvas, path, points, width, SlideInk.tint(color, 97, light));

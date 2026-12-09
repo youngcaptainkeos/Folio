@@ -995,8 +995,9 @@ public final class ReaderActivity extends Activity {
         if (drawActive && !readingOnly) {
             String tool = drawTool, ink = drawInk;
             page.drawing(settings.getBoolean("handsDrawing", true), tool, ink, () -> brushSize(tool),
-                    (points, size) -> finishDrawing(deck, number, tool, ink, points, size));
-        } else page.drawing(false, null, null, null, null);
+                    (points, size) -> finishDrawing(deck, number, tool, ink, points, size),
+                    "eraser".equals(tool) ? (points, size) -> previewErasure(notes, deck.ratios[number - 1], points, size) : null);
+        } else page.drawing(false, null, null, null, null, null);
         page.setOnClickListener(view -> {
             focusedPosition = PdfDeckSequence.position(deck, number);
             selectVisiblePage(focusedPosition);
@@ -1373,66 +1374,91 @@ public final class ReaderActivity extends Activity {
         } catch (Exception error) { showError(error); }
     }
 
-    private void eraseDrawing(StudyLibrary.Document item, int page, float aspect, List<PointF> trail, int size) {
-        if (busy) return;
+    private static final class Erasure {
+        final List<JSONObject> visible = new ArrayList<>();
+        final List<String> removed = new ArrayList<>();
+        final List<JSONObject> fragments = new ArrayList<>();
+        final List<String> linked = new ArrayList<>();
+    }
+
+    private List<JSONObject> previewErasure(List<JSONObject> notes, float aspect, List<PointF> trail, int size) {
+        try { return planErasure(notes, aspect, trail, size).visible; }
+        catch (Exception error) { return notes; }
+    }
+
+    private Erasure planErasure(List<JSONObject> notes, float aspect, List<PointF> trail, int size) throws Exception {
+        Erasure plan = new Erasure();
         float radius = size / 2000f;
         Predicate<PointF> erased = SlideInk.eraser(trail, aspect, radius);
         boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", true);
         boolean whole = settings.getBoolean("objectEraser", false);
         List<PointF> sweep = new ArrayList<>();
         if (eraseHighlights) SlideInk.sample(trail, aspect, radius / 2, sweep::add);
-        try {
-            JSONObject previous = item.state.getJSONObject("notes");
-            JSONObject next = new JSONObject(previous.toString());
-            boolean changed = false;
-            List<String> linked = new ArrayList<>();
-            for (JSONObject note : notesForPage(item, page)) {
-                String id = note.getString("id");
-                JSONObject stroke = note.optJSONObject("stroke");
-                if (stroke == null) {
-                    if (eraseHighlights && !note.has("image")
-                            && sweep.stream().anyMatch(p -> hitsHighlight(note, p, aspect, radius))) {
-                        if (note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
-                            linked.add(id);
-                        } else {
-                            next.remove(id);
-                            changed = true;
-                        }
-                    }
-                    continue;
-                }
-                List<List<PointF>> pieces = new ArrayList<>();
-                List<PointF> remaining = new ArrayList<>();
-                boolean[] hit = {false};
-                SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), aspect, radius / 2, point -> {
-                    if (erased.test(point)) {
-                        hit[0] = true;
-                        if (!remaining.isEmpty()) pieces.add(new ArrayList<>(remaining));
-                        remaining.clear();
-                    } else {
-                        if (remaining.size() == SlideInk.MAX_POINTS) {
-                            pieces.add(new ArrayList<>(remaining));
-                            PointF end = remaining.get(remaining.size() - 1);
-                            remaining.clear();
-                            remaining.add(end);
-                        }
-                        remaining.add(point);
-                    }
-                });
-                if (!hit[0]) continue;
-                changed = true;
-                next.remove(id);
-                if (whole) continue;
-                if (!remaining.isEmpty()) pieces.add(remaining);
-                for (List<PointF> piece : pieces) {
-                    JSONObject fragment = new JSONObject(note.toString());
-                    JSONObject fragmentStroke = fragment.getJSONObject("stroke");
-                    String fragmentId = next.has(id) ? UUID.randomUUID().toString() : id;
-                    fragmentStroke.put("points", SlideInk.encode(piece));
-                    next.put(fragmentId, fragment.put("id", fragmentId));
-                }
+        for (JSONObject note : notes) {
+            String id = note.getString("id");
+            JSONObject stroke = note.optJSONObject("stroke");
+            if (stroke == null) {
+                boolean hit = eraseHighlights && !note.has("image")
+                        && sweep.stream().anyMatch(p -> hitsHighlight(note, p, aspect, radius));
+                if (hit && (note.optBoolean("annotate") || !note.optString("body").isEmpty())) {
+                    plan.linked.add(id);
+                    plan.visible.add(note);
+                } else if (hit) plan.removed.add(id);
+                else plan.visible.add(note);
+                continue;
             }
-            if (changed) writeNotes(item, next);
+            List<List<PointF>> pieces = new ArrayList<>();
+            List<PointF> remaining = new ArrayList<>();
+            boolean[] hit = {false};
+            SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), aspect, radius / 2, point -> {
+                if (erased.test(point)) {
+                    hit[0] = true;
+                    if (!remaining.isEmpty()) pieces.add(new ArrayList<>(remaining));
+                    remaining.clear();
+                } else {
+                    if (remaining.size() == SlideInk.MAX_POINTS) {
+                        pieces.add(new ArrayList<>(remaining));
+                        PointF end = remaining.get(remaining.size() - 1);
+                        remaining.clear();
+                        remaining.add(end);
+                    }
+                    remaining.add(point);
+                }
+            });
+            if (!hit[0]) {
+                plan.visible.add(note);
+                continue;
+            }
+            plan.removed.add(id);
+            if (whole) continue;
+            if (!remaining.isEmpty()) pieces.add(remaining);
+            boolean first = true;
+            for (List<PointF> piece : pieces) {
+                JSONObject fragment = new JSONObject(note.toString());
+                fragment.getJSONObject("stroke").put("points", SlideInk.encode(piece));
+                if (!first) fragment.remove("id");
+                first = false;
+                plan.visible.add(fragment);
+                plan.fragments.add(fragment);
+            }
+        }
+        return plan;
+    }
+
+    private void eraseDrawing(StudyLibrary.Document item, int page, float aspect, List<PointF> trail, int size) {
+        if (busy) return;
+        try {
+            Erasure plan = planErasure(notesForPage(item, page), aspect, trail, size);
+            if (!plan.removed.isEmpty()) {
+                JSONObject next = new JSONObject(item.state.getJSONObject("notes").toString());
+                for (String id : plan.removed) next.remove(id);
+                for (JSONObject fragment : plan.fragments) {
+                    String id = fragment.has("id") ? fragment.getString("id") : UUID.randomUUID().toString();
+                    next.put(id, fragment.put("id", id));
+                }
+                writeNotes(item, next);
+            }
+            List<String> linked = plan.linked;
             if (!linked.isEmpty()) {
                 String message = linked.size() == 1
                         ? "Remove the highlight color? Its note will stay on this slide."
