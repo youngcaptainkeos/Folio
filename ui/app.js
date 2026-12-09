@@ -74,6 +74,7 @@ let token = 0;
 const waiting = new Map();
 const webWindow = typeof window.folioWebCall === "function";
 const phoneViewport = webWindow ? matchMedia("(max-width:700px)") : null;
+const touchWeb = webWindow ? matchMedia("(pointer: coarse)") : null;
 let mobileDeckOpen = false;
 const localWindow = !webWindow && window.location?.hostname === "127.0.0.1" && window.location.protocol === "http:";
 let nativeClipboard = false;
@@ -2021,11 +2022,10 @@ function setControlsHidden(hidden) {
   });
   const hint = $("controlsHint");
   const exitButton = $("focusExit");
-  const touchWeb = webWindow && matchMedia("(pointer: coarse)").matches;
   exitButton.hidden = !hidden;
-  exitButton.title = touchWeb ? "Exit slide-only view" : "Exit slide-only view (Esc)";
+  exitButton.title = touchWeb?.matches ? "Exit slide-only view" : "Exit slide-only view (Esc)";
   clearTimeout(controlsHintTimer);
-  hint.hidden = !hidden || touchWeb;
+  hint.hidden = !hidden || touchWeb?.matches;
   if (!hint.hidden) controlsHintTimer = setTimeout(() => { hint.hidden = true; }, 3000);
   if (hidden) {
     $("scroll").focus({preventScroll:true});
@@ -2044,7 +2044,7 @@ function updateFullscreenButton() {
 }
 
 async function toggleFullscreen() {
-  if (webWindow && !document.fullscreenEnabled) {
+  if (webWindow && (touchWeb.matches || !document.fullscreenEnabled)) {
     setControlsHidden(!controlsHidden);
     return;
   }
