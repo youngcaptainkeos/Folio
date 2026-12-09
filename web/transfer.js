@@ -136,7 +136,7 @@
     }
   }
 
-  async function restore(file) {
+  async function restore(file, { importSettings = true } = {}) {
     if (file.size < 5) throw new Error("Choose a Folio backup file.");
     const size = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
     if (!size || size > maxManifest || file.size < size + 4) throw new Error("This is not a supported Folio backup.");
@@ -170,7 +170,7 @@
       }
       local.collections = {...state.collections, ...local.collections};
       local.scopes = {...state.scopes, ...local.scopes};
-      local.settings = {...state.settings, ...local.settings};
+      if (importSettings) local.settings = {...state.settings, ...local.settings};
     });
     const primary = Object.values(state.collections).find(item => !item.deckTab &&
       item.entries.some(entry => !entry.removed && !entry.pending && !entry.skipped));

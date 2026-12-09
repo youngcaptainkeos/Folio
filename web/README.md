@@ -4,6 +4,8 @@ Folio Web runs in a browser on iPhone, iPad, Android, Windows, macOS, and Linux.
 
 Use **Save backup** in the header to export selected decks, the active collection, or your full library. On another browser, import the downloaded `.folio` file through the same menu. Use **Import backup** on Home to open a .folio file from either web or desktop Folio. Desktop builds with backup support offer **Export .folio backup** in the deck sidebar. Folio flags new PDFs, annotations, and changes to decks or reading progress until they are backed up. The save icon opens **Download .folio**. Supported browsers also show a standard confirmation on leaving. Keep a backup before clearing site storage. Existing annotations with the same ID and existing collection progress are preserved on import.
 
+From [PESUmate+](https://github.com/RealAdhi/pesumate-plus), choose **Open in Folio Web** to study a course unit as a collection of separate decks in a new Chrome tab. The extension transfers the collection directly inside Chrome. For offline sharing or desktop import, choose **Folio backup (.folio)** in PESUmate+ and open the downloaded file in Folio.
+
 On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
 
 Open **Draw** to sketch on a slide. Pen marks, freehand highlights, and text highlights are saved. Use **Pixel eraser** to remove only the part you touch or **Object eraser** to remove a whole mark. Under **Settings → Reading**, choose whether new text highlights also appear in Notes.

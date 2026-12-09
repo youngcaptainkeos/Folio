@@ -6,6 +6,52 @@
   const transfer = window.folioWebTransfer;
   const status = $("webTransferStatus");
 
+  function pesumateTransfer() {
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const extension = fragment.get("pesumate");
+    const token = fragment.get("transfer");
+    if (!extension && !token) return null;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    const runtime = globalThis.chrome?.runtime;
+    const expired = "Couldn’t receive this PESUmate+ export. Download its .folio backup and use Import backup.";
+    if (!/^[a-p]{32}$/.test(extension) || !/^[a-f0-9]{32}$/.test(token) || !runtime?.sendMessage) {
+      throw new Error(expired);
+    }
+
+    const request = (action, offset) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(expired)), 15_000);
+      const finish = result => {
+        clearTimeout(timer);
+        if (runtime.lastError || !result?.ok) reject(new Error(expired));
+        else resolve(result);
+      };
+      try { runtime.sendMessage(extension, {type: "pesumate:folio", token, action, offset}, finish); }
+      catch {
+        clearTimeout(timer);
+        reject(new Error(expired));
+      }
+    });
+
+    async function read() {
+      const {size, chunkSize} = await request("info");
+      if (!Number.isSafeInteger(size) || size < 5 || size > 512 * 1024 * 1024 ||
+          chunkSize !== 512 * 1024) throw new Error(expired);
+      const parts = [];
+      for (let offset = 0; offset < size; offset += chunkSize) {
+        const part = await request("read", offset);
+        const length = Math.min(chunkSize, size - offset);
+        if (part.offset !== offset || typeof part.data !== "string" ||
+            part.data.length !== 4 * Math.ceil(length / 3)) throw new Error(expired);
+        const binary = atob(part.data);
+        if (binary.length !== length) throw new Error(expired);
+        parts.push(Uint8Array.from(binary, char => char.charCodeAt(0)));
+      }
+      return new Blob(parts);
+    }
+
+    return {read, complete: imported => request(imported ? "done" : "failed")};
+  }
+
   window.folioWebShell = ({tell, openCollection, showHome, getCollection, flush, refresh}) => {
     const dialog = $("webTransfer");
     const button = $("nearbyButton");
@@ -144,6 +190,24 @@
         } catch (error) { tell(error.message); }
       });
     }
+    return async () => {
+      const fragment = new URLSearchParams(location.hash.slice(1));
+      if (!fragment.has("pesumate") && !fragment.has("transfer")) return;
+      let handoff;
+      try {
+        tell("Receiving your PESUmate+ decks…");
+        handoff = pesumateTransfer();
+        if (!handoff) return;
+        const {count, primary} = await transfer.restore(await handoff.read(), {importSettings: false});
+        void handoff.complete(true).catch(() => {});
+        await refresh();
+        if (primary) await openCollection(primary.path, primary.kind, null, null, true);
+        tell("Imported " + count + (count === 1 ? " PESUmate+ deck." : " PESUmate+ decks."));
+      } catch (error) {
+        if (handoff) void handoff.complete(false).catch(() => {});
+        tell(error.message);
+      }
+    };
   };
 
   if ("serviceWorker" in navigator) {

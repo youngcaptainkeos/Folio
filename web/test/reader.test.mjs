@@ -387,6 +387,39 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const download = page.waitForEvent("download");
     await page.locator("#webBackupCollection").click();
     const archive = await (await download).path();
+    const handoff = await browser.newContext();
+    try {
+      const incoming = await handoff.newPage();
+      const payload = (await readFile(archive)).toString("base64");
+      const extensionId = "a".repeat(32);
+      const token = "0".repeat(32);
+      await incoming.addInitScript(({payload, extensionId, token}) => {
+        const bytes = atob(payload);
+        const chunkSize = 512 * 1024;
+        window.chrome ??= {};
+        window.chrome.runtime = {
+          sendMessage(id, message, callback) {
+            if (id !== extensionId || message.token !== token || message.type !== "pesumate:folio") {
+              return callback({ok: false});
+            }
+            if (message.action === "info") return callback({ok: true, size: bytes.length, chunkSize});
+            if (message.action === "read") {
+              const {offset} = message;
+              return callback({ok: true, offset, data: btoa(bytes.slice(offset, offset + chunkSize))});
+            }
+            window.handoffResult = message.action;
+            callback({ok: true});
+          },
+        };
+      }, {payload, extensionId, token});
+      await incoming.goto(url + "#pesumate=" + extensionId + "&transfer=" + token);
+      await incoming.locator(".sheet-face[data-ready=true] img").first().waitFor();
+      await incoming.waitForFunction(() => window.handoffResult === "done");
+      assert.equal(await incoming.locator("#deckList [data-deck]").count(), 2);
+      assert.equal(incoming.url(), url);
+    } finally {
+      await handoff.close();
+    }
     await needsBackup.waitFor({state: "hidden"});
     assert.equal(await page.evaluate(triggersWarning), false);
     await page.evaluate(async () => {

@@ -6036,9 +6036,10 @@ function setupPhoneControls() {
   });
 }
 
+let receiveWebHandoff;
 if (webWindow) {
   setupPhoneControls();
-  window.folioWebShell({
+  receiveWebHandoff = window.folioWebShell({
     tell, openCollection, showHome, getCollection: () => collection,
     flush: async () => { clock(); flushTime(true); saveLibrarySession(); await writes; },
     refresh: async () => { recent = await call("recent"); showRecent(); }
@@ -6078,4 +6079,4 @@ if (webWindow) {
   for (const type of ["touchend", "touchcancel"]) scroll.addEventListener(type, () => { distance = 0; });
 
 }
-void boot();
+void boot().then(() => receiveWebHandoff?.());
