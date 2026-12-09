@@ -170,10 +170,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.equal(await page.locator("#noteList .add-body").count(), 2);
     await page.locator("#drawToggle").click();
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
-    const eraseText = async () => {
-      const box = await textHighlight.boundingBox();
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    };
+    const eraseText = () => face.locator(".word").first().click();
     await eraseText();
     assert.equal(await textHighlight.count(), 1);
     await page.locator("#drawSettingsToggle").click();

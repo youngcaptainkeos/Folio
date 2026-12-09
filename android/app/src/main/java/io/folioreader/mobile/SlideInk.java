@@ -107,7 +107,7 @@ final class SlideInk {
 
     static Predicate<PointF> eraser(List<PointF> trail, float aspect, float radius) {
         Map<Long, List<PointF>> cells = new HashMap<>();
-        sample(trail, aspect, point -> {
+        sample(trail, aspect, radius / 2, point -> {
             float y = point.y * aspect;
             cells.computeIfAbsent(cell((int) (point.x / radius), (int) (y / radius)),
                     ignored -> new ArrayList<>()).add(new PointF(point.x, y));
