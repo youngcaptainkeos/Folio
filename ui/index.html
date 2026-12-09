@@ -217,52 +217,54 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
         </label>
         <p class="settings-hint">Click either page to select it for bookmarks, notes, and progress.</p>
       </section>
+      <section class="settings-card" aria-labelledby="accessibilityTitle">
+        <h3 id="accessibilityTitle">Accessibility</h3>
+        <label class="settings-option">
+          <input id="dyslexiaMode" type="checkbox">
+          <span><strong>Dyslexia-friendly mode</strong><small>Uses OpenDyslexic and displays readable text with more space. Use Original PDF for diagrams and original layout.</small></span>
+        </label>
+      </section>
     </div>
-    <section class="settings-card" aria-labelledby="progressSettingsTitle">
-      <h3 id="progressSettingsTitle">Reading progress</h3>
-      <div class="settings-options" role="radiogroup" aria-labelledby="progressSettingsTitle">
-        <label class="settings-option">
-          <input id="cumulativeProgress" type="radio" name="progressMode" value="cumulative">
-          <span><strong>Cumulative</strong><small>Count through the furthest page you’ve reached, including earlier decks.</small></span>
+    <div class="settings-stack">
+      <section class="settings-card" aria-labelledby="progressSettingsTitle">
+        <h3 id="progressSettingsTitle">Reading progress</h3>
+        <div class="settings-options" role="radiogroup" aria-labelledby="progressSettingsTitle">
+          <label class="settings-option">
+            <input id="cumulativeProgress" type="radio" name="progressMode" value="cumulative">
+            <span><strong>Cumulative</strong><small>Count through the furthest page you’ve reached, including earlier decks.</small></span>
+          </label>
+          <label class="settings-option">
+            <input id="readProgress" type="radio" name="progressMode" value="read">
+            <span><strong>Pages read only</strong><small>Count pages you advance from, mark read, or keep in focus for eight seconds.</small></span>
+          </label>
+        </div>
+      </section>
+      <section class="settings-card settings-drawing" aria-labelledby="drawingSettingsTitle">
+        <h3 id="drawingSettingsTitle">Drawing</h3>
+        <label class="settings-row" for="settingsEraserMode">
+          <span>Eraser type</span>
+          <select id="settingsEraserMode">
+            <option value="normal">Pixel eraser</option>
+            <option value="object">Object eraser</option>
+          </select>
         </label>
-        <label class="settings-option">
-          <input id="readProgress" type="radio" name="progressMode" value="read">
-          <span><strong>Pages read only</strong><small>Count pages you advance from, mark read, or keep in focus for eight seconds.</small></span>
-        </label>
-      </div>
-    </section>
+        <div class="settings-options settings-drawing-options">
+          <label class="settings-option">
+            <input id="settingsHandsDrawing" type="checkbox">
+            <span><strong>Hands drawing</strong><small>A stylus can always draw. Turn on for finger, mouse, or trackpad.</small></span>
+          </label>
+          <label class="settings-option">
+            <input id="settingsEraseTextHighlights" type="checkbox">
+            <span><strong>Erase text highlights</strong><small>Include text highlights when erasing on slides.</small></span>
+          </label>
+          <label class="settings-option">
+            <input id="highlightsInNotes" type="checkbox">
+            <span><strong>Save new text highlights in Notes</strong><small>Text highlights stay on the PDF either way.</small></span>
+          </label>
+        </div>
+      </section>
+    </div>
   </div>
-  <section class="settings-card settings-drawing" aria-labelledby="drawingSettingsTitle">
-    <h3 id="drawingSettingsTitle">Drawing</h3>
-    <label class="settings-row" for="settingsEraserMode">
-      <span>Eraser type</span>
-      <select id="settingsEraserMode">
-        <option value="normal">Pixel eraser</option>
-        <option value="object">Object eraser</option>
-      </select>
-    </label>
-    <div class="settings-options settings-drawing-options">
-      <label class="settings-option">
-        <input id="settingsHandsDrawing" type="checkbox">
-        <span><strong>Hands drawing</strong><small>A stylus can always draw. Turn on for finger, mouse, or trackpad.</small></span>
-      </label>
-      <label class="settings-option">
-        <input id="settingsEraseTextHighlights" type="checkbox">
-        <span><strong>Erase text highlights</strong><small>Include text highlights when erasing on slides.</small></span>
-      </label>
-      <label class="settings-option">
-        <input id="highlightsInNotes" type="checkbox">
-        <span><strong>Save new text highlights in Notes</strong><small>Text highlights stay on the PDF either way.</small></span>
-      </label>
-    </div>
-  </section>
-  <section class="settings-card settings-accessibility" aria-labelledby="accessibilityTitle">
-    <h3 id="accessibilityTitle">Accessibility</h3>
-    <label class="settings-option">
-      <input id="dyslexiaMode" type="checkbox">
-      <span><strong>Dyslexia-friendly mode</strong><small>Uses OpenDyslexic in Folio and displays readable document text with more space. Use Original PDF to see diagrams and the original layout.</small></span>
-    </label>
-  </section>
   <section class="settings-card settings-about" aria-labelledby="aboutFolioTitle">
     <div>
       <h3 id="aboutFolioTitle">About Folio</h3>
