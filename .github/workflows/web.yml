@@ -31,6 +31,11 @@ jobs:
       - run: npm --prefix web test
         env:
           FOLIO_BROWSER: ${{ matrix.browser }}
+      - name: Configure website analytics for publication
+        if: matrix.browser == 'chromium' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.FOLIO_WEB_ANALYTICS_TOKEN != ''
+        run: npm --prefix web run build
+        env:
+          FOLIO_WEB_ANALYTICS_TOKEN: ${{ vars.FOLIO_WEB_ANALYTICS_TOKEN }}
       - uses: actions/upload-pages-artifact@v3
         if: matrix.browser == 'chromium' && github.event_name != 'pull_request'
         with:

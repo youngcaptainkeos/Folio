@@ -3,6 +3,10 @@ import {createHash} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 
+const analyticsToken = process.env.FOLIO_WEB_ANALYTICS_TOKEN?.trim();
+if (analyticsToken && !/^[a-f0-9]{32}$/i.test(analyticsToken)) {
+  throw new Error("FOLIO_WEB_ANALYTICS_TOKEN must be the 32-character token from the Cloudflare Web Analytics snippet.");
+}
 const root = path.dirname(fileURLToPath(import.meta.url));
 const output = path.resolve(root, process.argv[2] || "../dist/web");
 const pdf = path.join(root, "node_modules/pdfjs-dist");
@@ -60,7 +64,16 @@ replace("Folio is a desktop study reader created", "Folio is a study reader crea
 replace('<p>Folio opens and processes your study files locally.', `<p>Folio Web stores selected PDF copies, notes, progress, and settings in this browser. The hosting service serves the app files. Folio processes your PDFs and notes on your device and does not upload them or require an account. Clearing site data may remove the saved library.</p>
   <p>Folio opens and processes your study files locally.`);
 replace("Local study data stays on your device until you remove it. The default data directories", "In a browser, export a Folio backup before clearing site data. On desktop, the default data directories");
-replace("</body>", (await readFile(path.join(root, "controls.html"), "utf8")) + "</body>");
+const controls = await readFile(path.join(root, "controls.html"), "utf8");
+let analytics = "";
+if (analyticsToken) {
+  const beaconUrl = "https://static.cloudflareinsights.com/beacon.min.js";
+  replace("script-src 'self' 'wasm-unsafe-eval';", `script-src 'self' 'wasm-unsafe-eval' ${beaconUrl};`);
+  replace("connect-src 'self';", "connect-src 'self' https://cloudflareinsights.com/cdn-cgi/rum;");
+  replace("The hosting service serves the app files.", '<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare Web Analytics</a> measures visits, page views, and performance on the published website.');
+  analytics = `<script type="module" src="${beaconUrl}" data-cf-beacon='${JSON.stringify({token: analyticsToken})}'></script>\n`;
+}
+replace("</body>", controls + analytics + "</body>");
 await writeFile(path.join(output, "index.html"), html);
 for (const size of [192, 512]) await cp(path.join(root, `icon-${size}.png`), path.join(output, `icon-${size}.png`));
 await writeFile(path.join(output, ".nojekyll"), "");

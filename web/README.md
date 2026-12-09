@@ -29,3 +29,10 @@ FOLIO_BROWSER=webkit npm --prefix web test
 The GitHub Actions workflow runs both browser tests. To publish, configure GitHub Pages to use GitHub Actions and run **Folio Web** manually from the default branch. The web build is written to `dist/web/`. For other static hosts, serve that directory over HTTPS without rewriting JavaScript modules or their MIME types.
 
 The [implementation plan](../docs/folio-web-plan.md) maps the desktop features to their browser equivalents and follow-up work.
+
+
+## Website analytics
+
+Folio Web supports Cloudflare Web Analytics on the public GitHub Pages build. Add `youngcaptainkeos.github.io` in the [Cloudflare Web Analytics dashboard](https://dash.cloudflare.com/?to=/:account/web-analytics), then set the public site token from its JavaScript snippet as the GitHub Actions repository variable `FOLIO_WEB_ANALYTICS_TOKEN`. Run the **Folio Web** workflow on `main` to publish the configuration. The token identifies the site and appears in the published HTML.
+
+Local builds and browser tests omit analytics by default. Removing the variable and redeploying removes the beacon and its network permissions.
