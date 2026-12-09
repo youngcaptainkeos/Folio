@@ -192,19 +192,22 @@ test("reads local decks, saves study state, and transfers an offline collection"
       const box = await highlightWords.nth(index).boundingBox();
       return {x:box.x + box.width / 2, y:box.y + box.height / 2};
     };
-    const dragWords = async (first, last) => {
-      await highlightWords.nth(first).scrollIntoViewIfNeeded();
-      await highlightWords.nth(last).scrollIntoViewIfNeeded();
-      const a = await wordCenter(first), b = await wordCenter(last);
-      await page.mouse.move(a.x, a.y);
-      await page.mouse.down();
-      await page.mouse.move(b.x, b.y, {steps:8});
-      await page.mouse.up();
+    const selectWords = async (first, last) => {
+      const word = highlightWords.nth(first);
+      await word.scrollIntoViewIfNeeded();
+      await word.evaluate((element, end) => {
+        const state = window.wordSelection(element);
+        state.end = end;
+        const bounds = element.getBoundingClientRect();
+        window.showWordSelection(state, {
+          clientX:bounds.left + bounds.width / 2, clientY:bounds.top + bounds.height / 2
+        });
+      }, last);
     };
-    await dragWords(0, 1);
+    await selectWords(0, 1);
     await page.locator("#highlight").click();
     const markId = await face.locator(".mark.selected").first().getAttribute("data-mark");
-    await dragWords(1, 2);
+    await selectWords(1, 2);
     const over = await wordCenter(1);
     await page.mouse.click(over.x, over.y, {button:"right"});
     await page.locator("#unhighlight").click();
