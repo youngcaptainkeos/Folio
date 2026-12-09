@@ -256,7 +256,7 @@
     async boot() {
       const initial = new URLSearchParams(location.search);
       return transaction(false, state => ({
-        settings: {sidebar: !matchMedia("(max-width:650px)").matches, ...state.settings}, recent: recent(state), focused: document.hasFocus(),
+        settings: {sidebar: !matchMedia("(max-width:700px)").matches, ...state.settings}, recent: recent(state), focused: document.hasFocus(),
         nativeClipboard: Boolean(navigator.clipboard?.writeText),
         initial: state.collections[initial.get("deck")] ? {
           path: initial.get("deck"), kind: "file", scope: initial.get("scope") || undefined,

@@ -442,13 +442,17 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
     </div>
   </section>
   <section class="hero">
+    <button id="startDemo" class="button secondary hero-demo" type="button">Demo</button>
     <div class="hero-content">
       <h1>Study library</h1>
       <p>Read, annotate, and track your progress across a whole folder of slides.</p>
       <div class="hero-actions">
         <button id="openFolder" class="button primary" type="button">Open study folder</button>
         <button id="openFile" class="button secondary" type="button">Open a document</button>
-        <button id="startDemo" class="button secondary" type="button">Try the demo</button>
+      </div>
+      <div class="hero-backup">
+        <span>Have a .folio file?</span>
+        <button id="openBackup" class="button" type="button">Import backup</button>
       </div>
     </div>
   </section>
@@ -485,7 +489,7 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
       <button id="resetSidebarProgress" class="button export" type="button">Reset progress</button>
       <button id="allNotes" class="button export" type="button" aria-haspopup="dialog">All notes</button>
       <button id="exportNotes" class="button export" type="button">Export notes</button>
-      <button id="exportWeb" class="button export" type="button">Export for Folio Web</button>
+      <button id="exportWeb" class="button export" type="button">Export .folio backup</button>
     </aside>
     <section class="stage" aria-label="Continuous document">
       <div class="toolbar">

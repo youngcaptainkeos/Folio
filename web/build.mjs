@@ -41,6 +41,19 @@ replace('<div class="brand"><img src="icon.svg" alt=""><span>folio<span>.</span>
 replace('<div class="top-actions">', `<div class="top-actions">
     <button id="webUpdate" class="button small" type="button" hidden>Update Folio</button>`);
 replace(">Open a document</button>", ">Open PDFs</button>");
+replace('<aside id="sidebar" class="sidebar" aria-label="Deck index">', `<button id="webDeckBackdrop" type="button" aria-label="Close Decks" tabindex="-1" hidden></button>
+    <aside id="sidebar" class="sidebar" aria-label="Deck index">
+      <button id="webDeckClose" class="button small" type="button" hidden>Close Decks</button>`);
+replace('<button class="icon" id="previous"', `<button id="webDeckButton" class="button small" type="button" aria-controls="sidebar" aria-expanded="false" hidden>Decks</button>
+          <button class="icon" id="previous"`);
+replace('<div class="tool-group tools-right">', `<div id="webReaderTools" class="tool-group tools-right">`);
+replace('<button id="newWindow" class="icon" type="button" aria-label="Open deck in a new window" title="Open deck in a new window"></button>',
+  '<button id="newWindow" class="icon" type="button" aria-label="Open deck in a new window" title="Open deck in a new window"></button><button id="webReaderMore" class="button small" type="button" aria-controls="webReaderTools" aria-expanded="false" hidden>More</button>');
+replace('<button class="icon" id="notesButton"', `<button id="webMobileRewind" class="button small" type="button" hidden>Rewind</button>
+          <button id="webMobileReadingView" class="button small" type="button" hidden>Reading view</button>
+          <button id="webMobileNewTab" class="button small" type="button" hidden>Open deck in new tab</button>
+          <button class="icon" id="notesButton"`);
+
 replace('<div id="bookmarkList" class="deck-list" hidden></div>',
   '<div id="bookmarkList" class="deck-list" hidden></div><button id="webAddDecks" class="button small" type="button">Add PDFs to collection</button>');
 replace("Folio is a desktop study reader created", "Folio is a study reader created");

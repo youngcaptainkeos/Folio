@@ -73,6 +73,8 @@ const hotkeys = {
 let token = 0;
 const waiting = new Map();
 const webWindow = typeof window.folioWebCall === "function";
+const phoneViewport = webWindow ? matchMedia("(max-width:700px)") : null;
+let mobileDeckOpen = false;
 const localWindow = !webWindow && window.location?.hostname === "127.0.0.1" && window.location.protocol === "http:";
 let nativeClipboard = false;
 
@@ -274,13 +276,14 @@ function showRecent() {
 async function pick(kind) {
   try {
     const path = await call("choose", kind);
-    if (path) await openCollection(path, webWindow && path.startsWith("group:") ? "folder" : kind);
+    if (path) await openCollection(path, webWindow && path.startsWith("group:") ? "folder" : kind === "folio" ? "file" : kind);
   } catch (error) {
     tell(error.message);
   }
 }
 
 function showHome() {
+  if (webWindow) resetPhoneControls();
   finishDeckDrag(false);
   closeDeckMenu();
   setFocusTimerOpen(false, true);
@@ -769,11 +772,19 @@ async function checkFolderAdditions() {
   }
 }
 
-async function openCollection(path, kind, requestedPage = null, scope = null) {
+async function openCollection(path, kind, requestedPage = null, scope = null, imported = false) {
   const ticket = ++request;
-  $("openFolder").disabled = $("openFile").disabled = true;
+  $("openFolder").disabled = $("openFile").disabled = $("openBackup").disabled = true;
   try {
     await deckOrderWrites;
+    if (!webWindow && kind === "file" && /\.folio$/i.test(path)) {
+      tell("Importing Folio backup…");
+      const backup = await call("import_folio", path);
+      ({path, kind} = backup);
+      imported = true;
+      if (ticket !== request) return;
+      tell(backup.count === 1 ? "Backup imported" : "Imported " + backup.count + " study collections. Find them on Home.");
+    }
     let result = await call("collection", path, kind, scope);
     if (ticket !== request) return;
     const existing = collectionTabs.find(tab => tab.collection?.path === result.path && tab.collection.scope === result.scope);
@@ -795,7 +806,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
       showRestoreDeckDialog(result, () => { void openCollection(path, kind, requestedPage, scope); });
       return;
     }
-    if (kind === "folder" && result.previouslyOpened && await confirmFolderResume(result.title) === "reset") {
+    if (kind === "folder" && result.previouslyOpened && !imported && await confirmFolderResume(result.title) === "reset") {
       clock();
       flushTime();
       await writes;
@@ -811,7 +822,7 @@ async function openCollection(path, kind, requestedPage = null, scope = null) {
   } catch (error) {
     if (ticket === request) tell("Couldn’t open this selection. " + error.message);
   } finally {
-    if (ticket === request) $("openFolder").disabled = $("openFile").disabled = false;
+    if (ticket === request) $("openFolder").disabled = $("openFile").disabled = $("openBackup").disabled = false;
   }
 }
 
@@ -1218,7 +1229,7 @@ function resizePages() {
   const scroll = $("scroll");
   if (!scroll.clientWidth) return;
   const hasBookmarks = !controlsHidden && collection?.docs.some(doc => Object.keys(doc.bookmarks || {}).length);
-  const compactWeb = webWindow && matchMedia("(max-width:650px)").matches;
+  const compactWeb = phoneViewport?.matches;
   const rail = hasBookmarks ? (compactWeb ? between(Math.round(scroll.clientWidth * .26), 84, 112) :
     between(Math.round(scroll.clientWidth * .12), 126, 160)) : 0;
   const spreadRail = settings.pageLayout === "dual" ? rail : 0;
@@ -3542,6 +3553,7 @@ $("exportNotes").insertAdjacentHTML("afterbegin",icon("export"));
 
 $("openFolder").onclick = () => pick("folder");
 $("openFile").onclick = () => pick("file");
+$("openBackup").onclick = () => pick("folio");
 $("addCollectionTab").onclick = () => {
   if ($("home").hidden) showHome();
   $("openFolder").focus({preventScroll:true});
@@ -3737,7 +3749,13 @@ $("paper").onclick = () => {
 };
 function updateDeckIndex() {
   const guideNeedsDecks = guidedTour && guidedTour.tab === activeTab && [1, 3].includes(guidedTour.step);
-  const visible = settings.sidebar || guideNeedsDecks;
+  const compact = phoneViewport?.matches;
+  const visible = (compact ? mobileDeckOpen : settings.sidebar) || guideNeedsDecks;
+  if (webWindow) {
+    $("webDeckBackdrop").hidden = !compact || !visible;
+    $("webDeckClose").hidden = !compact;
+    $("webDeckButton").setAttribute("aria-expanded", Boolean(compact && visible));
+  }
   if (!visible) {
     finishDeckDrag(false);
     closeDeckMenu();
@@ -3748,6 +3766,12 @@ function updateDeckIndex() {
   updateRestoreDecks();
 }
 function toggleDeckIndex() {
+  if (phoneViewport?.matches) {
+    mobileDeckOpen = !mobileDeckOpen;
+    updateDeckIndex();
+    if (mobileDeckOpen) $("webDeckClose").focus({preventScroll:true});
+    return;
+  }
   preference("sidebar", !settings.sidebar);
   updateDeckIndex();
 }
@@ -3920,7 +3944,10 @@ deckList.onkeydown = event => {
 deckList.onclick = event => {
   if (deckDrag?.started || (suppressDeckClick && event.detail)) return;
   const button = event.target.closest("[data-deck]");
-  if (button) void openDeck(collection.docs[button.dataset.deck], undefined, true);
+  if (button) {
+    closePhoneDecks();
+    void openDeck(collection.docs[button.dataset.deck], undefined, true);
+  }
 };
 $("bookmarkList").onclick = event => {
   const entry = event.target.closest("[data-bookmark-deck]");
@@ -3933,7 +3960,10 @@ $("bookmarkList").onclick = event => {
     return;
   }
   const button = event.target.closest("[data-bookmark-page]");
-  if (button) void openDeck(doc, Number(button.dataset.bookmarkPage), true);
+  if (button) {
+    closePhoneDecks();
+    void openDeck(doc, Number(button.dataset.bookmarkPage), true);
+  }
 };
 $("newWindow").onclick = () => {
   if (current) call("newWindow", {path:current.doc.path, kind:"file", page:current.number,
@@ -4515,6 +4545,19 @@ document.addEventListener("keydown", event => {
     closeDeckMenu(true);
     return;
   }
+  if (event.key === "Escape" && phoneViewport?.matches && !$("reader").hidden &&
+      !document.querySelector("dialog[open]") && !deckDrag?.started) {
+    if (mobileDeckOpen) {
+      event.preventDefault();
+      closePhoneDecks(true);
+      return;
+    }
+    if ($("webReaderMore").getAttribute("aria-expanded") === "true") {
+      event.preventDefault();
+      setPhoneReaderTools(false, true);
+      return;
+    }
+  }
   if (event.key === "Escape" && deckDrag?.started) {
     event.preventDefault();
     finishDeckDrag(false);
@@ -4656,7 +4699,7 @@ async function restoreLibrarySession() {
   const session = previousLibrarySession;
   if (!session?.tabs.length) return;
   const promptControls = [$("restoreSession"), $("dismissSessionRestore")];
-  const controls = [...promptControls, $("openFile"), $("openFolder"), $("startDemo"), $("startTour")];
+  const controls = [...promptControls, $("openFile"), $("openFolder"), $("openBackup"), $("startDemo"), $("startTour")];
   const ticket = ++request;
   controls.forEach(control => { control.disabled = true; });
   try {
@@ -4852,7 +4895,7 @@ function renderGuidedTour() {
 
 async function startGuidedTour() {
   const ticket = ++request;
-  const buttons = ["startTour", "startDemo", "openFolder", "openFile"].map($);
+  const buttons = ["startTour", "startDemo", "openFolder", "openFile", "openBackup"].map($);
   buttons.forEach(button => { button.disabled = true; });
   try {
     const result = await call("demo_collection");
@@ -5034,7 +5077,70 @@ async function boot() {
     call("startupError", error.message).catch(() => {});
   }
 }
+function closePhoneDecks(restoreFocus = false) {
+  if (!phoneViewport?.matches || !mobileDeckOpen) return;
+  mobileDeckOpen = false;
+  updateDeckIndex();
+  if (restoreFocus) $("webDeckButton").focus({preventScroll:true});
+}
+
+function setPhoneReaderTools(open, restoreFocus = false) {
+  const button = $("webReaderMore");
+  button.setAttribute("aria-expanded", open);
+  $("webReaderTools").classList.toggle("web-reader-tools-open", open);
+  if (!open) setFocusTimerOpen(false, true);
+  if (restoreFocus) button.focus({preventScroll:true});
+}
+
+function resetPhoneControls() {
+  closePhoneDecks();
+  if ($("webReaderMore").getAttribute("aria-expanded") === "true") setPhoneReaderTools(false);
+}
+
+function setupPhoneControls() {
+  const deckButton = $("webDeckButton");
+  const more = $("webReaderMore");
+  function changeLayout() {
+    const compact = phoneViewport.matches;
+    mobileDeckOpen = false;
+    setPhoneReaderTools(false);
+    for (const id of ["webDeckButton", "webReaderMore", "webMobileRewind", "webMobileNewTab", "webMobileReadingView"]) {
+      $(id).hidden = !compact;
+    }
+    if (compact && headerCollapsed) setHeaderCollapsed(false);
+    updateDeckIndex();
+  }
+  phoneViewport.addEventListener("change", changeLayout);
+  changeLayout();
+  deckButton.onclick = () => {
+    setPhoneReaderTools(false);
+    toggleDeckIndex();
+  };
+  $("webDeckClose").onclick = $("webDeckBackdrop").onclick = () => closePhoneDecks(true);
+  more.onclick = () => {
+    closePhoneDecks();
+    $("webMobileRewind").disabled = $("readingBack").disabled;
+    setPhoneReaderTools(more.getAttribute("aria-expanded") !== "true");
+  };
+  const actions = {
+    webMobileRewind: "readingBack", webMobileNewTab: "newWindow", webMobileReadingView: "hideUiButton"
+  };
+  for (const [id, target] of Object.entries(actions)) $(id).onclick = () => $(target).click();
+  const labels = {markRead:"Mark read", bookmarkPage:"Bookmark", findButton:"Find", zoomOut:"Zoom out",
+    zoomIn:"Zoom in", paper:"Page color", notesButton:"Notes"};
+  for (const [id, label] of Object.entries(labels)) $(id).dataset.phoneLabel = label;
+  $("webReaderTools").addEventListener("click", event => {
+    if (phoneViewport.matches && event.target.closest("button") && !event.target.closest("#focusTimerWidget")) {
+      setPhoneReaderTools(false);
+    }
+  });
+  $("scroll").addEventListener("pointerdown", () => {
+    if (more.getAttribute("aria-expanded") === "true") setPhoneReaderTools(false);
+  });
+}
+
 if (webWindow) {
+  setupPhoneControls();
   window.folioWebShell({
     tell, openCollection, showHome, getCollection: () => collection,
     flush: async () => { clock(); flushTime(true); saveLibrarySession(); await writes; },

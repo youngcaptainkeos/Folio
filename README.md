@@ -171,6 +171,8 @@ If you ran Folio directly from an extracted source folder on Windows or macOS, r
 
 **Folio Web.** Open and study local PDFs in a browser. See the [web guide](web/README.md) and [desktop feature coverage](docs/folio-web-plan.md).
 
+**Folio backups.** Use **Import backup** on Home in the web app or a desktop build with backup support. Desktop Folio copies PDFs from the backup into its local study library and restores the deck order, notes, bookmarks, and reading progress. Open the decks sidebar to export a collection as a .folio file.
+
 **Android preview.** Read PDFs offline and send a copy or sync study progress from desktop using **Nearby**. See the [Android preview guide](android/README.md) for installation and pairing and [Nearby troubleshooting](docs/nearby-troubleshooting.md) for firewall and port instructions.
 
 | | |

@@ -98,16 +98,35 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const mobile = await second.newPage();
     mobile.on("pageerror", error => errors.push(error.message));
     await mobile.goto(url);
-    await mobile.locator("#nearbyButton").click();
+    assert.equal(await mobile.locator("#startDemo").innerText(), "Demo");
     const restore = mobile.waitForEvent("filechooser");
-    await mobile.locator("#webRestore").click();
+    await mobile.locator("#openBackup").click();
     await (await restore).setFiles({name: "study.folio", mimeType: "application/octet-stream", buffer: await readFile(archive)});
-    await mobile.waitForFunction(() => document.getElementById("webTransferStatus").textContent === "Imported 2 PDFs.");
-    await mobile.locator("#webCloseTransfer").click();
-    await mobile.locator("#recentList button").first().click();
-    await mobile.locator("#resumeDialog").waitFor();
-    await mobile.locator("#resumeDialog").evaluate(dialog => dialog.close("continue"));
     await mobile.locator(".sheet-face[data-ready=true] img").first().waitFor();
+    assert.equal(await mobile.locator("#sidebar").isVisible(), false);
+    await mobile.locator("#webDeckButton").click();
+    assert.equal(await mobile.locator("#sidebar").isVisible(), true);
+    await mobile.locator("#webDeckClose").click();
+    assert.equal(await mobile.locator("#sidebar").isVisible(), false);
+    assert.equal(await mobile.locator("#webReaderTools").isVisible(), false);
+    await mobile.locator("#webReaderMore").click();
+    assert.equal(await mobile.locator("#webReaderTools").isVisible(), true);
+    assert.equal(await mobile.locator("#bookmarkPage").isVisible(), true);
+    await mobile.locator("#webReaderMore").click();
+    await mobile.setViewportSize({width:320, height:740});
+    const fits = await mobile.locator("#reader .toolbar").evaluate(toolbar => {
+      const width = document.documentElement.clientWidth;
+      return ["#webDeckButton", "#webReaderMore", "#pageInput"].every(selector => {
+        const {left, right} = toolbar.querySelector(selector).getBoundingClientRect();
+        return left >= 0 && right <= width && right > left;
+      });
+    });
+    assert.ok(fits, "reader controls fit a 320 px phone");
+    await mobile.setViewportSize({width:820, height:1050});
+    await mobile.locator("#webDeckButton").waitFor({state:"hidden"});
+    assert.equal(await mobile.locator("#webReaderTools").isVisible(), true);
+    await mobile.setViewportSize({width:390, height:844});
+    await mobile.locator("#webDeckButton").waitFor({state:"visible"});
     const restored = await mobile.evaluate(async () => {
       const [item] = await window.folioWebCall("recent");
       const group = await window.folioWebCall("collection", item.path, item.kind);

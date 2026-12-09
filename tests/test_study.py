@@ -103,6 +103,26 @@ class TestStudy(unittest.TestCase):
             self.assertEqual(catalog["docs"][content_id]["marks"]["1"], ["Review", "For the exam"])
             self.assertEqual(catalog["docs"][content_id]["notes"]["note"]["body"], "A note")
             self.assertEqual(catalog["scopes"]["pdf:" + content_id]["docs"][content_id]["pages"]["1"], [1200, True])
+            reader.page_sizes = lambda _pdf: [(100, 200)]
+            imported = reader.import_folio(destination)
+            collection = reader.collection(imported["path"], imported["kind"])
+            new_doc = collection["docs"][0]
+            self.assertNotEqual(new_doc["id"], doc["id"])
+            self.assertEqual(Path(new_doc["path"]).read_bytes(), payload)
+            restored = reader.metadata(new_doc["id"], collection["scope"])
+            self.assertEqual(restored["position"], 1)
+            self.assertEqual(restored["pages"], {1: [1200, True]})
+            self.assertEqual(restored["bookmarks"], {1: "Review"})
+            self.assertEqual(restored["notes"][0]["body"], "A note")
+            self.assertEqual(reader.import_folio(destination), imported)
+            self.assertEqual(len(reader.metadata(new_doc["id"], collection["scope"])["notes"]), 1)
+
+            invalid = root / "Invalid.folio"
+            invalid.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            with self.assertRaisesRegex(ValueError, "integrity check"):
+                reader.import_folio(invalid)
+            self.assertEqual(len(list((root / "Imported Folio").iterdir())), 1)
+
 
 
     def setUp(self):

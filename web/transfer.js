@@ -151,7 +151,9 @@
       local.scopes = {...state.scopes, ...local.scopes};
       local.settings = {...state.settings, ...local.settings};
     });
-    return files.size;
+    const primary = Object.values(state.collections).find(item => !item.deckTab &&
+      item.entries.some(entry => !entry.removed && !entry.pending && !entry.skipped));
+    return {count: files.size, primary};
   }
 
   window.folioWebTransfer = {backup, restore};

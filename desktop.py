@@ -194,8 +194,8 @@ class ReaderWindow(Gtk.ApplicationWindow):
                                            "Open", "Cancel")
         if not folder:
             supported = Gtk.FileFilter()
-            supported.set_name("PDF and PowerPoint")
-            for suffix in SUPPORTED:
+            supported.set_name("Folio backups" if kind == "folio" else "PDF, PowerPoint, and Folio backups")
+            for suffix in ({".folio"} if kind == "folio" else SUPPORTED | {".folio"}):
                 supported.add_pattern("*" + suffix)
                 supported.add_pattern("*" + suffix.upper())
             dialog.add_filter(supported)
@@ -278,7 +278,7 @@ class ReaderWindow(Gtk.ApplicationWindow):
             worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
         elif method in {"collection", "recent", "metadata", "page", "find_text", "position", "progress", "bookmark",
                         "reading_status", "reset_progress", "rename_collection", "reorder_decks", "write_clock", "reset_clock",
-                        "reset_deck_progress", "folder_additions", "resolve_folder_additions", "demo_collection", "set_deck_included",
+                        "reset_deck_progress", "folder_additions", "resolve_folder_additions", "demo_collection", "set_deck_included", "import_folio",
                         "collection_notes", "note", "delete_note", "setting"}:
             worker = self.app.pool.submit(getattr(self.app.study, method), *args)
             worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))

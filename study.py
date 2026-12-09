@@ -17,6 +17,7 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ET
 
+from folio_bundle import import_bundle
 from folio_paths import find_libreoffice, study_directories
 
 SUPPORTED = {".pdf", ".ppt", ".pptx"}
@@ -405,6 +406,9 @@ class Study:
                         raise ValueError("LibreOffice could not convert this presentation.")
                     converted.replace(output)
         return output, signature
+
+    def import_folio(self, source):
+        return import_bundle(self, source, STATE / "Imported Folio", identifier)
 
     def export_web(self, target, title, kind, scope, decks):
         """Write an atomic Folio Web transfer file in the browser's version 1 format."""

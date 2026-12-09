@@ -92,12 +92,30 @@
       if (!file) return;
       status.textContent = "Checking and importing backup…";
       await flush();
-      const count = await transfer.restore(file);
+      const {count} = await transfer.restore(file);
       hasLibrary = true;
       await refresh();
       status.textContent = "Imported " + count + (count === 1 ? " PDF." : " PDFs.");
     });
 
+    const homeImport = $("openBackup");
+    homeImport.onclick = async () => {
+      try {
+        const [file] = await library.chooseFiles();
+        if (!file) return;
+        homeImport.disabled = true;
+        tell("Importing Folio backup…");
+        await flush();
+        const {count, primary} = await transfer.restore(file);
+        await refresh();
+        if (primary) await openCollection(primary.path, primary.kind, null, null, true);
+        tell("Imported " + count + (count === 1 ? " PDF." : " PDFs."));
+      } catch (error) {
+        tell(error.message);
+      } finally {
+        homeImport.disabled = false;
+      }
+    };
     $("webHome").onclick = showHome;
     $("webAddDecks").onclick = async () => {
       const active = getCollection();

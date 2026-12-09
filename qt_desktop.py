@@ -168,7 +168,9 @@ class DesktopWindows(QObject):
         parent = self.windows[key]
         if kind == "folder":
             return QFileDialog.getExistingDirectory(parent, "Open study folder") or None
-        path, _ = QFileDialog.getOpenFileName(parent, "Open a document", "", "Study documents (*.pdf *.ppt *.pptx)")
+        title, filters = ("Import Folio backup", "Folio backups (*.folio)") if kind == "folio" else (
+            "Open a document", "Study documents (*.pdf *.ppt *.pptx *.folio)")
+        path, _ = QFileDialog.getOpenFileName(parent, title, "", filters)
         return path or None
 
     def export_path(self, key, title, web=False):

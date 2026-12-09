@@ -34,7 +34,7 @@ ASSETS = {
 }
 STUDY_METHODS = {"collection", "recent", "rename_collection", "reorder_decks", "metadata", "page", "find_text", "position", "bookmark", "reset_progress", "reading_status",
                  "write_clock", "reset_clock", "reset_deck_progress", "folder_additions", "resolve_folder_additions",
-                 "progress", "collection_notes", "note", "delete_note", "setting", "demo_collection", "set_deck_included"}
+                 "progress", "collection_notes", "note", "delete_note", "setting", "demo_collection", "set_deck_included", "import_folio"}
 
 
 def picker(*args):
@@ -117,7 +117,9 @@ class LocalReader(ThreadingHTTPServer):
         if method == "choose":
             if args == ["folder"]:
                 return picker("--title=Open study folder", "--directory")
-            return picker("--title=Open a document", "--file-filter=Study documents | *.[pP][dD][fF] *.[pP][pP][tT] *.[pP][pP][tT][xX]")
+            if args == ["folio"]:
+                return picker("--title=Import Folio backup", "--file-filter=Folio backups | *.[fF][oO][lL][iI][oO]")
+            return picker("--title=Open a document", "--file-filter=Study documents | *.[pP][dD][fF] *.[pP][pP][tT] *.[pP][pP][tT][xX] *.[fF][oO][lL][iI][oO]")
         if method == "newWindow":
             process = self.open_window(args[0])
             threading.Thread(target=process.wait, daemon=True).start()
