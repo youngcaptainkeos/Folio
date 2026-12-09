@@ -217,15 +217,6 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
         </label>
         <p class="settings-hint">Click either page to select it for bookmarks, notes, and progress.</p>
       </section>
-      <section class="settings-card" aria-labelledby="accessibilityTitle">
-        <h3 id="accessibilityTitle">Accessibility</h3>
-        <label class="settings-option">
-          <input id="dyslexiaMode" type="checkbox">
-          <span><strong>Dyslexia-friendly mode</strong><small>Uses OpenDyslexic and displays readable text with more space. Use Original PDF for diagrams and original layout.</small></span>
-        </label>
-      </section>
-    </div>
-    <div class="settings-stack">
       <section class="settings-card" aria-labelledby="progressSettingsTitle">
         <h3 id="progressSettingsTitle">Reading progress</h3>
         <div class="settings-options" role="radiogroup" aria-labelledby="progressSettingsTitle">
@@ -239,6 +230,8 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
           </label>
         </div>
       </section>
+    </div>
+    <div class="settings-stack">
       <section class="settings-card settings-drawing" aria-labelledby="drawingSettingsTitle">
         <h3 id="drawingSettingsTitle">Drawing</h3>
         <label class="settings-row" for="settingsEraserMode">
@@ -262,6 +255,13 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
             <span><strong>Save new text highlights in Notes</strong><small>Text highlights stay on the PDF either way.</small></span>
           </label>
         </div>
+      </section>
+      <section class="settings-card" aria-labelledby="accessibilityTitle">
+        <h3 id="accessibilityTitle">Accessibility</h3>
+        <label class="settings-option">
+          <input id="dyslexiaMode" type="checkbox">
+          <span><strong>Dyslexia-friendly mode</strong><small>Uses OpenDyslexic and displays readable text with more space. Use Original PDF for diagrams and original layout.</small></span>
+        </label>
       </section>
     </div>
   </div>
