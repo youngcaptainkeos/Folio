@@ -205,6 +205,24 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#unhighlight").click();
     const partial = await face.locator('.mark[data-mark="' + markId + '"]').boundingBox();
     assert.ok(partial && partial.x + partial.width < over.x, "part of a highlight outside the selection survives");
+
+    await highlightWords.nth(3).click({button:"right"});
+    await page.locator("#annotate").click();
+    const attached = page.locator("#noteList .note-card.selected");
+    const attachedId = await attached.getAttribute("data-note");
+    await attached.locator("textarea").fill("Keep this note");
+    const attachmentMark = face.locator('.mark[data-mark="' + attachedId + '"]');
+    await page.locator("#drawToggle").click();
+    await highlightWords.nth(3).click();
+    const confirm = page.locator("#confirmLinkedHighlight");
+    await confirm.getByRole("button", {name:"Cancel", exact:true}).click();
+    assert.equal(await attachmentMark.count(), 1);
+    await highlightWords.nth(3).click();
+    await confirm.getByRole("button", {name:"Remove highlight", exact:true}).click();
+    await attachmentMark.waitFor({state:"hidden"});
+    assert.equal(await attached.locator("textarea").inputValue(), "Keep this note");
+    await page.locator("#closeDraw").click();
+    await page.locator("#closeNotes").click();
     const word = await page.locator(".sheet-face[data-ready=true] .word").first().textContent();
     await page.locator("#findButton").click();
     await page.locator("#findInput").fill(word);

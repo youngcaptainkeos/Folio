@@ -1385,6 +1385,7 @@ public final class ReaderActivity extends Activity {
             JSONObject previous = item.state.getJSONObject("notes");
             JSONObject next = new JSONObject(previous.toString());
             boolean changed = false;
+            List<String> linked = new ArrayList<>();
             for (JSONObject note : notesForPage(item, page)) {
                 String id = note.getString("id");
                 JSONObject stroke = note.optJSONObject("stroke");
@@ -1392,9 +1393,11 @@ public final class ReaderActivity extends Activity {
                     if (eraseHighlights && !note.has("image")
                             && sweep.stream().anyMatch(p -> hitsHighlight(note, p, aspect, radius))) {
                         if (note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
-                            next.getJSONObject(id).put("rects", new JSONArray());
-                        } else next.remove(id);
-                        changed = true;
+                            linked.add(id);
+                        } else {
+                            next.remove(id);
+                            changed = true;
+                        }
                     }
                     continue;
                 }
@@ -1429,16 +1432,37 @@ public final class ReaderActivity extends Activity {
                     next.put(fragmentId, fragment.put("id", fragmentId));
                 }
             }
-            if (!changed) return;
-            item.state.put("notes", next);
-            try {
-                readingLibrary.save(item);
-            } catch (Exception error) {
-                item.state.put("notes", previous);
-                throw error;
+            if (changed) writeNotes(item, next);
+            if (!linked.isEmpty()) {
+                String message = linked.size() == 1
+                        ? "Remove the highlight color? Its note will stay on this slide."
+                        : "Remove the highlight color? The attached notes will stay on this slide.";
+                dialog().setTitle("Highlight with an attached note").setMessage(message)
+                        .setNegativeButton("Cancel", null).setPositiveButton("Remove highlight", (ignored, which) -> {
+                            try {
+                                JSONObject updated = new JSONObject(item.state.getJSONObject("notes").toString());
+                                for (String id : linked) {
+                                    JSONObject note = updated.optJSONObject(id);
+                                    if (note != null) note.put("rects", new JSONArray());
+                                }
+                                writeNotes(item, updated);
+                            } catch (Exception error) { showError(error); }
+                        }).show();
             }
-            refreshPageAnnotations();
         } catch (Exception error) { showError(error); }
+    }
+
+    private void writeNotes(StudyLibrary.Document item, JSONObject updated) throws Exception {
+        if (busy) throw new IOException("Wait for the transfer to finish before editing.");
+        JSONObject previous = item.state.getJSONObject("notes");
+        item.state.put("notes", updated);
+        try {
+            readingLibrary.save(item);
+        } catch (Exception error) {
+            item.state.put("notes", previous);
+            throw error;
+        }
+        refreshPageAnnotations();
     }
 
     private boolean hitsHighlight(JSONObject note, PointF point, float aspect, float radius) {
@@ -1719,14 +1743,24 @@ public final class ReaderActivity extends Activity {
             if (flushDraft.getAsBoolean()) editor.dismiss();
         });
         if (existing != null) editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
-            try {
-                writeNote(item, id, null);
-                positionHandler.removeCallbacks(saveDraft);
-                saveOpenNote = null;
-                editor.dismiss();
-            } catch (Exception error) {
-                showError(error);
-            }
+            Runnable remove = () -> {
+                try {
+                    writeNote(item, id, null);
+                    positionHandler.removeCallbacks(saveDraft);
+                    saveOpenNote = null;
+                    editor.dismiss();
+                } catch (Exception error) {
+                    showError(error);
+                }
+            };
+            JSONArray rects = existing.optJSONArray("rects");
+            if (rects != null && rects.length() > 0 && !existing.has("image")
+                    && (existing.optBoolean("annotate") || note.length() > 0)) {
+                dialog().setTitle("Highlight with an attached note")
+                        .setMessage("Delete this highlight and its attached note?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete", (ignored, which) -> remove.run()).show();
+            } else remove.run();
         });
     }
 

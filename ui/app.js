@@ -2451,6 +2451,7 @@ function eraseInk(doc, sheet, {points, size}) {
   const radius = size / 2000;
   const isErased = makeInkEraser(points, aspect, radius);
   const next = [];
+  const linked = new Map();
   for (const note of doc.notes) {
     const erasableHighlight = settings.eraseTextHighlights && overlapsHighlight(note, sheet);
     if (note.page !== Number(sheet.dataset.page) || (!note.stroke && !erasableHighlight)) {
@@ -2463,8 +2464,13 @@ function eraseInk(doc, sheet, {points, size}) {
         if (note.rects.some(([l,t,w,h]) => Math.hypot(
           Math.max(l - x, x - l - w, 0), Math.max(t - y, y - t - h, 0) * aspect) <= radius)) hit = true;
       });
-      const remaining = hit ? saveRemainingHighlight(doc, note, []) : note;
-      if (remaining) next.push(remaining);
+      if (hit && hasLinkedNote(note)) {
+        linked.set(note, []);
+        next.push(note);
+      } else {
+        const remaining = hit ? saveRemainingHighlight(doc, note, []) : note;
+        if (remaining) next.push(remaining);
+      }
       continue;
     }
     const pieces = [];
@@ -2500,6 +2506,7 @@ function eraseInk(doc, sheet, {points, size}) {
   doc.notes = next;
   drawMarks(doc, sheet);
   updateNotes();
+  confirmHighlightRemoval(doc, sheet, linked);
 }
 
 function finishInk(keep) {
@@ -2735,6 +2742,33 @@ function subtractHighlight(rect, cut) {
     .filter(([, , width, height]) => width > .00001 && height > .00001);
 }
 
+function hasLinkedNote(note) {
+  return Boolean(note.annotate || note.body);
+}
+
+function confirmLinkedHighlight(message, label, action) {
+  const dialog = $("confirmLinkedHighlight");
+  if (dialog.open) return;
+  $("linkedHighlightMessage").textContent = message;
+  $("acceptLinkedHighlight").textContent = label;
+  dialog.returnValue = "";
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === "remove") action();
+  }, {once:true});
+  dialog.showModal();
+}
+
+function confirmHighlightRemoval(doc, sheet, linked) {
+  if (!linked.size) return;
+  const question = linked.size === 1 ? "Remove the highlight color from this text? Its note will stay in the margin."
+    : "Remove the highlight color from this text? The attached notes will stay in the margin.";
+  confirmLinkedHighlight(question, "Remove highlight", () => {
+    doc.notes = doc.notes.map(note => linked.has(note) ? saveRemainingHighlight(doc, note, linked.get(note)) : note);
+    drawMarks(doc, sheet);
+    updateNotes();
+  });
+}
+
 function saveRemainingHighlight(doc, note, rects) {
   if (rects.length || note.annotate || note.body) {
     const updated = {...note, rects};
@@ -2748,16 +2782,22 @@ function saveRemainingHighlight(doc, note, rects) {
 function unhighlightSelection() {
   if (!selection) return;
   const {doc, sheet, rects} = selection;
+  const linked = new Map();
   doc.notes = doc.notes.map(note => {
     if (!overlapsHighlight(note, sheet) || !note.rects.some(rect => rects.some(cut => rectangleOverlap(rect, cut)))) {
       return note;
     }
     const remaining = rects.reduce((pieces, cut) => pieces.flatMap(rect => subtractHighlight(rect, cut)), note.rects);
+    if (hasLinkedNote(note)) {
+      linked.set(note, remaining);
+      return note;
+    }
     return saveRemainingHighlight(doc, note, remaining);
   }).filter(Boolean);
   clearSelection();
   drawMarks(doc, sheet);
   updateNotes();
+  confirmHighlightRemoval(doc, sheet, linked);
 }
 
 function wordUnderPointer(event) {
@@ -3097,9 +3137,17 @@ $("noteList").addEventListener("click", event => {
     return;
   }
   if (button.classList.contains("delete-note")) {
-    doc.notes = doc.notes.filter(item => item !== note);
-    selectedNote = null;
-    save("delete_note", doc.id, note.id);
+    const remove = () => {
+      doc.notes = doc.notes.filter(item => item.id !== note.id);
+      selectedNote = null;
+      save("delete_note", doc.id, note.id);
+      drawMarks(doc, doc.sheets[number - 1]);
+      updateNotes();
+    };
+    if (hasLinkedNote(note) && note.rects.length && !note.image) {
+      confirmLinkedHighlight("Delete this highlight and its attached note?", "Delete highlight and note", remove);
+    } else remove();
+    return;
   } else if (button.classList.contains("swatch")) {
     note.color = button.dataset.color;
     delete note.ink;

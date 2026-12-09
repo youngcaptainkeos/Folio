@@ -356,6 +356,15 @@ sudo ufw allow in proto tcp from PHONE_IP to any port PORT comment 'Folio Nearby
   <button id="removeDeck" type="button" hidden>Remove from collection</button>
 </div>
 
+<dialog id="confirmLinkedHighlight" aria-labelledby="confirmLinkedHighlightTitle" aria-describedby="linkedHighlightMessage">
+  <h2 id="confirmLinkedHighlightTitle">Highlight with an attached note</h2>
+  <p id="linkedHighlightMessage"></p>
+  <form method="dialog" class="dialog-actions">
+    <button class="button small" value="cancel" autofocus>Cancel</button>
+    <button class="button primary" id="acceptLinkedHighlight" value="remove">Remove highlight</button>
+  </form>
+</dialog>
+
 <dialog id="restoreDeckDialog" aria-labelledby="restoreDeckTitle">
   <h2 id="restoreDeckTitle">Restore a deck</h2>
   <div id="removedDeckList"></div>
