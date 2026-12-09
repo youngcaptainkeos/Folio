@@ -2457,8 +2457,29 @@ function showNotes(show) {
   if (show) updateNotes();
 }
 
+const noteSaves = new WeakMap();
+const noteSaveLabels = {
+  saving: "Saving…",
+  saved: webWindow ? "Saved on this device" : "Saved",
+  failed: "Couldn’t save"
+};
+
 function saveNote(doc, note) {
-  save("note", doc.id, {...note});
+  const pending = {};
+  const updateStatus = state => {
+    pending.state = state;
+    if (current?.doc !== doc) return;
+    const footer = $("noteList").querySelector('[data-note="' + CSS.escape(note.id) + '"] .note-save');
+    if (!footer) return;
+    footer.dataset.state = state;
+    footer.querySelector('[role="status"]').textContent = noteSaveLabels[state];
+  };
+  noteSaves.set(note, pending);
+  updateStatus("saving");
+  save("note", doc.id, {...note}).then(
+    () => { if (noteSaves.get(note) === pending) updateStatus("saved"); },
+    () => { if (noteSaves.get(note) === pending) updateStatus("failed"); }
+  );
 }
 
 function addNote(annotate, pageOnly = false, anchor = selection) {
@@ -2582,6 +2603,7 @@ function updateNotes() {
   $("notesPage").textContent = "Page " + number + (doc.total ? " of " + doc.total : "");
   $("addPageNote").disabled = $("captureDiagram").disabled = !doc.total;
   $("noteList").innerHTML = notes.length ? notes.map(note => {
+    const saveState = noteSaves.get(note)?.state ?? "saved";
     const swatches = colors.map(color => '<button class="swatch" data-color="' + color +
       '" type="button" aria-label="' + color + '" title="' + color + '" aria-pressed="' +
       (note.color === color) + '"></button>').join("");
@@ -2590,7 +2612,9 @@ function updateNotes() {
       html(note.image ? "Diagram capture" : note.quote || "Page note") + "</button>" +
       diagramThumbnail(note.image) +
       (note.annotate || note.body ? '<textarea aria-label="Annotation" placeholder="Write a note…">' +
-        html(note.body) + '</textarea>' : '<button type="button" class="button small add-body">Add note</button>') +
+        html(note.body) + '</textarea><div class="note-save" data-state="' + saveState + '">' +
+        icon("check") + '<span role="status">' + noteSaveLabels[saveState] + '</span>' +
+        '<button type="button" class="note-retry">Retry</button></div>' : '<button type="button" class="button small add-body">Add note</button>') +
       '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
       icon("trash") + "</button></div></article>";
   }).join("") : '<p class="empty-notes">Click or drag across slide text to link a note. Use Capture diagram to save part of a page.</p>';
@@ -2614,6 +2638,11 @@ $("noteList").addEventListener("click", event => {
   if (!note) return;
   if (button.matches("[data-expand-diagram]")) {
     showDiagram(note.image);
+    return;
+  }
+  if (button.classList.contains("note-retry")) {
+    card.querySelector("textarea").focus();
+    saveNote(doc, note);
     return;
   }
   if (button.classList.contains("delete-note")) {
