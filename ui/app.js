@@ -2457,8 +2457,30 @@ function showNotes(show) {
   if (show) updateNotes();
 }
 
+const noteWrites = new WeakMap();
+
 function saveNote(doc, note) {
-  save("note", doc.id, {...note});
+  const write = save("note", doc.id, {...note});
+  noteWrites.set(note, write);
+  return write;
+}
+
+async function finishNoteEditing(card, doc, note) {
+  card.querySelector("textarea").blur();
+  const button = card.querySelector(".save-note");
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = "Saving…";
+  const write = noteWrites.get(note) || saveNote(doc, note);
+  try {
+    await write;
+    if (noteWrites.get(note) === write) button.textContent = "Saved";
+  } catch {
+    if (noteWrites.get(note) !== write) return;
+    noteWrites.delete(note);
+    button.textContent = "Save";
+    button.disabled = false;
+  }
 }
 
 function addNote(annotate, pageOnly = false, anchor = selection) {
@@ -2582,6 +2604,7 @@ function updateNotes() {
   $("notesPage").textContent = "Page " + number + (doc.total ? " of " + doc.total : "");
   $("addPageNote").disabled = $("captureDiagram").disabled = !doc.total;
   $("noteList").innerHTML = notes.length ? notes.map(note => {
+    const editable = note.annotate || note.body;
     const swatches = colors.map(color => '<button class="swatch" data-color="' + color +
       '" type="button" aria-label="' + color + '" title="' + color + '" aria-pressed="' +
       (note.color === color) + '"></button>').join("");
@@ -2589,20 +2612,35 @@ function updateNotes() {
       html(note.id) + '" data-color="' + html(note.color) + '"><button class="quote" type="button">' +
       html(note.image ? "Diagram capture" : note.quote || "Page note") + "</button>" +
       diagramThumbnail(note.image) +
-      (note.annotate || note.body ? '<textarea aria-label="Annotation" placeholder="Write a note…">' +
+      (editable ? '<textarea aria-label="Annotation" placeholder="Write a note…">' +
         html(note.body) + '</textarea>' : '<button type="button" class="button small add-body">Add note</button>') +
-      '<div class="note-controls"><span>' + swatches + '</span><button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
+      '<div class="note-controls"><span>' + swatches + '</span>' +
+      (editable ? '<button class="button small save-note" type="button" disabled>Save</button>' : '') +
+      '<button class="icon delete-note" type="button" title="Delete annotation" aria-label="Delete annotation">' +
       icon("trash") + "</button></div></article>";
   }).join("") : '<p class="empty-notes">Click or drag across slide text to link a note. Use Capture diagram to save part of a page.</p>';
 }
 
 $("noteList").addEventListener("input", event => {
   if (event.target.tagName !== "TEXTAREA" || !current) return;
-  const note = current.doc.notes.find(item => item.id === event.target.closest("[data-note]").dataset.note);
-  if (note) {
-    note.body = event.target.value;
-    saveNote(current.doc, note);
-  }
+  const card = event.target.closest("[data-note]");
+  const note = current.doc.notes.find(item => item.id === card.dataset.note);
+  if (!note) return;
+  note.body = event.target.value;
+  saveNote(current.doc, note);
+  const button = card.querySelector(".save-note");
+  button.textContent = "Save";
+  button.disabled = false;
+});
+
+$("noteList").addEventListener("keydown", event => {
+  if (event.target.tagName !== "TEXTAREA" || event.key !== "Enter" || event.shiftKey ||
+      event.isComposing || event.keyCode === 229 || !current) return;
+  const card = event.target.closest("[data-note]");
+  const note = current.doc.notes.find(item => item.id === card.dataset.note);
+  if (!note) return;
+  event.preventDefault();
+  finishNoteEditing(card, current.doc, note);
 });
 
 $("noteList").addEventListener("click", event => {
@@ -2614,6 +2652,10 @@ $("noteList").addEventListener("click", event => {
   if (!note) return;
   if (button.matches("[data-expand-diagram]")) {
     showDiagram(note.image);
+    return;
+  }
+  if (button.classList.contains("save-note")) {
+    finishNoteEditing(card, doc, note);
     return;
   }
   if (button.classList.contains("delete-note")) {

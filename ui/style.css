@@ -358,6 +358,10 @@ h1,h2,p { margin:0; }
 .swatch { border:0; width:19px; height:19px; padding:0; border-radius:50%; background:var(--mark-line); margin-right:4px; }
 .swatch[aria-pressed="true"] { outline:1px solid var(--ink); outline-offset:1px; }
 .note-controls .icon { height:27px; min-height:27px; width:28px; }
+.note-controls .save-note { margin-inline-start:auto; min-height:27px; padding:0 8px; border-radius:7px; font-size:11px; }
+.note-controls .save-note:enabled { background:var(--accent); color:var(--accent-ink); border-color:transparent; }
+.note-controls .save-note:enabled:hover { filter:brightness(1.1); }
+.note-controls .save-note:disabled { color:var(--muted); opacity:1; }
 [data-color="lime"] { --mark:#b7d55375; --mark-line:#a8bc56; }
 [data-color="violet"] { --mark:#bc95f188; --mark-line:#ad88d7; }
 [data-color="aqua"] { --mark:#63d2c982; --mark-line:#61b5b5; }
