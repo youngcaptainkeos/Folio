@@ -17,22 +17,25 @@
   async function transaction(write, callback) {
     const db = await database;
     const tx = db.transaction(["library", "files"], write ? "readwrite" : "readonly");
-    const completion = new Promise((resolve, reject) => {
-      tx.oncomplete = resolve;
-      tx.onabort = () => reject(tx.error || new Error("The browser cancelled the library operation."));
+    return new Promise((resolve, reject) => {
+      const records = tx.objectStore("library");
+      const stateRequest = records.get("state");
+      let result;
+      let failure;
+      // WebKit can close the transaction between a request event and an awaited continuation.
+      stateRequest.onsuccess = () => {
+        try {
+          const state = stateRequest.result || fresh();
+          result = callback(state, tx.objectStore("files"));
+          if (write) records.put(state, "state");
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(failure || tx.error || new Error("The browser cancelled the library operation."));
     });
-    const records = tx.objectStore("library");
-    try {
-      const state = await requested(records.get("state")) || fresh();
-      const result = callback(state, tx.objectStore("files"));
-      if (write) records.put(state, "state");
-      await completion;
-      return result;
-    } catch (error) {
-      try { tx.abort(); } catch { /* The transaction already ended. */ }
-      await completion.catch(() => {});
-      throw error;
-    }
   }
 
   async function getFile(id) {
@@ -46,12 +49,17 @@
       input.type = "file";
       input.accept = accept;
       input.multiple = multiple;
-      input.hidden = true;
+      input.className = "web-file-picker";
+      input.tabIndex = -1;
       if (folder) input.setAttribute("webkitdirectory", "");
+      let finished = false;
       const finish = () => {
+        if (finished) return;
+        finished = true;
         resolve([...input.files]);
-        input.remove();
+        setTimeout(() => input.remove(), 0);
       };
+      input.addEventListener("input", finish, {once: true});
       input.addEventListener("change", finish, {once: true});
       input.addEventListener("cancel", finish, {once: true});
       document.body.append(input);

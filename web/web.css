@@ -1,6 +1,8 @@
 #webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
 #spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
 .web-actions { display:flex; flex-wrap:wrap; gap:8px; }
+#webTransferDeckList { max-height:200px; overflow:auto; padding:6px 0; }
+#webTransferDeckList label { display:block; padding-block:4px; }
 #webAudio { width:100%; }
 #webMusicButton { font-size:19px; }
 dialog { max-height:calc(100dvh - 20px); overflow:auto; }
@@ -18,3 +20,4 @@ dialog { max-height:calc(100dvh - 20px); overflow:auto; }
   #pages { padding-inline:5px; }
   #progressDock { max-width:calc(100vw - 12px); }
 }
+.web-file-picker { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }

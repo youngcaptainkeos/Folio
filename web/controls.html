@@ -1,6 +1,10 @@
 <dialog id="webTransfer" aria-labelledby="webTransferTitle">
   <h2 id="webTransferTitle">Transfer and backup</h2>
   <p>Save a Folio file to move PDFs, notes, bookmarks, and progress to another browser. Import it on the other device.</p>
+  <details id="webTransferDecks" hidden>
+    <summary>Choose decks</summary>
+    <div id="webTransferDeckList"></div>
+  </details>
   <div class="web-actions">
     <button id="webBackupCollection" class="button" type="button" data-transfer>Export this collection</button>
     <button id="webBackupLibrary" class="button" type="button" data-transfer>Export entire library</button>

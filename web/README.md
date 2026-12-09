@@ -2,7 +2,7 @@
 
 Folio Web runs in a browser on iPhone, iPad, Android, Windows, macOS, and Linux. Use **Open PDFs** to select one or several files. **Open study folder** opens a folder if the browser's file picker supports it. Imported PDFs are kept in this browser so you can return without picking them again. The host serves the app and sample slides. Your local PDFs and study data are processed on the device.
 
-Use **Transfer and backup** in the header to export the active collection or your full library. On another browser, import the downloaded `.folio` file through the same menu. A desktop build from the updated source also offers **Export for Folio Web** in the deck sidebar. Keep a backup before clearing site storage. Existing annotations with the same ID and existing collection progress are preserved on import.
+Use **Transfer and backup** in the header to export selected decks, the active collection, or your full library. On another browser, import the downloaded `.folio` file through the same menu. A desktop build from the updated source also offers **Export for Folio Web** in the deck sidebar. Keep a backup before clearing site storage. Existing annotations with the same ID and existing collection progress are preserved on import.
 
 On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
 

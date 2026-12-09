@@ -40,13 +40,20 @@ test("reads local decks, saves study state, and transfers an offline collection"
       if (message.type() === "error" || message.type() === "warning") console.log("Browser:", message.text());
     });
     await page.goto(url);
+    const messages = [];
+    await page.exposeFunction("recordFolioStatus", text => { messages.push(text); });
+    await page.evaluate(() => {
+      const toast = document.getElementById("toast");
+      new MutationObserver(() => window.recordFolioStatus(toast.textContent))
+        .observe(toast, {childList: true});
+    });
     const picker = page.waitForEvent("filechooser");
     await page.locator("#openFile").click();
     await (await picker).setFiles(["demo-01.pdf", "demo-02.pdf"].map(name => join(samples, name)));
     try {
       await page.locator(".sheet-face[data-ready=true] img").first().waitFor({timeout: 15000});
     } catch (error) {
-      console.log("Page errors:", errors);
+      console.log("Page errors:", errors, "Folio status:", messages);
       console.log("Reader:", (await page.locator("body").innerText()).slice(-1800));
       throw error;
     }

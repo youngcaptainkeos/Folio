@@ -13,7 +13,20 @@
     $("nearbyButton").setAttribute("aria-controls", dialog.id);
     $("nearbyButton").onclick = () => {
       status.textContent = "";
-      $("webBackupCollection").disabled = !getCollection();
+      const active = getCollection();
+      $("webBackupCollection").disabled = !active;
+      const picker = $("webTransferDecks");
+      picker.open = false;
+      picker.hidden = !(active?.docs.length > 1);
+      $("webTransferDeckList").replaceChildren(...(active?.docs || []).map(deck => {
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = true;
+        box.value = deck.id;
+        label.append(box, " " + deck.title);
+        return label;
+      }));
       dialog.showModal();
     };
     $("webCloseTransfer").onclick = () => dialog.close();
@@ -34,7 +47,10 @@
     $("webBackupCollection").onclick = () => void transferAction(async () => {
       status.textContent = "Preparing collection…";
       await flush();
-      await transfer.backup(getCollection()?.path);
+      const picker = $("webTransferDecks");
+      const chosen = picker.open ? new Set(Array.from(
+        $("webTransferDeckList").querySelectorAll("input:checked"), input => input.value)) : null;
+      await transfer.backup(getCollection()?.path, chosen);
       status.textContent = "Collection exported.";
     });
     $("webBackupLibrary").onclick = () => void transferAction(async () => {

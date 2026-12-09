@@ -26,7 +26,7 @@ function replace(before, after) {
   html = html.replace(before, after);
 }
 replace("img-src 'self' file: data: https://i.scdn.co/image/;",
-  "img-src 'self' data: blob:; worker-src 'self'; media-src 'self' blob:;");
+  "img-src 'self' data: blob:; worker-src 'self'; media-src 'self' blob:; manifest-src 'self';");
 replace("script-src 'self' file:;", "script-src 'self' 'wasm-unsafe-eval';");
 replace('<script src="app.js" defer></script>', `<link rel="stylesheet" href="web.css">
 <link rel="manifest" href="manifest.webmanifest">

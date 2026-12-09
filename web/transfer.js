@@ -23,8 +23,26 @@
     };
   }
 
-  async function backup(path) {
+  async function backup(path, selected) {
     const state = await library.transaction(false, state => snapshot(state, path));
+    if (selected) {
+      const original = state.collections[path];
+      const entries = original.entries.filter(entry => selected.has(entry.id) && !entry.removed);
+      if (!entries.length) throw new Error("Choose at least one deck.");
+      if (entries.length !== original.entries.length) {
+        const ids = new Set(entries.map(entry => entry.id));
+        const title = original.title + " — Selected decks";
+        const target = "group:" + await library.hash(new Blob([JSON.stringify([title, [...ids]])]));
+        const oldScope = state.scopes[path];
+        state.scopes = oldScope ? {
+          [target]: {...oldScope, intervals: [], docs: Object.fromEntries(Object.entries(oldScope.docs)
+            .filter(([id]) => ids.has(id)))}
+        } : {};
+        state.collections = {[target]: {...original, path: target, entries, title, resume: entries[0].id}};
+        for (const id of Object.keys(state.docs)) if (!ids.has(id)) delete state.docs[id];
+        path = target;
+      }
+    }
     const descriptors = [];
     const files = [];
     for (const id of Object.keys(state.docs)) {
@@ -50,7 +68,12 @@
       if (!idPattern.test(id) || !object(entry) || !object(entry.marks) || !object(entry.notes)
         || Object.values(entry.marks).some(mark => !Array.isArray(mark) || mark.length !== 2 ||
           mark.some(value => typeof value !== "string"))
-        || Object.values(entry.notes).some(note => !object(note) || !Number.isInteger(note.page) || note.page < 1)) {
+        || Object.entries(entry.notes).some(([key, note]) => !object(note) || note.id !== key ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(key) || !Number.isInteger(note.page) || note.page < 1
+          || (note.quote != null && typeof note.quote !== "string")
+          || (note.body != null && typeof note.body !== "string")
+          || !Array.isArray(note.rects) || note.rects.some(rect =>
+            !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)))) {
         throw new Error("The backup contains invalid study data.");
       }
     }
