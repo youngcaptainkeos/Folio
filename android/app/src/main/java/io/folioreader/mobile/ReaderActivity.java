@@ -1337,6 +1337,7 @@ public final class ReaderActivity extends Activity {
         addDrawingSwitch(content, "Hands drawing", "handsDrawing", true);
         addSpaced(content, style.text("A stylus can always draw.", 12, "muted", false), 3);
         addDrawingSwitch(content, "Erase text highlights", "eraseTextHighlights", true);
+        addDrawingSwitch(content, "Save new text highlights in Notes", "highlightsInNotes", false);
         addDrawingSwitch(content, "Object eraser", "objectEraser", false);
         addSpaced(content, style.text("Turn off to erase only the part of a stroke you touch.", 12, "muted", false), 4);
         ScrollView scroll = new ScrollView(this);
@@ -1357,7 +1358,8 @@ public final class ReaderActivity extends Activity {
         toggle.setChecked(settings.getBoolean(key, fallback));
         toggle.setOnCheckedChangeListener((view, checked) -> {
             settings.edit().putBoolean(key, checked).apply();
-            configureDrawing();
+            if ("highlightsInNotes".equals(key)) refreshPageAnnotations();
+            else configureDrawing();
         });
         content.addView(toggle);
     }

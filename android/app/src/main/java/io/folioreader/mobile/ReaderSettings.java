@@ -41,7 +41,13 @@ final class ReaderSettings {
     private final String initialMode;
     private final int initialZoom;
     private final boolean initialHighlights;
+    private final boolean initialHands;
+    private final boolean initialEraseHighlights;
+    private final boolean initialObjectEraser;
     private boolean highlights;
+    private boolean hands;
+    private boolean eraseHighlights;
+    private boolean objectEraser;
     private int theme;
     private int mode;
     private int zoom;
@@ -59,6 +65,9 @@ final class ReaderSettings {
         initialMode = settings.getString("mode", "dark");
         initialZoom = defaultZoomIndex(settings);
         initialHighlights = highlights = settings.getBoolean("highlightsInNotes", false);
+        initialHands = hands = settings.getBoolean("handsDrawing", true);
+        initialEraseHighlights = eraseHighlights = settings.getBoolean("eraseTextHighlights", true);
+        initialObjectEraser = objectEraser = settings.getBoolean("objectEraser", false);
         theme = Math.max(0, themeIds.indexOf(initialTheme));
         mode = Math.max(0, Arrays.asList(MODE_IDS).indexOf(initialMode));
         zoom = initialZoom;
@@ -76,9 +85,12 @@ final class ReaderSettings {
         dialog.setOnDismissListener(ignored -> {
             String selectedTheme = themeIds.isEmpty() ? initialTheme : themeIds.get(theme);
             if (initialTheme.equals(selectedTheme) && initialMode.equals(MODE_IDS[mode]) && initialZoom == zoom
-                    && initialHighlights == highlights) return;
+                    && initialHighlights == highlights && initialHands == hands
+                    && initialEraseHighlights == eraseHighlights && initialObjectEraser == objectEraser) return;
             settings.edit().putString("palette", selectedTheme).putString("mode", MODE_IDS[mode])
-                    .putInt("defaultZoom", zoom).putBoolean("highlightsInNotes", highlights).apply();
+                    .putInt("defaultZoom", zoom).putBoolean("highlightsInNotes", highlights)
+                    .putBoolean("handsDrawing", hands).putBoolean("eraseTextHighlights", eraseHighlights)
+                    .putBoolean("objectEraser", objectEraser).apply();
             onChanged.run();
         });
         dialog.show();
@@ -106,18 +118,29 @@ final class ReaderSettings {
         LinearLayout reading = card(content, "Reading");
         addRow(reading, "Default zoom", ZOOM_LABELS[zoom], null,
                 () -> choose("Default zoom", ZOOM_LABELS, zoom, index -> zoom = index));
-        android.widget.Switch showHighlights = new android.widget.Switch(activity);
-        showHighlights.setText("Add highlights to notes margin");
-        showHighlights.setTextColor(style.color("ink"));
-        showHighlights.setMinHeight(style.dp(48));
-        showHighlights.setChecked(highlights);
-        showHighlights.setOnCheckedChangeListener((view, checked) -> highlights = checked);
-        reading.addView(showHighlights);
+
+        LinearLayout drawing = card(content, "Drawing");
+        String[] eraserLabels = {"Pixel eraser", "Object eraser"};
+        addRow(drawing, "Eraser type", eraserLabels[objectEraser ? 1 : 0], null,
+                () -> choose("Eraser type", eraserLabels, objectEraser ? 1 : 0, index -> objectEraser = index == 1));
+        addSwitch(drawing, "Hands drawing", hands, checked -> hands = checked);
+        addSwitch(drawing, "Erase text highlights", eraseHighlights, checked -> eraseHighlights = checked);
+        addSwitch(drawing, "Save new text highlights in Notes", highlights, checked -> highlights = checked);
 
         View done = style.button("Done", true, dialog::dismiss);
         LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(-1, -2);
         doneParams.topMargin = style.dp(12);
         content.addView(done, doneParams);
+    }
+
+    private void addSwitch(LinearLayout parent, String label, boolean checked, java.util.function.Consumer<Boolean> onToggle) {
+        android.widget.Switch toggle = new android.widget.Switch(activity);
+        toggle.setText(label);
+        toggle.setTextColor(style.color("ink"));
+        toggle.setMinHeight(style.dp(48));
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener((view, value) -> onToggle.accept(value));
+        parent.addView(toggle);
     }
 
     private LinearLayout card(LinearLayout parent, String title) {

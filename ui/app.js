@@ -2315,10 +2315,10 @@ function placeDrawTools() {
 function syncDrawingControls() {
   $("pages").classList.toggle("drawing", drawOpen);
   $("pages").classList.toggle("drawing-hands", drawOpen && settings.handsDrawing);
-  $("handsDrawing").checked = settings.handsDrawing;
-  $("eraserMode").value = settings.eraserMode;
-  $("eraseTextHighlights").checked = settings.eraseTextHighlights;
-  $("highlightsInNotes").checked = settings.highlightsInNotes;
+  $("handsDrawing").checked = $("settingsHandsDrawing").checked = settings.handsDrawing;
+  $("eraserMode").value = $("settingsEraserMode").value = settings.eraserMode;
+  $("eraseTextHighlights").checked = $("settingsEraseTextHighlights").checked = settings.eraseTextHighlights;
+  $("highlightsInNotes").checked = $("drawHighlightsInNotes").checked = settings.highlightsInNotes;
   const size = $("drawSize");
   size.disabled = drawTool === "text";
   size.min = 1;
@@ -2826,14 +2826,21 @@ $("drawSizeValue").onkeydown = event => {
   if (event.key === "Escape") reflectBrushSize(true);
   event.target.blur();
 };
-$("eraseTextHighlights").onchange = event => preference("eraseTextHighlights", event.target.checked);
-$("eraserMode").onchange = event => preference("eraserMode", event.target.value);
-$("handsDrawing").onchange = event => {
+$("eraseTextHighlights").onchange = $("settingsEraseTextHighlights").onchange = event => {
+  preference("eraseTextHighlights", event.target.checked);
+  syncDrawingControls();
+};
+$("eraserMode").onchange = $("settingsEraserMode").onchange = event => {
+  preference("eraserMode", event.target.value);
+  syncDrawingControls();
+};
+$("handsDrawing").onchange = $("settingsHandsDrawing").onchange = event => {
   preference("handsDrawing", event.target.checked);
   syncDrawingControls();
 };
-$("highlightsInNotes").onchange = event => {
+$("highlightsInNotes").onchange = $("drawHighlightsInNotes").onchange = event => {
   preference("highlightsInNotes", event.target.checked);
+  syncDrawingControls();
   for (const doc of collection?.docs || []) for (const sheet of doc.sheets || []) drawMarks(doc, sheet);
   updateNotes();
 };
@@ -4435,7 +4442,7 @@ $("settingsButton").onclick = () => {
   $("cumulativeProgress").checked = settings.progressMode === "cumulative";
   $("readProgress").checked = settings.progressMode === "read";
   $("dyslexiaMode").checked = Boolean(settings.dyslexiaMode);
-  $("highlightsInNotes").checked = settings.highlightsInNotes;
+  syncDrawingControls();
   $("settingsDialog").showModal();
 };
 $("dyslexiaMode").onchange = event => {

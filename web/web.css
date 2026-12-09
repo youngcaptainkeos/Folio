@@ -1,19 +1,20 @@
 #webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
 #spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
 #webDownloads { text-decoration:none; }
-#webTransfer { width:min(400px, calc(100vw - 28px)); padding:18px; }
-.web-save-header,.web-save-actions,.web-save-scope { display:flex; align-items:center; gap:12px; }
-.web-save-header,.web-save-scope { justify-content:space-between; }
+#webTransfer { width:min(420px, calc(100vw - 28px)); padding:18px; }
+.web-save-header,.web-save-actions { display:flex; align-items:center; gap:10px; justify-content:space-between; }
 .web-save-header h2 { margin:0; }
-.web-save-header .icon { flex:none; }
-#webTransferHelp { margin:8px 0 16px; color:var(--muted); }
-.web-save-scope { font-weight:650; }
-.web-save-scope select { border:1px solid var(--line); border-radius:7px; padding:7px 8px; background:var(--raised); color:var(--ink); font:inherit; }
-.web-save-actions { justify-content:space-between; margin-top:16px; }
-#webTransferDecks { border:1px solid var(--line); border-radius:7px; margin:12px 0 0; padding:4px 8px; }
+.web-save-header .icon { flex:none; width:32px; min-height:32px; }
+#webTransferHelp { margin:8px 0 14px; font-size:13px; color:var(--muted); }
+.web-backup-card .web-save-scope { min-height:34px; }
+.web-backup-card .web-save-scope select { width:100%; height:32px; padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; }
+.web-save-actions { flex-wrap:wrap; padding-top:12px; margin-top:14px; border-top:1px solid var(--line); }
+.web-save-actions .button { min-height:35px; padding-inline:13px; font-size:13px; }
+#webTransferDecks { border:1px solid var(--line); border-radius:8px; background:var(--bg); margin:10px 0 0; padding:6px 10px; }
+#webTransferDecks legend { padding-inline:4px; font-size:11px; color:var(--muted); }
 #webTransferDeckList { max-height:160px; overflow:auto; }
-#webTransferDeckList label { display:block; padding:4px; overflow-wrap:anywhere; }
-#webTransferStatus { margin:10px 0 0; }
+#webTransferDeckList label { display:flex; align-items:center; gap:7px; padding:4px 2px; font-size:13px; overflow-wrap:anywhere; }
+#webTransferStatus { margin:10px 0 0; font-size:12px; color:var(--aux); }
 #webTransferStatus:empty { display:none; }
 #nearbyButton:has(.web-backup-label:not([hidden])) { width:auto; gap:5px; padding-inline:7px; }
 .web-backup-label { font-size:11px; white-space:nowrap; }

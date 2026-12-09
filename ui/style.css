@@ -534,7 +534,8 @@ dialog p { color:var(--muted); line-height:1.55; }
 .theme-swatches i { width:9px; height:9px; border:1px solid var(--muted); border-radius:3px; }
 .settings-card .settings-option { background:var(--bg); }
 .settings-card .settings-option:has(input:checked) { border-color:var(--focus); }
-.settings-accessibility { margin-top:10px; }
+.settings-accessibility,.settings-drawing { margin-top:10px; }
+.settings-drawing-options { margin-top:7px; }
 #settingsDialog .settings-footer { justify-content:space-between; flex-wrap:wrap; padding-top:11px; margin-top:12px; border-top:1px solid var(--line); }
 .settings-about { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
 .settings-about h3,.settings-about p { margin:0; }

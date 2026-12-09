@@ -1,25 +1,28 @@
 <dialog id="webTransfer" aria-labelledby="webTransferTitle" aria-describedby="webTransferHelp">
   <div class="web-save-header">
-    <h2 id="webTransferTitle">Save a backup</h2>
+    <h2 id="webTransferTitle">Folio backup</h2>
     <button id="webCloseTransfer" class="icon" type="button" aria-label="Close backup dialog" title="Close">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <p id="webTransferHelp">Folio autosaves in this browser. Download a .folio file to keep a copy of your PDFs and study data.</p>
-  <label class="web-save-scope" for="webBackupScope">Include
-    <select id="webBackupScope" data-transfer>
-      <option value="collection">This collection</option>
-      <option value="selected">Selected decks</option>
-      <option value="library">Entire library</option>
-    </select>
-  </label>
-  <fieldset id="webTransferDecks" hidden>
-    <legend>Choose decks</legend>
-    <div id="webTransferDeckList"></div>
-  </fieldset>
+  <p id="webTransferHelp">Folio autosaves in this browser. Download a .folio file to back up your PDFs and study data, or import a saved backup.</p>
+  <section class="settings-card web-backup-card" aria-label="Backup scope">
+    <label class="settings-row web-save-scope" for="webBackupScope">
+      <span>Include</span>
+      <select id="webBackupScope" data-transfer>
+        <option value="collection">This collection</option>
+        <option value="selected">Selected decks</option>
+        <option value="library">Entire library</option>
+      </select>
+    </label>
+    <fieldset id="webTransferDecks" hidden>
+      <legend>Choose decks</legend>
+      <div id="webTransferDeckList"></div>
+    </fieldset>
+  </section>
   <p id="webTransferStatus" role="status"></p>
   <div class="web-save-actions">
-    <button id="webRestore" class="button" type="button" data-transfer>Import backup</button>
+    <button id="webRestore" class="button small" type="button" data-transfer>Import backup</button>
     <button id="webBackupCollection" class="button primary" type="button" data-transfer>Download .folio</button>
   </div>
 </dialog>
