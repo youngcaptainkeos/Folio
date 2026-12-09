@@ -142,6 +142,28 @@ class TestStudy(unittest.TestCase):
                 reader.import_folio(invalid)
             self.assertEqual(len(list((root / "Imported Folio").iterdir())), 1)
 
+            first = "pdf:" + content_id
+            second = "group:" + "a" * 64
+            catalog["collections"][second] = {**catalog["collections"][first], "kind": "folder", "title": "Second"}
+            manifest["desktopSession"] = {"active": 2, "tabs": [
+                {"collection": first, "notes": False}, {"collection": first, "notes": True},
+                {"collection": second, "notes": False},
+            ]}
+            metadata = json.dumps(manifest).encode()
+            handoff = root / "Desktop.folio"
+            handoff.write_bytes(len(metadata).to_bytes(4, "big") + metadata + payload)
+            imported_session = reader.import_folio(handoff)
+            tabs = imported_session["librarySession"]["tabs"]
+            self.assertEqual(imported_session["librarySession"]["active"], 2)
+            self.assertEqual([tab["notes"] for tab in tabs], [False, True, False])
+            self.assertEqual(tabs[0]["path"], tabs[1]["path"])
+            self.assertNotEqual(tabs[0]["path"], tabs[2]["path"])
+            for tab in [tabs[0], tabs[2]]:
+                collection = reader.collection(tab["path"], tab["kind"], tab["scope"])
+                self.assertEqual(len(collection["docs"]), 1)
+                metadata = reader.metadata(collection["docs"][0]["id"], collection["scope"])
+                self.assertEqual(metadata["bookmarks"], {1: "Review"})
+
 
 
     def setUp(self):

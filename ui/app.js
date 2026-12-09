@@ -798,6 +798,10 @@ async function openCollection(path, kind, requestedPage = null, scope = null, im
       ({path, kind} = backup);
       imported = true;
       if (ticket !== request) return;
+      if (backup.librarySession) {
+        await restoreLibrarySession(backup.librarySession);
+        return;
+      }
       tell(backup.count === 1 ? "Backup imported" : "Imported " + backup.count + " study collections. Find them on Home.");
     }
     let result = await call("collection", path, kind, scope);
@@ -5583,8 +5587,7 @@ function saveLibrarySession() {
   });
 }
 
-async function restoreLibrarySession() {
-  const session = previousLibrarySession;
+async function restoreLibrarySession(session = previousLibrarySession) {
   if (!session?.tabs.length) return;
   const promptControls = [$("restoreSession"), $("dismissSessionRestore")];
   const controls = [...promptControls, $("openFile"), $("openFolder"), $("openBackup"), $("startDemo"), $("startTour")];
@@ -5633,8 +5636,10 @@ async function restoreLibrarySession() {
     }
     const other = collectionTabs.filter(tab => !available.includes(tab));
     collectionTabs.splice(0, collectionTabs.length, ...new Set([...available, ...other]));
-    previousLibrarySession = null;
-    $("sessionRestore").hidden = true;
+    if (session === previousLibrarySession) {
+      previousLibrarySession = null;
+      $("sessionRestore").hidden = true;
+    }
     dismissTourWelcome();
     await switchCollectionTab(restored[session.active] || available[0]);
     if (available.length !== restored.length) tell("Some tabs couldn’t reopen. Check that their files are still available.");
@@ -6042,6 +6047,14 @@ if (webWindow) {
   setupPhoneControls();
   receiveWebHandoff = window.folioWebShell({
     tell, openCollection, showHome, getCollection: () => collection,
+    getDesktopSession: () => {
+      const tabs = collectionTabs;
+      const active = tabs.includes(activeTab) ? activeTab : lastLibraryTab;
+      return {active:Math.max(0, tabs.indexOf(active)), tabs:tabs.map(tab => {
+        const {path, scope} = (tab.sourceTab || tab).collection;
+        return {path, scope, notes:Boolean(tab.notesCollection)};
+      })};
+    },
     flush: async () => { clock(); flushTime(true); saveLibrarySession(); await writes; },
     refresh: async () => { recent = await call("recent"); showRecent(); }
   });

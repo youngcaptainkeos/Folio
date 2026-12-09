@@ -63,6 +63,34 @@
         path = target;
       }
     }
+    const blob = await buildBackup(state);
+    const filename = library.cleanName(path ? state.collections[path].title : "Folio library") + ".folio";
+    return {filename, blob, state, changes};
+  }
+
+  async function prepareDesktopBackup({tabs, active}) {
+    const entries = await Promise.all(tabs.map(async tab => {
+      const {path, scope} = tab;
+      const collection = scope === path ? path : "group:" + await library.hash(new Blob([JSON.stringify([path, scope])]));
+      return {...tab, collection};
+    }));
+    const state = await library.transaction(false, source => {
+      const collections = {}, docs = {}, scopes = {};
+      for (const {path, scope, collection} of entries) {
+        if (Object.hasOwn(collections, collection)) continue;
+        const item = source.collections[path];
+        if (!item) throw new Error("An open collection is missing from browser storage.");
+        collections[collection] = {...item, path:collection, deckTab:false};
+        if (source.scopes[scope]) scopes[collection] = source.scopes[scope];
+        for (const {id} of item.entries) docs[id] = source.docs[id];
+      }
+      return {collections, docs, scopes, settings:{}};
+    });
+    const desktopSession = {active, tabs:entries.map(({collection, notes}) => ({collection, notes}))};
+    return buildBackup(state, {desktopSession});
+  }
+
+  async function buildBackup(state, options = {}) {
     const descriptors = [];
     const files = [];
     for (const id of Object.keys(state.docs)) {
@@ -72,12 +100,11 @@
       files.push(pdf);
     }
     if (!files.length) throw new Error("Add a PDF before exporting.");
-    const metadata = new Blob([JSON.stringify({format, version: 1, state, files: descriptors})]);
+    const metadata = new Blob([JSON.stringify({format, version: 1, state, files: descriptors, ...options})]);
     if (metadata.size > maxManifest) throw new Error("This library contains too many annotations for one backup. Export one collection at a time.");
     const header = new DataView(new ArrayBuffer(4));
     header.setUint32(0, metadata.size);
-    const filename = library.cleanName(path ? state.collections[path].title : "Folio library") + ".folio";
-    return {filename, blob: new Blob([header.buffer, metadata, ...files], {type}), state, changes};
+    return new Blob([header.buffer, metadata, ...files], {type});
   }
 
   async function backup(path, selected) {
@@ -182,5 +209,5 @@
     return {count: files.size, primary};
   }
 
-  window.folioWebTransfer = {backup, prepareBackup, restore};
+  window.folioWebTransfer = {backup, prepareBackup, prepareDesktopBackup, restore};
 })();

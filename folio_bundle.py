@@ -77,7 +77,7 @@ def _extract(file, staging):
         seen.add(key)
     if file.read(1):
         raise ValueError("The Folio backup contains unexpected data.")
-    return state, hashlib.sha256(metadata).hexdigest()
+    return state, hashlib.sha256(metadata).hexdigest(), manifest.get("desktopSession")
 
 
 def _reading(raw, total):
@@ -117,7 +117,7 @@ def _prepare(study, state, staging, files, destination):
     documents = _mapping(state.get("docs"))
     totals = {}
     clean = {}
-    groups = []
+    groups = {}
     for index, (key, item) in enumerate(collections.items(), 1):
         item = _mapping(item)
         if item.get("deckTab"):
@@ -169,8 +169,8 @@ def _prepare(study, state, staging, files, destination):
             if kind == "file" and len(decks) != 1:
                 raise ValueError("The Folio backup contains an invalid document.")
             path = destination / name if kind == "folder" else decks[0][1]
-            groups.append((path, kind, title.strip()[:120] or "Imported study collection",
-                           decks, decisions, active, item.get("resume"), _clock(scope)))
+            groups[key] = (path, kind, title.strip()[:120] or "Imported study collection",
+                           decks, decisions, active, item.get("resume"), _clock(scope))
     if not groups:
         raise ValueError("The Folio backup has no study collections to open.")
     return groups
@@ -208,6 +208,26 @@ def _save(db, groups, identifier):
                            (doc, key, note["page"], json.dumps({**note, "id": key}, ensure_ascii=False)))
 
 
+def _desktop_session(raw, groups):
+    if not isinstance(raw, dict):
+        return None
+    tabs, active = raw.get("tabs"), raw.get("active")
+    if not isinstance(tabs, list) or not 0 < len(tabs) <= 2 * len(groups):
+        return None
+    if type(active) is not int or not 0 <= active < len(tabs):
+        return None
+    restored = []
+    for tab in tabs:
+        if not isinstance(tab, dict):
+            return None
+        collection, notes = tab.get("collection"), tab.get("notes")
+        if not isinstance(collection, str) or collection not in groups or type(notes) is not bool:
+            return None
+        path, kind, *_ = groups[collection]
+        restored.append({"path": str(path), "scope": str(path), "kind": kind, "notes": notes})
+    return {"tabs": restored, "active": active}
+
+
 def import_bundle(study, source, root, identifier):
     root.mkdir(parents=True, exist_ok=True)
     root = root.resolve()
@@ -218,9 +238,10 @@ def import_bundle(study, source, root, identifier):
             staging.mkdir()
             files.mkdir()
             with Path(source).open("rb") as archive:
-                state, digest = _extract(archive, files)
+                state, digest, desktop_session = _extract(archive, files)
             destination = root / digest
-            groups = _prepare(study, state, staging, files, destination)
+            prepared = _prepare(study, state, staging, files, destination)
+            groups = list(prepared.values())
             installed = False
             try:
                 with closing(study.connect()) as db, db:
@@ -237,4 +258,7 @@ def import_bundle(study, source, root, identifier):
                 raise
     except (json.JSONDecodeError, UnicodeError, TypeError, OverflowError) as error:
         raise ValueError("The Folio backup contains invalid metadata.") from error
-    return {"path": str(groups[0][0]), "kind": groups[0][1], "count": len(groups)}
+    result = {"path": str(groups[0][0]), "kind": groups[0][1], "count": len(groups)}
+    if session := _desktop_session(desktop_session, prepared):
+        result["librarySession"] = session
+    return result

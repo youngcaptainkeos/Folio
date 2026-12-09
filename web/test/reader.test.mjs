@@ -378,23 +378,6 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.equal(await page.locator("#controlsHint").isVisible(), true);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator("#focusExit").isVisible(), false);
-    await page.locator("#webDesktop").click();
-    const desktopLink = page.locator("#webLaunchDesktop");
-    await desktopLink.waitFor();
-    const launch = new URL(await desktopLink.getAttribute("href"));
-    assert.equal(launch.protocol, "folio-reader:");
-    assert.equal(launch.hostname, "open");
-    const [, token, size] = launch.pathname.split("/");
-    assert.match(token, /^[0-9a-f]{32}$/);
-    assert.equal(await page.locator("#webDesktopDialog a").first().getAttribute("href"),
-      "https://github.com/youngcaptainkeos/Folio/releases");
-    await desktopLink.evaluate(link => link.addEventListener("click", event => event.preventDefault()));
-    const desktopFile = page.waitForEvent("download");
-    await desktopLink.click();
-    const desktopDownload = await desktopFile;
-    assert.equal(desktopDownload.suggestedFilename(), "Folio-" + token + ".folio");
-    assert.equal((await readFile(await desktopDownload.path())).length, Number(size));
-    await page.locator("#webCloseDesktop").click();
     const needsBackup = page.locator(".web-backup-label");
     await needsBackup.waitFor();
     const triggersWarning = () => !window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
@@ -464,6 +447,41 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.equal(await downloadsLink.textContent(), "Download for other platforms");
     assert.equal(await downloadsLink.getAttribute("href"), "https://github.com/youngcaptainkeos/Folio/releases");
     await page.locator("#settingsDone").click();
+    await page.locator("#notesButton").click();
+    await page.locator("#openNotesTab").click();
+    await page.locator("#addCollectionTab").click();
+    const anotherDeck = page.waitForEvent("filechooser");
+    await page.locator("#openFile").click();
+    await (await anotherDeck).setFiles(join(samples, "demo-03.pdf"));
+    await page.locator(".sheet-face[data-ready=true] img").first().waitFor();
+
+    await page.locator("#webDesktop").click();
+    const desktopLink = page.locator("#webLaunchDesktop");
+    await desktopLink.waitFor();
+    const launch = new URL(await desktopLink.getAttribute("href"));
+    assert.equal(launch.protocol, "folio-reader:");
+    assert.equal(launch.hostname, "open");
+    const [, token, size] = launch.pathname.split("/");
+    assert.match(token, /^[0-9a-f]{32}$/);
+    assert.equal(await page.locator("#webDesktopDialog a").first().getAttribute("href"),
+      "https://github.com/youngcaptainkeos/Folio/releases");
+    await desktopLink.evaluate(link => link.addEventListener("click", event => event.preventDefault()));
+    const desktopFile = page.waitForEvent("download");
+    await desktopLink.click();
+    const desktopDownload = await desktopFile;
+    assert.equal(desktopDownload.suggestedFilename(), "Folio-" + token + ".folio");
+    const desktopBytes = await readFile(await desktopDownload.path());
+    assert.equal(desktopBytes.length, Number(size));
+    const metadataSize = desktopBytes.readUInt32BE(0);
+    const handoffManifest = JSON.parse(desktopBytes.subarray(4, 4 + metadataSize));
+    assert.equal(handoffManifest.files.length, 3);
+    assert.deepEqual(Object.values(handoffManifest.state.collections).map(item => item.entries.length), [2, 1]);
+    const [firstCollection, secondCollection] = Object.keys(handoffManifest.state.collections);
+    assert.deepEqual(handoffManifest.desktopSession, {active:2, tabs:[
+      {collection:firstCollection, notes:false}, {collection:firstCollection, notes:true},
+      {collection:secondCollection, notes:false}
+    ]});
+    await page.locator("#webCloseDesktop").click();
     const second = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     const mobile = await second.newPage();
     mobile.on("pageerror", error => errors.push(error.message));

@@ -52,7 +52,7 @@
     return {read, complete: imported => request(imported ? "done" : "failed")};
   }
 
-  window.folioWebShell = ({tell, openCollection, showHome, getCollection, flush, refresh}) => {
+  window.folioWebShell = ({tell, openCollection, showHome, getCollection, getDesktopSession, flush, refresh}) => {
     const dialog = $("webTransfer");
     const button = $("nearbyButton");
     const scope = $("webBackupScope");
@@ -151,23 +151,24 @@
     let desktopRequest = 0;
     $("webDesktop").onclick = async event => {
       event.preventDefault();
-      const activePath = getCollection()?.path;
+      const session = getDesktopSession();
+      const hasTabs = session.tabs.length > 0;
       const request = ++desktopRequest;
       desktopBackup = null;
-      desktopLaunch.hidden = !!activePath;
+      desktopLaunch.hidden = hasTabs;
       desktopLaunch.href = "folio-reader://open";
-      desktopStatus.textContent = activePath ? "Preparing your collection…" : "Open Folio on this computer.";
+      desktopStatus.textContent = hasTabs ? "Preparing your open tabs…" : "Open Folio on this computer.";
       desktopDialog.showModal();
-      if (!activePath) return;
+      if (!hasTabs) return;
       try {
         await flush();
-        const {blob} = await transfer.prepareBackup(activePath);
+        const blob = await transfer.prepareDesktopBackup(session);
         if (request !== desktopRequest) return;
         const token = crypto.randomUUID().replaceAll("-", "");
         desktopBackup = {filename: "Folio-" + token + ".folio", blob};
         desktopLaunch.href = "folio-reader://open/" + token + "/" + blob.size;
         desktopLaunch.hidden = false;
-        desktopStatus.textContent = "Folio opens this collection from Downloads. If you save the backup elsewhere, use Import backup in the app.";
+        desktopStatus.textContent = "Folio opens your tabs and decks from Downloads. If you save the backup elsewhere, use Import backup in the app.";
       } catch (error) {
         if (request === desktopRequest) desktopStatus.textContent = error.message;
       }
