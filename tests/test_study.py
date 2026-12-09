@@ -1,6 +1,8 @@
 import base64
 from contextlib import closing
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import sqlite3
@@ -75,6 +77,34 @@ def sample_pdf(path):
 
 
 class TestStudy(unittest.TestCase):
+    def test_web_export_preserves_pdf_and_study_data(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(study, "STATE", Path(directory)):
+            root = Path(directory)
+            source = root / "Deck.pdf"
+            sample_pdf(source)
+            reader = study.Study()
+            collection = reader.collection(source, "file")
+            doc = collection["docs"][0]
+            scope = collection["scope"]
+            reader.bookmark(doc["id"], 1, "Review", "For the exam")
+            reader.note(doc["id"], {"id": "note", "page": 1, "body": "A note", "rects": []})
+            reader.position(collection["path"], doc["id"], 1, scope)
+            reader.progress(doc["id"], 1, 1200, True, scope)
+            destination = root / "Study.folio"
+            reader.export_web(destination, "Deck", "file", scope, [(doc["id"], "Deck.pdf", "Deck")])
+            data = destination.read_bytes()
+            length = int.from_bytes(data[:4], "big")
+            manifest = json.loads(data[4:4 + length])
+            payload = data[4 + length:]
+            content_id = hashlib.sha256(source.read_bytes()).hexdigest()
+            self.assertEqual(payload, source.read_bytes())
+            self.assertEqual(manifest["files"], [{"id": content_id, "size": len(payload)}])
+            catalog = manifest["state"]
+            self.assertEqual(catalog["docs"][content_id]["marks"]["1"], ["Review", "For the exam"])
+            self.assertEqual(catalog["docs"][content_id]["notes"]["note"]["body"], "A note")
+            self.assertEqual(catalog["scopes"]["pdf:" + content_id]["docs"][content_id]["pages"]["1"], [1200, True])
+
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

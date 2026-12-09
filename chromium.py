@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -121,6 +122,12 @@ class LocalReader(ThreadingHTTPServer):
             process = self.open_window(args[0])
             threading.Thread(target=process.wait, daemon=True).start()
             return True
+        if method == "exportWeb":
+            title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", args[0]).strip(" .") or "Folio"
+            target = picker("--title=Export for Folio Web", "--save", "--confirm-overwrite", f"--filename={title}.folio")
+            if target:
+                self.study.export_web(target, *args)
+            return bool(target)
         if method == "export":
             title, content = args
             name = title.replace("/", "-") + " — Study notes.md"

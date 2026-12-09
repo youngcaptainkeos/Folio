@@ -4371,6 +4371,24 @@ $("annotate").onclick = () => addNote(true);
 $("cancelSelection").onclick = clearSelection;
 $("copySelection").onclick = () => { void copySelectedText(); };
 $("exportNotes").onclick = exportNotes;
+$("exportWeb").hidden = webWindow;
+$("exportWeb").onclick = async () => {
+  const source = collection;
+  if (!source) return;
+  const button = $("exportWeb");
+  button.disabled = true;
+  try {
+    clock();
+    flushTime(true);
+    await writes;
+    const decks = source.docs.map(doc => [doc.id, doc.filename, doc.title]);
+    if (await call("exportWeb", source.title, source.kind, source.scope, decks)) tell("Collection exported for Folio Web");
+  } catch (error) {
+    tell(error.message);
+  } finally {
+    button.disabled = false;
+  }
+};
 $("progressPill").onclick = () => setProgressOpen($("progressDetails").hidden);
 document.addEventListener("click", event => {
   if (!$("progressDetails").hidden && !$("progressDock").contains(event.target)) {

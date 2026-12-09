@@ -240,6 +240,18 @@ class ReaderWindow(Gtk.ApplicationWindow):
         elif method == "newWindow":
             self.app.open_window(*args)
             self.call_js("resolve", token, True)
+        elif method == "exportWeb":
+            dialog = Gtk.FileChooserNative.new("Export for Folio Web", self, Gtk.FileChooserAction.SAVE,
+                                               "Export", "Cancel")
+            dialog.set_current_name(args[0].replace("/", "-") + ".folio")
+            dialog.set_do_overwrite_confirmation(True)
+            target = dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
+            dialog.destroy()
+            if target:
+                worker = self.app.pool.submit(self.app.study.export_web, target, *args)
+                worker.add_done_callback(lambda result: GLib.idle_add(self.respond, token, result))
+            else:
+                self.call_js("resolve", token, False)
         elif method == "export":
             try:
                 self.call_js("resolve", token, self.export(*args))

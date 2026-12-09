@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -404,6 +405,89 @@ class Study:
                         raise ValueError("LibreOffice could not convert this presentation.")
                     converted.replace(output)
         return output, signature
+
+    def export_web(self, target, title, kind, scope, decks):
+        """Write an atomic Folio Web transfer file in the browser's version 1 format."""
+        if kind not in ("file", "folder") or not decks or len(decks) > 200:
+            raise ValueError("Choose a collection with between 1 and 200 decks.")
+        target = Path(target)
+        state = {"settings": {}, "docs": {}, "scopes": {}, "collections": {}}
+        entries = []
+        descriptors = []
+        used_names = set()
+        with tempfile.TemporaryFile(dir=target.parent) as payload:
+            for doc_id, source_name, name in decks:
+                pdf, _ = self.pdf(doc_id)
+                digest = hashlib.sha256()
+                start = payload.tell()
+                with Path(pdf).open("rb") as source:
+                    for block in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(block)
+                        payload.write(block)
+                key = digest.hexdigest()
+                if key in state["docs"]:
+                    raise ValueError("Remove identical PDF copies from the selection before exporting.")
+                descriptors.append({"id": key, "size": payload.tell() - start})
+                stem = Path(source_name).stem
+                filename = stem + ".pdf"
+                suffix = 2
+                while filename.casefold() in used_names:
+                    filename = f"{stem} ({suffix}).pdf"
+                    suffix += 1
+                used_names.add(filename.casefold())
+                entry = {"id": key, "path": "pdf:" + key, "filename": filename, "title": name}
+                entries.append(entry)
+                state["collections"][entry["path"]] = {
+                    "path": entry["path"], "entries": [entry], "kind": "file",
+                    "title": name, "originalTitle": name, "deckTab": kind == "folder",
+                }
+            with closing(self.connect()) as db:
+                readings = {}
+                for (doc, _, _), entry in zip(decks, entries):
+                    key = entry["id"]
+                    marks = db.execute("SELECT page, title, description FROM bookmarks WHERE doc = ?", (doc,))
+                    notes = (json.loads(row[0]) for row in db.execute("SELECT data FROM notes WHERE doc = ?", (doc,)))
+                    state["docs"][key] = {
+                        "marks": {page: [title, description] for page, title, description in marks},
+                        "notes": {note["id"]: note for note in notes},
+                    }
+                    reached = db.execute("SELECT page, last_page, rereading FROM reached WHERE path = ? AND doc = ?",
+                                         (scope, doc)).fetchone() or (0, 1, 0)
+                    pages = db.execute("SELECT page, milliseconds, done FROM scoped_pages WHERE path = ? AND doc = ?",
+                                       (scope, doc))
+                    readings[key] = {"pages": {page: [ms, bool(done)] for page, ms, done in pages},
+                                     "reached": reached[0], "position": reached[1], "rereading": bool(reached[2])}
+                session = self.clock_snapshot(db, scope)
+                last = db.execute("SELECT doc FROM resume WHERE path = ?", (scope,)).fetchone()
+            collection_id = entries[0]["path"] if kind == "file" else "group:" + hashlib.sha256(
+                json.dumps([title, [entry["id"] for entry in entries]], ensure_ascii=False,
+                           separators=(",", ":")).encode()).hexdigest()
+            resume = next((entry["id"] for (doc, _, _), entry in zip(decks, entries)
+                           if last and doc == last[0]), entries[0]["id"])
+            state["collections"][collection_id] = {
+                "path": collection_id, "kind": kind, "title": title, "originalTitle": title,
+                "entries": entries, "touched": int(time.time() * 1000), "resume": resume,
+            }
+            state["scopes"][collection_id] = {
+                "docs": readings, "epoch": 0,
+                "intervals": [[0, session["elapsed"]]] if session["elapsed"] else [],
+            }
+            metadata = json.dumps({"format": "folio-web-library", "version": 1, "state": state,
+                                   "files": descriptors}, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(metadata) > 32 * 1024 * 1024:
+                raise ValueError("This collection contains too many annotations for one transfer.")
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as staged:
+                path = Path(staged.name)
+                try:
+                    staged.write(len(metadata).to_bytes(4, "big"))
+                    staged.write(metadata)
+                    payload.seek(0)
+                    shutil.copyfileobj(payload, staged)
+                    staged.close()
+                    path.replace(target)
+                finally:
+                    path.unlink(missing_ok=True)
+        return True
 
     def metadata(self, doc_id, scope=None):
         pdf, _ = self.pdf(doc_id)

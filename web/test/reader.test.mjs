@@ -36,11 +36,20 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "error" || message.type() === "warning") console.log("Browser:", message.text());
+    });
     await page.goto(url);
     const picker = page.waitForEvent("filechooser");
     await page.locator("#openFile").click();
     await (await picker).setFiles(["demo-01.pdf", "demo-02.pdf"].map(name => join(samples, name)));
-    await page.locator(".sheet-face[data-ready=true] img").first().waitFor();
+    try {
+      await page.locator(".sheet-face[data-ready=true] img").first().waitFor({timeout: 15000});
+    } catch (error) {
+      console.log("Page errors:", errors);
+      console.log("Reader:", (await page.locator("body").innerText()).slice(-1800));
+      throw error;
+    }
     assert.equal(await page.locator("#deckList [data-deck]").count(), 2);
     const id = () => page.locator(".sheet[data-page]").first().getAttribute("data-page");
     assert.equal(await id(), "1");
@@ -56,7 +65,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const word = await page.locator(".sheet-face[data-ready=true] .word").first().textContent();
     await page.locator("#findButton").click();
     await page.locator("#findInput").fill(word);
-    await page.waitForFunction(() => /\d+ of \d+/.test(document.getElementById("findStatus").textContent));
+    await page.waitForFunction(() => /\d+ \/ \d+/.test(document.getElementById("findStatus").textContent));
     await page.locator("#findClose").click();
     await page.locator("#nearbyButton").click();
     const download = page.waitForEvent("download");

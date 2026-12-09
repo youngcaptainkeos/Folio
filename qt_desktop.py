@@ -171,10 +171,11 @@ class DesktopWindows(QObject):
         path, _ = QFileDialog.getOpenFileName(parent, "Open a document", "", "Study documents (*.pdf *.ppt *.pptx)")
         return path or None
 
-    def export_path(self, key, title):
+    def export_path(self, key, title, web=False):
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title).strip(" .") or "Folio"
-        path, _ = QFileDialog.getSaveFileName(self.windows[key], "Export study notes",
-                                              name + " — Study notes.md", "Markdown (*.md)")
+        dialog, suffix, filters = ("Export for Folio Web", ".folio", "Folio transfer (*.folio)") if web else (
+            "Export study notes", " — Study notes.md", "Markdown (*.md)")
+        path, _ = QFileDialog.getSaveFileName(self.windows[key], dialog, name + suffix, filters)
         return path or None
 
     def mark_started(self, key):
@@ -224,6 +225,11 @@ class QtReader(LocalReader):
             return True
         if method == "choose":
             return desktop.invoke(desktop.choose, window, args[0])
+        if method == "exportWeb":
+            target = desktop.invoke(desktop.export_path, window, args[0], True)
+            if target:
+                self.study.export_web(target, *args)
+            return bool(target)
         if method == "export":
             title, content = args
             target = desktop.invoke(desktop.export_path, window, title)
