@@ -709,10 +709,11 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
 .draw-tools { position:relative; z-index:5; display:flex; flex:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; padding:6px 10px; background:var(--surface); border-bottom:1px solid var(--line); }
 .draw-tool-options { display:flex; align-items:center; gap:4px; }
 .draw-tools .button { min-height:30px; padding-inline:8px; font-size:12px; }
-.draw-tools .button[aria-pressed="true"] { color:var(--accent-ink); background:var(--accent); }
+.draw-tool-options .icon[aria-pressed="true"] { color:var(--accent-ink); background:var(--accent); }
 .draw-color { width:24px; height:24px; padding:0; border:2px solid var(--surface); border-radius:50%; background:var(--draw-ink); }
 .draw-color[aria-pressed="true"] { outline:2px solid var(--focus); }
-.draw-color[data-ink="adaptive"] { background:linear-gradient(135deg,#fff 50%,#171717 50%); }
+#drawSize { width:clamp(67px, 11vw, 112px); accent-color:var(--accent); }
+.draw-tool-options .icon { min-height:32px; }
 [data-ink="blue"] { --draw-ink:#3478ef; }
 [data-ink="red"] { --draw-ink:#e54b58; }
 [data-ink="gold"] { --draw-ink:#edaa20; }
@@ -721,11 +722,19 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
 .draw-ink[data-ink="blue"] { --draw-ink:#3478ef; }
 .draw-ink[data-ink="red"] { --draw-ink:#e54b58; }
 .draw-ink[data-ink="gold"] { --draw-ink:#edaa20; }
+[data-ink="lime"],.draw-ink[data-ink="lime"] { --draw-ink:#a8bc56; }
+[data-ink="violet"],.draw-ink[data-ink="violet"] { --draw-ink:#ad88d7; }
+[data-ink="aqua"],.draw-ink[data-ink="aqua"] { --draw-ink:#61b5b5; }
+[data-ink="amber"],.draw-ink[data-ink="amber"] { --draw-ink:#cb9c50; }
+:root[data-theme="light"] [data-ink="lime"] { --draw-ink:#45328f; }
+:root[data-theme="light"] [data-ink="violet"] { --draw-ink:#649131; }
+:root[data-theme="light"] [data-ink="aqua"] { --draw-ink:#8f3232; }
+:root[data-theme="light"] [data-ink="amber"] { --draw-ink:#2c5595; }
 .draw-layer { position:absolute; inset:0; pointer-events:none; width:100%; height:100%; }
-.draw-layer .pen-outline { stroke:var(--ink-outline); stroke-width:6.5; }
-.draw-layer .pen-stroke { stroke:var(--draw-ink); stroke-width:4; }
-.draw-layer .highlighter-outline { stroke:var(--ink-outline); stroke-width:20; opacity:.32; }
-.draw-layer .highlighter-stroke { stroke:var(--draw-ink); stroke-width:16; opacity:.38; }
+.draw-layer .pen-outline { stroke:var(--ink-outline); stroke-width:calc(var(--stroke-size) + .8); opacity:.28; }
+.draw-layer .pen-stroke { stroke:var(--draw-ink); stroke-width:var(--stroke-size); }
+.draw-layer .highlighter-outline { stroke:var(--ink-outline); stroke-width:calc(var(--stroke-size) + 1.5); opacity:.16; }
+.draw-layer .highlighter-stroke { stroke:var(--draw-ink); stroke-width:var(--stroke-size); opacity:.38; }
 .reading-text-view .draw-layer { display:none; }
 #pages.drawing .sheet-face { cursor:crosshair; }
 #pages.drawing-hands .sheet-face { touch-action:none; }
@@ -743,5 +752,19 @@ html[data-theme-wave]::view-transition-new(root) { animation:theme-wave 650ms cu
 
 .mark.plain-highlight, #pages.drawing .mark { pointer-events:none; }
 
-.draw-layer .eraser-preview { stroke:var(--ink-outline); stroke-width:28; opacity:.58; stroke-dasharray:2 5; }
+.draw-layer .eraser-preview { stroke:var(--ink-outline); stroke-width:var(--stroke-size); opacity:.52; stroke-dasharray:2 5; }
 .draw-settings select { background:var(--raised); border:1px solid var(--line); border-radius:7px; padding:7px; }
+
+
+.toolbar.drawing-inline,.toolbar.drawing-inline .tools-right { flex-wrap:nowrap; }
+.toolbar .inline-draw-tools { flex-wrap:nowrap; gap:4px; padding:0 4px; border:0; }
+.inline-draw-tools .icon { width:30px; min-height:30px; }
+.inline-draw-tools .draw-tool-options { gap:2px; }
+.inline-draw-tools #drawSize { width:clamp(48px, 6vw, 90px); }
+.inline-draw-tools .draw-settings { inset-block-start:calc(100% + 8px); }
+@media(max-width:1100px) {
+  .toolbar.drawing-inline :is(#bookmarkPage,#findButton,#zoomOut,#fit,#zoomIn,#paper,#notesButton) { display:none; }
+}
+@media(max-width:760px) {
+  .toolbar.drawing-inline :is(#focusTimerWidget,#pauseStudy,#readingBack,#newWindow) { display:none; }
+}

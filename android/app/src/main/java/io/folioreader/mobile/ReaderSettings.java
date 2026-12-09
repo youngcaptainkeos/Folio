@@ -40,6 +40,8 @@ final class ReaderSettings {
     private final String initialTheme;
     private final String initialMode;
     private final int initialZoom;
+    private final boolean initialHighlights;
+    private boolean highlights;
     private int theme;
     private int mode;
     private int zoom;
@@ -56,6 +58,7 @@ final class ReaderSettings {
         initialTheme = settings.getString("palette", "vscode-2026");
         initialMode = settings.getString("mode", "dark");
         initialZoom = defaultZoomIndex(settings);
+        initialHighlights = highlights = settings.getBoolean("highlightsInNotes", false);
         theme = Math.max(0, themeIds.indexOf(initialTheme));
         mode = Math.max(0, Arrays.asList(MODE_IDS).indexOf(initialMode));
         zoom = initialZoom;
@@ -72,9 +75,10 @@ final class ReaderSettings {
         draw();
         dialog.setOnDismissListener(ignored -> {
             String selectedTheme = themeIds.isEmpty() ? initialTheme : themeIds.get(theme);
-            if (initialTheme.equals(selectedTheme) && initialMode.equals(MODE_IDS[mode]) && initialZoom == zoom) return;
+            if (initialTheme.equals(selectedTheme) && initialMode.equals(MODE_IDS[mode]) && initialZoom == zoom
+                    && initialHighlights == highlights) return;
             settings.edit().putString("palette", selectedTheme).putString("mode", MODE_IDS[mode])
-                    .putInt("defaultZoom", zoom).apply();
+                    .putInt("defaultZoom", zoom).putBoolean("highlightsInNotes", highlights).apply();
             onChanged.run();
         });
         dialog.show();
@@ -102,6 +106,14 @@ final class ReaderSettings {
         LinearLayout reading = card(content, "Reading");
         addRow(reading, "Default zoom", ZOOM_LABELS[zoom], null,
                 () -> choose("Default zoom", ZOOM_LABELS, zoom, index -> zoom = index));
+        android.widget.Switch showHighlights = new android.widget.Switch(activity);
+        showHighlights.setText("Add highlights to notes margin");
+        showHighlights.setTextColor(style.color("ink"));
+        showHighlights.setMinHeight(style.dp(48));
+        showHighlights.setChecked(highlights);
+        showHighlights.setOnCheckedChangeListener((view, checked) -> highlights = checked);
+        reading.addView(showHighlights);
+
         View done = style.button("Done", true, dialog::dismiss);
         LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(-1, -2);
         doneParams.topMargin = style.dp(12);

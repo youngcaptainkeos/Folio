@@ -12,7 +12,7 @@ const samples = fileURLToPath(new URL("../../ui/", import.meta.url));
 const types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
   ".pdf": "application/pdf", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json"};
 
-test("reads local decks, saves study state, and transfers an offline collection", {timeout: 150000}, async () => {
+test("reads local decks, saves study state, and transfers an offline collection", {timeout: 180000}, async () => {
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -121,6 +121,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
       await page.mouse.up();
     };
     const penStrokes = face.locator(".pen-stroke");
+    assert.equal(await page.locator("#drawTools").evaluate(tools => Boolean(tools.closest(".toolbar"))), true);
     await page.locator("#drawSettingsToggle").click();
     await page.locator("#handsDrawing").uncheck();
     await page.locator("#closeDrawSettings").click();
@@ -129,9 +130,19 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#drawSettingsToggle").click();
     await page.locator("#handsDrawing").check();
     await page.locator("#closeDrawSettings").click();
-    await page.getByRole("button", {name:"Blue", exact:true}).click();
+    const lime = page.locator("#drawTools [data-ink=lime]");
+    const darkInk = await lime.evaluate(swatch => getComputedStyle(swatch).backgroundColor);
+    await page.locator("#theme").click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+    assert.notEqual(await lime.evaluate(swatch => getComputedStyle(swatch).backgroundColor), darkInk);
+    await page.locator("#theme").click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    await lime.click();
+    await page.locator("#drawSize").press("ArrowRight");
     await drawGesture(.25, .4, .75);
     assert.equal(await penStrokes.count(), 1);
+    assert.match(await penStrokes.first().getAttribute("d"), /Q/);
+    assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 5);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await drawGesture(.5, .4);
     assert.equal(await penStrokes.count(), 2);
@@ -153,11 +164,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#highlight").click();
     await page.locator("#notesButton").click();
     assert.equal(await page.locator("#noteList .add-body").count(), 0);
-    await page.locator("#drawToggle").click();
-    await page.locator("#drawSettingsToggle").click();
+    await page.locator("#settingsButton").click();
     await page.locator("#highlightsInNotes").check();
+    await page.locator("#settingsDone").click();
     assert.equal(await page.locator("#noteList .add-body").count(), 2);
-    await page.locator("#closeDrawSettings").click();
+    await page.locator("#drawToggle").click();
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     const eraseText = async () => {
       const box = await textHighlight.boundingBox();
@@ -172,6 +183,27 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.equal(await textHighlight.count(), 0);
     await page.locator("#closeDraw").click();
     await page.locator("#closeNotes").click();
+    const highlightWords = face.locator(".word");
+    const wordCenter = async index => {
+      const box = await highlightWords.nth(index).boundingBox();
+      return {x:box.x + box.width / 2, y:box.y + box.height / 2};
+    };
+    const dragWords = async (first, last) => {
+      const a = await wordCenter(first), b = await wordCenter(last);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, {steps:8});
+      await page.mouse.up();
+    };
+    await dragWords(0, 1);
+    await page.locator("#highlight").click();
+    const markId = await face.locator(".mark.selected").first().getAttribute("data-mark");
+    await dragWords(1, 2);
+    const over = await wordCenter(1);
+    await page.mouse.click(over.x, over.y, {button:"right"});
+    await page.locator("#unhighlight").click();
+    const partial = await face.locator('.mark[data-mark="' + markId + '"]').boundingBox();
+    assert.ok(partial && partial.x + partial.width < over.x, "part of a highlight outside the selection survives");
     const word = await page.locator(".sheet-face[data-ready=true] .word").first().textContent();
     await page.locator("#findButton").click();
     await page.locator("#findInput").fill(word);
@@ -257,7 +289,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     assert.ok(Object.values(restored.bookmarks).includes("Review this slide"));
     assert.ok(restored.notes.some(note => note.body === "A note stored only in this browser"));
-    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.ink === "blue"));
+    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.ink === "lime" && note.stroke.size === 5));
     assert.ok(restored.notes.some(note => note.stroke?.tool === "highlighter"));
     assert.equal(await mobile.locator(".pen-stroke").count(), 1);
     assert.ok(Object.values(restored.pages).some(([, done]) => done));

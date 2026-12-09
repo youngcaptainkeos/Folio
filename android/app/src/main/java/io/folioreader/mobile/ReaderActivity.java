@@ -35,6 +35,7 @@ import android.widget.ProgressBar;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -90,7 +91,7 @@ public final class ReaderActivity extends Activity {
     private TextView progressText;
     private ProgressBar readingProgress;
     private boolean drawActive;
-    private String drawTool = "pen", drawInk = "adaptive";
+    private String drawTool = "pen", drawInk = "lime";
     private LinearLayout drawBar;
     private Button undoInk;
     private Button markRead;
@@ -958,11 +959,12 @@ public final class ReaderActivity extends Activity {
         JSONArray bookmark = item.state.optJSONObject("bookmarks").optJSONArray(String.valueOf(number));
         List<JSONObject> notes = notesForPage(item, number);
         page.setNotes(notes);
+        page.inkTheme(style.light);
         if (drawActive && !readingOnly) {
             String tool = drawTool, ink = drawInk;
-            page.drawing(settings.getBoolean("handsDrawing", true), tool, ink,
-                    points -> finishDrawing(deck, number, tool, ink, points));
-        } else page.drawing(false, null, null, null);
+            page.drawing(settings.getBoolean("handsDrawing", true), tool, ink, () -> brushSize(tool),
+                    (points, size) -> finishDrawing(deck, number, tool, ink, points, size));
+        } else page.drawing(false, null, null, null, null);
         page.setOnClickListener(view -> {
             focusedPosition = PdfDeckSequence.position(deck, number);
             selectVisiblePage(focusedPosition);
@@ -1161,31 +1163,52 @@ public final class ReaderActivity extends Activity {
     private void buildDrawBar() {
         drawBar.removeAllViews();
         LinearLayout tools = new LinearLayout(this);
-        String[][] options = {{"pen", "Pen"}, {"highlighter", "Highlighter"},
-                {"text", "Highlight text"}, {"eraser", "Eraser"}};
-        for (String[] option : options) {
-            Button button = style.button(option[1], drawTool.equals(option[0]), () -> {
-                drawTool = option[0];
-                configureDrawing();
-            });
-            button.setTextSize(11);
-            button.setPadding(dp(3), dp(5), dp(3), dp(5));
-            addDockAction(tools, button);
-        }
+        addDrawTool(tools, "pen", "Pen", R.drawable.ic_draw_pen);
+        addDrawTool(tools, "highlighter", "Highlighter", R.drawable.ic_draw_marker);
+        addDrawTool(tools, "text", "Highlight text", R.drawable.ic_draw_text);
+        addDrawTool(tools, "eraser", "Eraser", R.drawable.ic_draw_eraser);
+        SeekBar size = new SeekBar(this);
+        size.setMin("eraser".equals(drawTool) ? 8 : 1);
+        size.setMax(64);
+        size.setEnabled(!"text".equals(drawTool));
+        size.setProgress(brushSize(drawTool));
+        size.setContentDescription("Brush size");
+        size.setTooltipText("Brush size");
+        android.content.res.ColorStateList accent = android.content.res.ColorStateList.valueOf(style.color("accent"));
+        size.setThumbTintList(accent);
+        size.setProgressTintList(accent);
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                if (user) settings.edit().putInt("drawSize_" + drawTool, value).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        tools.addView(size, new LinearLayout.LayoutParams(0, dp(48), 2));
         drawBar.addView(tools);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        String[][] colors = {{"adaptive", "Black or white"}, {"blue", "Blue"}, {"red", "Red"}, {"gold", "Gold"}};
+        String[][] colors = {{"lime", "Lime", "Indigo"}, {"violet", "Violet", "Leaf green"},
+                {"aqua", "Aqua", "Brick red"}, {"amber", "Amber", "Cobalt"}};
         for (String[] color : colors) {
-            Button swatch = style.button(drawInk.equals(color[0]) ? "✓" : "●", false, () -> {
+            ImageButton swatch = new ImageButton(this);
+            boolean selected = drawInk.equals(color[0]);
+            String name = color[style.light ? 2 : 1];
+            swatch.setContentDescription(name + (selected ? ", selected" : ""));
+            swatch.setTooltipText(name);
+            swatch.setBackground(style.surface("surface", null, 8));
+            android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+            circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            circle.setSize(dp(23), dp(23));
+            circle.setColor(SlideInk.color(color[0], style.light));
+            if (selected) circle.setStroke(dp(2), style.color("ink"));
+            swatch.setImageDrawable(circle);
+            swatch.setOnClickListener(view -> {
                 drawInk = color[0];
                 configureDrawing();
             });
-            swatch.setContentDescription(color[1] + (drawInk.equals(color[0]) ? ", selected" : ""));
-            swatch.setTextColor("adaptive".equals(color[0]) ? style.color("ink") : SlideInk.color(color[0]));
-            swatch.setPadding(0, 0, 0, 0);
-            addDockAction(actions, swatch);
+            actions.addView(swatch, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
         undoInk = chrome.action("Undo", this::undoDrawing);
         undoInk.setContentDescription("Undo drawing on this slide");
@@ -1197,12 +1220,31 @@ public final class ReaderActivity extends Activity {
         drawBar.addView(actions);
     }
 
+    private int brushSize(String tool) {
+        return settings.getInt("drawSize_" + tool, SlideInk.defaultSize(tool));
+    }
+
+    private void addDrawTool(LinearLayout tools, String tool, String label, int drawable) {
+        ImageButton button = new ImageButton(this);
+        boolean selected = drawTool.equals(tool);
+        button.setImageResource(drawable);
+        button.setColorFilter(style.color(selected ? "accent-ink" : "ink"));
+        button.setBackground(style.surface(selected ? "accent" : "surface", null, 8));
+        button.setContentDescription(label);
+        button.setTooltipText(label);
+        button.setSelected(selected);
+        button.setOnClickListener(view -> {
+            drawTool = tool;
+            configureDrawing();
+        });
+        tools.addView(button, new LinearLayout.LayoutParams(0, dp(48), 1));
+    }
+
     private void showDrawingSettings() {
         LinearLayout content = column();
         content.setPadding(dp(16), 0, dp(16), dp(8));
         addDrawingSwitch(content, "Hands drawing", "handsDrawing", true);
         addSpaced(content, style.text("A stylus can always draw.", 12, "muted", false), 3);
-        addDrawingSwitch(content, "Add highlights to notes margin", "highlightsInNotes", false);
         addDrawingSwitch(content, "Erase text highlights", "eraseTextHighlights", false);
         addDrawingSwitch(content, "Object eraser", "objectEraser", false);
         addSpaced(content, style.text("Turn off to erase only the part of a stroke you touch.", 12, "muted", false), 4);
@@ -1252,7 +1294,7 @@ public final class ReaderActivity extends Activity {
         } catch (Exception error) { showError(error); }
     }
 
-    private void finishDrawing(PdfDeckSequence.Deck deck, int page, String tool, String ink, List<PointF> points) {
+    private void finishDrawing(PdfDeckSequence.Deck deck, int page, String tool, String ink, List<PointF> points, int size) {
         focusedPosition = PdfDeckSequence.position(deck, page);
         selectVisiblePage(focusedPosition);
         if ("text".equals(tool)) {
@@ -1273,11 +1315,11 @@ public final class ReaderActivity extends Activity {
                 }
             });
         } else if ("eraser".equals(tool)) {
-            eraseDrawing(deck.document, page, deck.ratios[page - 1], points);
+            eraseDrawing(deck.document, page, deck.ratios[page - 1], points, size);
         } else {
             try {
                 JSONObject stroke = new JSONObject().put("tool", tool).put("ink", ink)
-                        .put("points", SlideInk.encode(points));
+                        .put("points", SlideInk.encode(points)).put("size", size);
                 saveDrawing(deck.document, page, "", new JSONArray(), ink, stroke);
             } catch (Exception error) { showError(error); }
         }
@@ -1297,13 +1339,14 @@ public final class ReaderActivity extends Activity {
         } catch (Exception error) { showError(error); }
     }
 
-    private void eraseDrawing(StudyLibrary.Document item, int page, float aspect, List<PointF> trail) {
+    private void eraseDrawing(StudyLibrary.Document item, int page, float aspect, List<PointF> trail, int size) {
         if (busy) return;
-        Predicate<PointF> erased = SlideInk.eraser(trail, aspect);
+        float radius = size / 2000f;
+        Predicate<PointF> erased = SlideInk.eraser(trail, aspect, radius);
         boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", false);
         boolean whole = settings.getBoolean("objectEraser", false);
         List<PointF> sweep = new ArrayList<>();
-        if (eraseHighlights) SlideInk.sample(trail, aspect, sweep::add);
+        if (eraseHighlights) SlideInk.sample(trail, aspect, radius / 2, sweep::add);
         try {
             JSONObject previous = item.state.getJSONObject("notes");
             JSONObject next = new JSONObject(previous.toString());
@@ -1312,9 +1355,11 @@ public final class ReaderActivity extends Activity {
                 String id = note.getString("id");
                 JSONObject stroke = note.optJSONObject("stroke");
                 if (stroke == null) {
-                    if (eraseHighlights && !note.optBoolean("annotate") && note.optString("body").isEmpty()
-                            && !note.has("image") && sweep.stream().anyMatch(p -> hitsHighlight(note, p))) {
-                        next.remove(id);
+                    if (eraseHighlights && !note.has("image")
+                            && sweep.stream().anyMatch(p -> hitsHighlight(note, p, aspect, radius))) {
+                        if (note.optBoolean("annotate") || !note.optString("body").isEmpty()) {
+                            next.getJSONObject(id).put("rects", new JSONArray());
+                        } else next.remove(id);
                         changed = true;
                     }
                     continue;
@@ -1322,7 +1367,7 @@ public final class ReaderActivity extends Activity {
                 List<List<PointF>> pieces = new ArrayList<>();
                 List<PointF> remaining = new ArrayList<>();
                 boolean[] hit = {false};
-                SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), aspect, point -> {
+                SlideInk.sample(SlideInk.decode(stroke.optJSONArray("points")), aspect, radius / 2, point -> {
                     if (erased.test(point)) {
                         hit[0] = true;
                         if (!remaining.isEmpty()) pieces.add(new ArrayList<>(remaining));
@@ -1362,15 +1407,16 @@ public final class ReaderActivity extends Activity {
         } catch (Exception error) { showError(error); }
     }
 
-    private boolean hitsHighlight(JSONObject note, PointF point) {
+    private boolean hitsHighlight(JSONObject note, PointF point, float aspect, float radius) {
         JSONArray rects = note.optJSONArray("rects");
         if (rects == null) return false;
         for (int i = 0; i < rects.length(); i++) {
             JSONArray rect = rects.optJSONArray(i);
             if (rect == null) continue;
             double x = rect.optDouble(0), y = rect.optDouble(1);
-            if (point.x >= x && point.x <= x + rect.optDouble(2)
-                    && point.y >= y && point.y <= y + rect.optDouble(3)) return true;
+            double dx = Math.max(0, Math.max(x - point.x, point.x - x - rect.optDouble(2)));
+            double dy = Math.max(0, Math.max(y - point.y, point.y - y - rect.optDouble(3)));
+            if (Math.hypot(dx, dy * aspect) <= radius) return true;
         }
         return false;
     }

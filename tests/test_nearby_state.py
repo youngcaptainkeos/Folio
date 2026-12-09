@@ -26,7 +26,7 @@ class NearbyStateTest(unittest.TestCase):
         self.assertEqual(clean["notes"]["new"]["image"], image)
 
     def test_keeps_drawing_and_text_highlight_through_state_validation(self):
-        stroke = {"tool": "pen", "ink": "blue", "points": [[0.2, 0.3], [0.8, 0.6]]}
+        stroke = {"tool": "pen", "ink": "lime", "size": 11, "points": [[0.2, 0.3], [0.8, 0.6]]}
         notes = {"stroke": {"id": "stroke", "page": 1, "stroke": stroke, "annotate": False},
                  "text": {"id": "text", "page": 1, "ink": "gold", "quote": "Text",
                           "rects": [[0.2, 0.3, 0.1, 0.04]], "annotate": False}}

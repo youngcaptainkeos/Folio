@@ -37,6 +37,10 @@ const icons = {
   fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   exitFullscreen: '<path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  inkPen: '<path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-9 4 4"/>',
+  inkMarker: '<path d="m12 4 8 8-7 7-8-8Zm-7 7-2 6 4 4 6-2M13 6l5 5"/>',
+  inkText: '<path d="M5 7V4h14v3M12 4v12m-3 0h6M4 21h16"/>',
+  inkEraser: '<path d="m14 4 6 6-9 9H7l-4-4 9-11Zm-7 7 7 6m-3 2h10"/>',
   undo: '<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10"/>',
   rename: '<path d="m14 5 5 5M4 20l4-1 12-12-4-4L4 15Z"/>',
   maximize: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
@@ -108,7 +112,7 @@ function call(method, ...args) {
 }
 
 let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single", handsDrawing:true, highlightsInNotes:false, eraserMode:"normal", eraseTextHighlights:false};
-let drawOpen = false, drawTool = "pen", drawInk = "adaptive", activeInk;
+let drawOpen = false, drawTool = "pen", drawInk = "lime", activeInk;
 let showOriginalPdf = false;
 let guidedTour = null;
 let collection, recent = [], current = null;
@@ -196,6 +200,11 @@ function appearance() {
   const darkPaper = settings.paper ?? dark;
   $("pages").classList.toggle("dark-paper", darkPaper);
   $("paper").setAttribute("aria-pressed", darkPaper);
+  $("drawTools").querySelectorAll("button[data-ink]").forEach(button => {
+    const name = drawColorNames[button.dataset.ink][dark ? 0 : 1];
+    button.title = name;
+    button.setAttribute("aria-label", name);
+  });
 }
 
 function themeSwatches(palette) {
@@ -2239,7 +2248,14 @@ $("findInput").addEventListener("keydown", event => {
 });
 
 const svgNamespace = "http://www.w3.org/2000/svg";
-const drawInks = ["adaptive", "blue", "red", "gold"];
+const drawInks = ["adaptive", "blue", "red", "gold", "lime", "violet", "aqua", "amber"];
+const drawSizes = {pen:4, highlighter:16, eraser:28};
+const drawColorNames = {lime:["Lime","Indigo"], violet:["Violet","Leaf green"],
+  aqua:["Aqua","Brick red"], amber:["Amber","Cobalt"]};
+
+function inkSize(stroke) {
+  return Number.isInteger(stroke.size) ? between(stroke.size, 1, 64) : drawSizes[stroke.tool] || drawSizes.pen;
+}
 
 function noteInMargin(note) {
   return !note.stroke && (note.annotate || note.body || note.image || settings.highlightsInNotes);
@@ -2270,9 +2286,20 @@ function setDrawing(active) {
     setDrawSettings(false);
   }
   drawOpen = active;
+  placeDrawTools();
   $("drawToggle").setAttribute("aria-expanded", active);
   $("drawTools").hidden = !active;
   syncDrawingControls();
+}
+
+function placeDrawTools() {
+  const tools = $("drawTools");
+  const toggle = $("drawToggle");
+  const inline = !phoneViewport?.matches;
+  if (inline && tools.previousElementSibling !== toggle) toggle.after(tools);
+  if (!inline && tools.nextElementSibling !== $("findBar")) $("findBar").before(tools);
+  tools.classList.toggle("inline-draw-tools", inline);
+  toggle.closest(".toolbar").classList.toggle("drawing-inline", inline && drawOpen);
 }
 
 function syncDrawingControls() {
@@ -2282,6 +2309,11 @@ function syncDrawingControls() {
   $("eraserMode").value = settings.eraserMode;
   $("eraseTextHighlights").checked = settings.eraseTextHighlights;
   $("highlightsInNotes").checked = settings.highlightsInNotes;
+  const size = $("drawSize");
+  size.disabled = drawTool === "text";
+  size.min = drawTool === "eraser" ? 8 : 1;
+  size.value = settings.drawSizes?.[drawTool] ?? drawSizes[drawTool] ?? drawSizes.pen;
+  size.setAttribute("aria-valuetext", size.value + " of 64");
   $("undoDrawing").disabled = !drawingOnPage();
   $("drawTools").querySelectorAll("[data-draw-tool],button[data-ink]").forEach(button => {
     button.setAttribute("aria-pressed", button.dataset.drawTool === drawTool || button.dataset.ink === drawInk);
@@ -2326,9 +2358,12 @@ function paintInk(sheet, stroke, group) {
   }
   // Reattach the preview if an annotation refresh rebuilt the overlay mid-stroke.
   if (group.parentNode !== layer) layer.append(group);
-  const points = stroke.points.length === 1 ? [stroke.points[0], stroke.points[0]] : stroke.points;
-  const path = points.map(([x,y], index) => (index ? "L" : "M") +
-    (x * 1000).toFixed(2) + " " + (y * height).toFixed(2)).join("");
+  group.style.setProperty("--stroke-size", inkSize(stroke));
+  const position = ([x,y]) => (x * 1000).toFixed(2) + " " + (y * height).toFixed(2);
+  let path = "M" + position(stroke.points[0]);
+  inkSegments(stroke.points, (start, control, end) => {
+    path += control ? "Q" + position(control) + " " + position(end) : "L" + position(end);
+  });
   for (const part of group.children) part.setAttribute("d", path);
   return group;
 }
@@ -2350,27 +2385,48 @@ function updateInk(event) {
     return;
   }
   const points = stroke.points;
-  const point = inkPoint(sheet.firstElementChild, event);
-  const [x,y] = points[points.length - 1];
-  if (Math.hypot(point[0] - x, point[1] - y) < .0005 || points.length >= 4000) return;
-  points.push(point);
-  activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
+  const events = event.getCoalescedEvents?.() || [];
+  let changed = false;
+  for (const sample of [...events, event]) {
+    if (points.length >= 4000) break;
+    const point = inkPoint(sheet.firstElementChild, sample);
+    const [x,y] = points[points.length - 1];
+    if (Math.hypot(point[0] - x, point[1] - y) < .0005) continue;
+    points.push(point);
+    changed = true;
+  }
+  if (changed) activeInk.preview = paintInk(sheet, stroke, activeInk.preview);
+}
+
+function inkSegments(points, visit) {
+  let start = points[0];
+  for (let index = 1; index < points.length - 1; index++) {
+    const control = points[index];
+    const [x,y] = points[index + 1];
+    const end = [(control[0] + x) / 2, (control[1] + y) / 2];
+    visit(start, control, end);
+    start = end;
+  }
+  visit(start, null, points[points.length - 1]);
 }
 
 function sampleInk(points, aspect, step, visit) {
+  const distance = ([x,y], [otherX,otherY]) => Math.hypot(x - otherX, (y - otherY) * aspect);
   visit(points[0]);
-  for (let index = 1; index < points.length; index++) {
-    const [x,y] = points[index - 1];
-    const [endX,endY] = points[index];
-    const steps = Math.ceil(Math.hypot(endX - x, (endY - y) * aspect) / step);
+  inkSegments(points, (start, control, end) => {
+    const length = control ? distance(start, control) + distance(control, end) : distance(start, end);
+    const steps = Math.ceil(length / step);
     for (let part = 1; part <= steps; part++) {
-      visit([x + (endX - x) * part / steps, y + (endY - y) * part / steps]);
+      const t = part / steps;
+      const u = 1 - t;
+      visit(start.map((value, i) => control
+        ? u * u * value + 2 * t * u * control[i] + t * t * end[i]
+        : u * value + t * end[i]));
     }
-  }
+  });
 }
 
-function makeInkEraser(points, aspect) {
-  const radius = .014;
+function makeInkEraser(points, aspect, radius) {
   const cells = new Map();
   const key = (x,y) => x + "," + y;
   sampleInk(points, aspect, radius / 2, ([x,y]) => {
@@ -2388,29 +2444,31 @@ function makeInkEraser(points, aspect) {
   };
 }
 
-function eraseInk(doc, sheet, points) {
+function eraseInk(doc, sheet, {points, size}) {
   const bounds = sheet.firstElementChild.getBoundingClientRect();
   const aspect = bounds.height / bounds.width;
-  const isErased = makeInkEraser(points, aspect);
+  const radius = size / 2000;
+  const isErased = makeInkEraser(points, aspect, radius);
   const next = [];
   for (const note of doc.notes) {
-    const erasableHighlight = settings.eraseTextHighlights && note.rects.length && !note.annotate && !note.body && !note.image;
+    const erasableHighlight = settings.eraseTextHighlights && overlapsHighlight(note, sheet);
     if (note.page !== Number(sheet.dataset.page) || (!note.stroke && !erasableHighlight)) {
       next.push(note);
       continue;
     }
     if (!note.stroke) {
       let hit = false;
-      sampleInk(points, aspect, .007, ([x,y]) => {
-        if (note.rects.some(([l,t,w,h]) => x >= l && x <= l+w && y >= t && y <= t+h)) hit = true;
+      sampleInk(points, aspect, radius / 2, ([x,y]) => {
+        if (note.rects.some(([l,t,w,h]) => Math.hypot(
+          Math.max(l - x, x - l - w, 0), Math.max(t - y, y - t - h, 0) * aspect) <= radius)) hit = true;
       });
-      if (hit) save("delete_note", doc.id, note.id);
-      else next.push(note);
+      const remaining = hit ? saveRemainingHighlight(doc, note, []) : note;
+      if (remaining) next.push(remaining);
       continue;
     }
     const pieces = [];
     let hit = false, piece = [];
-    sampleInk(note.stroke.points, aspect, .007, point => {
+    sampleInk(note.stroke.points, aspect, radius / 2, point => {
       if (isErased(point)) {
         hit = true;
         if (piece.length) pieces.push(piece);
@@ -2453,7 +2511,7 @@ function finishInk(keep) {
     if (text && selection) {
       addNote(false, false, {...selection, ink:stroke.ink});
     } else if (stroke.tool === "eraser") {
-      eraseInk(doc, sheet, stroke.points);
+      eraseInk(doc, sheet, stroke);
     } else if (!text) {
       const note = {id:annotationId(), page:Number(sheet.dataset.page), stroke,
         quote:"", body:"", rects:[], color:"amber", annotate:false};
@@ -2492,7 +2550,8 @@ $("pages").addEventListener("pointerdown", event => {
   event.stopImmediatePropagation();
   clearSelection();
   activate(doc, Number(sheet.dataset.page));
-  const stroke = {tool:drawTool, ink:drawInk, points:[inkPoint(face, event)]};
+  const stroke = {tool:drawTool, ink:drawInk, size:Number($("drawSize").value),
+    points:[inkPoint(face, event)]};
   const index = word ? Number(word.dataset.word) : null;
   const text = word ? {sheet, doc, layer:word.parentElement, start:index, end:index} : null;
   activeInk = {doc, sheet, stroke, text, pointer:event.pointerId, pointerType:event.pointerType};
@@ -2522,6 +2581,12 @@ $("closeDrawSettings").onclick = () => {
   setDrawSettings(false);
   $("drawSettingsToggle").focus({preventScroll:true});
 };
+$("drawSize").oninput = event => {
+  const size = Number(event.target.value);
+  settings.drawSizes = {...settings.drawSizes, [drawTool]:size};
+  event.target.setAttribute("aria-valuetext", size + " of 64");
+};
+$("drawSize").onchange = () => preference("drawSizes", settings.drawSizes);
 $("eraseTextHighlights").onchange = event => preference("eraseTextHighlights", event.target.checked);
 $("eraserMode").onchange = event => preference("eraserMode", event.target.value);
 $("handsDrawing").onchange = event => {
@@ -2650,6 +2715,56 @@ function selectWords(state) {
           rects:[...lines.values()].map(([x,y,r,b]) => [x,y,r-x,b-y])};
 }
 
+function overlapsHighlight(note, sheet) {
+  return note.page === Number(sheet.dataset.page) && !note.image && !note.stroke && note.rects.length;
+}
+
+function rectangleOverlap([x,y,w,h], [left,top,width,height]) {
+  const a = Math.max(x, left), b = Math.max(y, top);
+  const right = Math.min(x + w, left + width), bottom = Math.min(y + h, top + height);
+  return right - a > .00001 && bottom - b > .00001 ? [a,b,right,bottom] : null;
+}
+
+function subtractHighlight(rect, cut) {
+  const overlap = rectangleOverlap(rect, cut);
+  if (!overlap) return [rect];
+  const [x,y,w,h] = rect, [left,top,right,bottom] = overlap;
+  return [[x,y,w,top-y], [x,bottom,w,y+h-bottom],
+    [x,top,left-x,bottom-top], [right,top,x+w-right,bottom-top]]
+    .filter(([, , width, height]) => width > .00001 && height > .00001);
+}
+
+function saveRemainingHighlight(doc, note, rects) {
+  if (rects.length || note.annotate || note.body) {
+    const updated = {...note, rects};
+    saveNote(doc, updated);
+    return updated;
+  }
+  save("delete_note", doc.id, note.id);
+  return null;
+}
+
+function unhighlightSelection() {
+  if (!selection) return;
+  const {doc, sheet, rects} = selection;
+  doc.notes = doc.notes.map(note => {
+    if (!overlapsHighlight(note, sheet) || !note.rects.some(rect => rects.some(cut => rectangleOverlap(rect, cut)))) {
+      return note;
+    }
+    const remaining = rects.reduce((pieces, cut) => pieces.flatMap(rect => subtractHighlight(rect, cut)), note.rects);
+    return saveRemainingHighlight(doc, note, remaining);
+  }).filter(Boolean);
+  clearSelection();
+  drawMarks(doc, sheet);
+  updateNotes();
+}
+
+function wordUnderPointer(event) {
+  const direct = event.target.closest(".word");
+  if (direct || !event.target.closest(".mark")) return direct;
+  return document.elementsFromPoint(event.clientX, event.clientY).find(element => element.matches(".word"));
+}
+
 function wordSelection(word) {
   const sheet = word.closest(".sheet");
   const doc = chunks.get(sheet.closest(".deck-section"));
@@ -2664,7 +2779,7 @@ document.addEventListener("pointerdown", event => {
 }, true);
 
 $("pages").addEventListener("pointerdown", event => {
-  const word = event.target.closest(".word");
+  const word = wordUnderPointer(event);
   if (drawOpen || !word || event.button !== 0 || event.isPrimary === false) return;
   drag = {...wordSelection(word), pointer:event.pointerId, x:event.clientX, y:event.clientY, started:false};
 });
@@ -2692,6 +2807,8 @@ function showWordSelection(state, event) {
 
 function positionSelectionToolbar(event) {
   const tools = $("selectionToolbar");
+  $("unhighlight").hidden = !selection?.doc.notes.some(note => overlapsHighlight(note, selection.sheet)
+    && note.rects.some(rect => selection.rects.some(cut => rectangleOverlap(rect, cut))));
   const stage = tools.parentElement.getBoundingClientRect();
   tools.hidden = false;
   tools.style.left = between(event.clientX - stage.left - 30, 5, stage.width - tools.offsetWidth - 5) + "px";
@@ -2699,7 +2816,7 @@ function positionSelectionToolbar(event) {
 }
 
 $("pages").addEventListener("contextmenu", event => {
-  const word = event.target.closest(".word");
+  const word = wordUnderPointer(event);
   const sheet = event.target.closest(".sheet");
   if (!word && (!selection || selection.sheet !== sheet)) return;
   event.preventDefault();
@@ -3290,6 +3407,8 @@ async function exportNotes() {
 function buttonIcon(id, name) { $(id).innerHTML = icon(name); }
 buttonIcon("focusTimerIcon", "timer");
 buttonIcon("studyPausedIcon", "pause");
+Object.entries({pen:"inkPen", highlighter:"inkMarker", text:"inkText", eraser:"inkEraser"})
+  .forEach(([tool, name]) => { $("drawTools").querySelector('[data-draw-tool="' + tool + '"]').innerHTML = icon(name); });
 buttonIcon("undoDrawing", "undo");
 buttonIcon("drawSettingsToggle", "settings");
 buttonIcon("closeDraw", "close");
@@ -4018,6 +4137,7 @@ $("settingsButton").onclick = () => {
   $("cumulativeProgress").checked = settings.progressMode === "cumulative";
   $("readProgress").checked = settings.progressMode === "read";
   $("dyslexiaMode").checked = Boolean(settings.dyslexiaMode);
+  $("highlightsInNotes").checked = settings.highlightsInNotes;
   $("settingsDialog").showModal();
 };
 $("dyslexiaMode").onchange = event => {
@@ -4794,6 +4914,7 @@ $("moveNotes").onclick = () => {
 };
 $("addPageNote").onclick = () => addNote(true, true);
 $("highlight").onclick = () => addNote(false);
+$("unhighlight").onclick = unhighlightSelection;
 $("annotate").onclick = () => addNote(true);
 $("cancelSelection").onclick = clearSelection;
 $("copySelection").onclick = () => { void copySelectedText(); };
@@ -5477,6 +5598,7 @@ function setupPhoneControls() {
   const more = $("webReaderMore");
   function changeLayout() {
     const compact = phoneViewport.matches;
+    placeDrawTools();
     mobileDeckOpen = false;
     setPhoneReaderTools(false);
     for (const id of ["webDeckButton", "webReaderMore", "webMobileRewind", "webMobileNewTab", "webMobileReadingView"]) {
