@@ -17,11 +17,12 @@
   }
 
   const validSize = size => Number.isInteger(size) && size >= 1 && size <= 64;
+  const validCuts = cuts => cuts == null || Array.isArray(cuts)
+    && cuts.every(cut => object(cut) && validSize(cut.size) && validPoints(cut.points));
   function validStroke(stroke) {
     return object(stroke) && ["pen", "highlighter"].includes(stroke.tool) && drawInks.includes(stroke.ink)
       && (stroke.size == null || validSize(stroke.size)) && validPoints(stroke.points)
-      && (stroke.cuts == null || Array.isArray(stroke.cuts)
-        && stroke.cuts.every(cut => object(cut) && validSize(cut.size) && validPoints(cut.points)));
+      && validCuts(stroke.cuts);
   }
 
   function snapshot(state, path) {
@@ -104,6 +105,8 @@
           || (note.body != null && typeof note.body !== "string")
           || (note.ink != null && !drawInks.includes(note.ink))
           || (note.stroke != null && !validStroke(note.stroke))
+          || (note.showInNotes != null && typeof note.showInNotes !== "boolean")
+          || !validCuts(note.highlightCuts)
           || !Array.isArray(note.rects) || note.rects.some(rect =>
             !Array.isArray(rect) || rect.length !== 4 || !rect.every(Number.isFinite)))) {
         throw new Error("The backup contains invalid study data.");

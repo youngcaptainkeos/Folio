@@ -6,6 +6,8 @@ Use **Save backup** in the header to export selected decks, the active collectio
 
 On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
 
+Open **Draw** to sketch on a slide. New pen marks last for the current reader session. Freehand and text highlights are saved. Use **Pixel eraser** to remove only the part you touch or **Object eraser** to remove a whole mark. Under **Settings → Reading**, choose whether new text highlights also appear in Notes.
+
 Export PowerPoint slides to PDF before importing. Use native Folio for direct PowerPoint import or Nearby transfers with Android.
 
 ## Development

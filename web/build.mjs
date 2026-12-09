@@ -45,6 +45,9 @@ replace('<div class="brand"><img src="icon.svg" alt=""><span>folio<span>.</span>
 replace('<div class="top-actions">', `<div class="top-actions">
     <button id="webUpdate" class="button small" type="button" hidden>Update Folio</button>`);
 replace(">Open a document</button>", ">Open PDFs</button>");
+replace(">Normal eraser</option>", ">Pixel eraser</option>");
+replace("<strong>Add highlights to notes margin</strong>",
+  "<strong>Save new text highlights in Notes</strong><small>Text highlights stay on the PDF either way.</small>");
 replace('<aside id="sidebar" class="sidebar" aria-label="Deck index">', `<button id="webDeckBackdrop" type="button" aria-label="Close Decks" tabindex="-1" hidden></button>
     <aside id="sidebar" class="sidebar" aria-label="Deck index">
       <button id="webDeckClose" class="button small" type="button" hidden>Close Decks</button>`);

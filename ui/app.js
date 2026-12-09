@@ -895,6 +895,8 @@ function ensureMetadata(doc) {
   if (doc.loading) return doc.loading;
   doc.loading = call("metadata", doc.id, collection.scope).then(info => {
     Object.assign(doc, info);
+    const pens = sessionPens.get(doc.id);
+    if (pens) doc.notes = [...doc.notes, ...pens];
     if (collection?.docs.includes(doc)) anchorLayout(() => buildDeckSheets(doc));
   }).catch(error => {
     doc.error = error.message;
@@ -2249,6 +2251,7 @@ $("findInput").addEventListener("keydown", event => {
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const drawInks = ["adaptive", "blue", "red", "gold", "lime", "violet", "aqua", "amber"];
+const sessionPens = new Map();
 const drawSizes = {pen:4, highlighter:16, eraser:28};
 const drawColorNames = {lime:["Lime","Indigo"], violet:["Violet","Leaf green"],
   aqua:["Aqua","Brick red"], amber:["Amber","Cobalt"]};
@@ -2258,7 +2261,8 @@ function inkSize(stroke) {
 }
 
 function noteInMargin(note) {
-  return !note.stroke && (note.annotate || note.body || note.image || settings.highlightsInNotes);
+  const inMargin = webWindow ? note.showInNotes ?? settings.highlightsInNotes : settings.highlightsInNotes;
+  return !note.stroke && (note.annotate || note.body || note.image || inMargin);
 }
 
 function drawingOnPage() {
@@ -2334,6 +2338,11 @@ function syncDrawingControls() {
   });
 }
 
+function inkHeight(face) {
+  const [width, height] = face.style.getPropertyValue("--ratio").split("/").map(Number);
+  return width > 0 && height > 0 ? 1000 * height / width : 1000;
+}
+
 function inkLayer(sheet) {
   const face = sheet.firstElementChild;
   let layer = face.querySelector(".draw-layer");
@@ -2345,8 +2354,7 @@ function inkLayer(sheet) {
     layer.setAttribute("shape-rendering", "geometricPrecision");
     face.append(layer);
   }
-  const [width, heightPart] = face.style.getPropertyValue("--ratio").split("/").map(Number);
-  const height = width > 0 && heightPart > 0 ? 1000 * heightPart / width : 1000;
+  const height = inkHeight(face);
   layer.setAttribute("viewBox", "0 0 1000 " + height);
   return {layer, height};
 }
@@ -2513,7 +2521,7 @@ function eraseInkPlan(doc, sheet, {points, size}) {
   const next = [];
   const linked = new Map();
   const deleted = [];
-  const fragments = [];
+  const updatedNotes = [];
   for (const note of doc.notes) {
     const erasableHighlight = settings.eraseTextHighlights && overlapsHighlight(note, sheet);
     if (note.page !== Number(sheet.dataset.page) || (!note.stroke && !erasableHighlight)) {
@@ -2526,7 +2534,11 @@ function eraseInkPlan(doc, sheet, {points, size}) {
         if (note.rects.some(([l,t,w,h]) => Math.hypot(
           Math.max(l - x, x - l - w, 0), Math.max(t - y, y - t - h, 0) * aspect) <= radius)) hit = true;
       });
-      if (hit && hasLinkedNote(note)) {
+      if (hit && webWindow && settings.eraserMode !== "object") {
+        const updated = {...note, highlightCuts:[...(note.highlightCuts || []), {points, size}]};
+        next.push(updated);
+        updatedNotes.push(updated);
+      } else if (hit && hasLinkedNote(note)) {
         linked.set(note, []);
         next.push(note);
       } else if (hit) deleted.push(note.id);
@@ -2541,11 +2553,13 @@ function eraseInkPlan(doc, sheet, {points, size}) {
         if (!hit && isErased(point, padding)) hit = true;
       });
       if (!hit) next.push(note);
-      else if (settings.eraserMode === "object") deleted.push(note.id);
+      else if (settings.eraserMode === "object") {
+        if (!note.sessionOnly) deleted.push(note.id);
+      }
       else {
         const masked = {...note, stroke:{...stroke, cuts:[...(stroke.cuts || []), {points, size}]}};
         next.push(masked);
-        fragments.push(masked);
+        updatedNotes.push(masked);
       }
       continue;
     }
@@ -2576,10 +2590,10 @@ function eraseInkPlan(doc, sheet, {points, size}) {
     pieces.forEach((part, index) => {
       const fragment = {...note, id:index ? null : note.id, stroke:{...note.stroke, points:part}};
       next.push(fragment);
-      fragments.push(fragment);
+      updatedNotes.push(fragment);
     });
   }
-  return {next, linked, deleted, fragments};
+  return {next, linked, deleted, updatedNotes};
 }
 
 function updateEraserPreview() {
@@ -2588,14 +2602,21 @@ function updateEraserPreview() {
   drawMarks(doc, sheet, eraseInkPlan(doc, sheet, stroke).next);
 }
 
+function rememberSessionPens(doc) {
+  const pens = doc.notes.filter(note => note.sessionOnly);
+  if (pens.length) sessionPens.set(doc.id, pens);
+  else sessionPens.delete(doc.id);
+}
+
 function eraseInk(doc, sheet, stroke) {
-  const {next, linked, deleted, fragments} = eraseInkPlan(doc, sheet, stroke);
+  const {next, linked, deleted, updatedNotes} = eraseInkPlan(doc, sheet, stroke);
   for (const id of deleted) save("delete_note", doc.id, id);
-  for (const fragment of fragments) {
-    fragment.id ||= annotationId();
-    saveNote(doc, fragment);
+  for (const note of updatedNotes) {
+    note.id ||= annotationId();
+    if (!note.sessionOnly) saveNote(doc, note);
   }
   doc.notes = next;
+  if (webWindow) rememberSessionPens(doc);
   drawMarks(doc, sheet);
   updateNotes();
   confirmHighlightRemoval(doc, sheet, linked);
@@ -2616,8 +2637,10 @@ function finishInk(keep) {
     } else if (!text) {
       const note = {id:annotationId(), page:Number(sheet.dataset.page), stroke,
         quote:"", body:"", rects:[], color:"amber", annotate:false};
+      if (webWindow && stroke.tool === "pen") note.sessionOnly = true;
       doc.notes.push(note);
-      saveNote(doc, note);
+      if (note.sessionOnly) rememberSessionPens(doc);
+      else saveNote(doc, note);
       drawMarks(doc, sheet);
     }
   } else if (stroke.tool === "eraser") drawMarks(doc, sheet);
@@ -2757,11 +2780,24 @@ $("undoDrawing").onclick = () => {
   if (!note) return;
   const {doc, number} = current;
   doc.notes = doc.notes.filter(item => item !== note);
-  save("delete_note", doc.id, note.id);
+  if (note.sessionOnly) rememberSessionPens(doc);
+  else save("delete_note", doc.id, note.id);
   drawMarks(doc, doc.sheets[number - 1]);
   updateNotes();
   syncDrawingControls();
 };
+
+function maskHighlight(mark, rect, cuts, height) {
+  const [x, y, width, boxHeight] = rect.map((value, index) => value * (index % 2 ? height : 1000));
+  if (width <= 0 || boxHeight <= 0) return;
+  const box = `x="${x}" y="${y}" width="${width}" height="${boxHeight}"`;
+  const paper = `<rect ${box} fill="white"/>`;
+  const gaps = cuts.map(({points, size}) =>
+    `<path d="${inkPath(points, height)}" stroke-width="${size}"/>`).join("");
+  const source = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${boxHeight}" preserveAspectRatio="none"><mask id="cut" maskUnits="userSpaceOnUse" ${box}>${paper}<g fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round">${gaps}</g></mask><g mask="url(#cut)">${paper}</g></svg>`;
+  mark.style.maskImage = 'url("data:image/svg+xml,' + encodeURIComponent(source) + '")';
+  mark.style.maskSize = "100% 100%";
+}
 
 function drawMarks(doc, sheet, annotations = doc.notes) {
   if (!sheet?.rendered) return;
@@ -2799,6 +2835,7 @@ function drawMarks(doc, sheet, annotations = doc.notes) {
       if (index > 0 || !inMargin) mark.tabIndex = -1;
       mark.classList.toggle("plain-highlight", !inMargin);
       setRect(mark, [x,y,w,h]);
+      if (webWindow && note.highlightCuts?.length) maskHighlight(mark, [x,y,w,h], note.highlightCuts, inkHeight(face));
       face.append(mark);
     });
   }
@@ -3107,6 +3144,9 @@ function addNote(annotate, pageOnly = false, anchor = selection) {
     color:settings.color, body:"", annotate};
   if (anchor?.image && !pageOnly) note.image = anchor.image;
   if (anchor?.ink && !pageOnly) note.ink = anchor.ink;
+  if (webWindow && !annotate && !pageOnly && anchor.quote && !anchor.image) {
+    note.showInNotes = settings.highlightsInNotes;
+  }
   doc.notes.push(note);
   saveNote(doc, note);
   clearSelection();
