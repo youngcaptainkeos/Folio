@@ -94,8 +94,12 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const notesPanel = page.locator("#notes");
     const notesOnLeft = () => notesPanel.evaluate(panel => panel.classList.contains("left"));
     assert.equal(await notesOnLeft(), false);
-    const firstSheet = page.locator(".sheet[data-page]").first();
-    await firstSheet.getByText("1/2", {exact: true}).dblclick();
+    const words = page.locator(".sheet-face[data-ready=true]").first().locator(".word");
+    const rightmostWord = await words.evaluateAll(elements => {
+      const rightEdges = elements.map(element => element.getBoundingClientRect().right);
+      return rightEdges.indexOf(Math.max(...rightEdges));
+    });
+    await words.nth(rightmostWord).dblclick();
     await page.locator("#annotate").click();
     assert.equal(await notesOnLeft(), false);
     await page.locator("#moveNotes").click();
