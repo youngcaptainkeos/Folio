@@ -40,7 +40,8 @@
 
   async function getFile(id) {
     const db = await database;
-    return requested(db.transaction("files").objectStore("files").get(id));
+    const saved = await requested(db.transaction("files").objectStore("files").get(id));
+    return saved instanceof ArrayBuffer ? new Blob([saved], {type: "application/pdf"}) : saved;
   }
 
   function chooseFiles({accept = "", multiple = false, folder = false} = {}) {
@@ -77,8 +78,11 @@
   }
 
   const cleanName = value => String(value).replace(/[\\/<>:"|?*\x00-\x1f]/g, "_").trim().slice(0, 130) || "Folio";
-  const hash = async file => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
-    await file.arrayBuffer())), byte => byte.toString(16).padStart(2, "0")).join("");
+  const hash = async file => {
+    const data = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  };
   const order = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"});
   const blankDoc = () => ({notes: {}, marks: {}});
   const blankScope = () => ({docs: {}, intervals: [], epoch: 0});
@@ -130,11 +134,12 @@
     const entries = [];
     const documents = new Map();
     for (const file of selected) {
-      const id = await hash(file);
+      const data = await file.arrayBuffer();
+      const id = await hash(data);
       if (documents.has(id)) continue;
       const filename = (file.webkitRelativePath || "").split("/").slice(1).join("/") || file.name;
       entries.push({id, filename, title: filename.replace(/\.pdf$/i, ""), path: "pdf:" + id});
-      documents.set(id, file);
+      documents.set(id, data);
     }
     entries.sort((a, b) => order.compare(a.filename, b.filename));
     if (entries.length > 1) kind = "folder";

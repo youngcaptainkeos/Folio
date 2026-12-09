@@ -117,7 +117,7 @@
     for (const {id, size} of manifest.files) {
       if (!Object.hasOwn(state.docs, id) || files.has(id) || !Number.isSafeInteger(size)
         || size <= 0 || offset + size > file.size) throw new Error("The backup contains invalid PDF data.");
-      const pdf = file.slice(offset, offset + size, "application/pdf");
+      const pdf = await file.slice(offset, offset + size).arrayBuffer();
       if (await library.hash(pdf) !== id) throw new Error("A PDF in the backup failed its integrity check.");
       files.set(id, pdf);
       offset += size;
