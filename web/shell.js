@@ -152,8 +152,12 @@
     });
 
     const desktopDialog = $("webDesktopDialog");
-    const desktopLaunch = $("webLaunchDesktop");
+    const desktopStart = $("webDesktopStart");
+    const desktopHelp = $("webDesktopHelp");
+    const desktopTitle = $("webDesktopTitle");
     const desktopStatus = $("webDesktopStatus");
+    const desktopDownload = $("webDownloadDesktop");
+    const openDownloaded = $("webOpenDownloaded");
     let desktopBackup;
     let desktopRequest = 0;
     $("webDesktop").onclick = async event => {
@@ -162,9 +166,14 @@
       const hasTabs = session.tabs.length > 0;
       const request = ++desktopRequest;
       desktopBackup = null;
-      desktopLaunch.hidden = hasTabs;
-      desktopLaunch.href = "folio-reader://open";
-      desktopStatus.textContent = hasTabs ? "Preparing your open tabs…" : "Open Folio on this computer.";
+      desktopTitle.textContent = "Open in desktop";
+      desktopStart.hidden = false;
+      desktopHelp.hidden = true;
+      desktopDownload.hidden = !hasTabs;
+      desktopDownload.disabled = true;
+      openDownloaded.hidden = true;
+      openDownloaded.removeAttribute("href");
+      desktopStatus.textContent = hasTabs ? "Preparing a backup of your open tabs…" : "";
       desktopDialog.showModal();
       if (!hasTabs) return;
       try {
@@ -172,17 +181,31 @@
         const blob = await transfer.prepareDesktopBackup(session);
         if (request !== desktopRequest) return;
         const token = crypto.randomUUID().replaceAll("-", "");
-        desktopBackup = {filename: "Folio-" + token + ".folio", blob};
-        desktopLaunch.href = "folio-reader://open/" + token + "/" + blob.size;
-        desktopLaunch.hidden = false;
-        desktopStatus.textContent = "Folio opens your tabs and decks from Downloads. If you save the backup elsewhere, use Import backup in the app.";
+        desktopBackup = {filename: "Folio-" + token + ".folio", blob, token};
+        desktopDownload.disabled = false;
+        desktopStatus.textContent = "Download your open tabs to import them into the desktop app.";
       } catch (error) {
         if (request === desktopRequest) desktopStatus.textContent = error.message;
       }
     };
-    desktopLaunch.onclick = () => {
-      if (desktopBackup) library.download(desktopBackup.filename, desktopBackup.blob);
-      desktopStatus.textContent = "If prompted, allow your browser to open Folio.";
+    $("webLaunchDesktop").onclick = () => {
+      const request = desktopRequest;
+      // Let the anchor launch the protocol in this click before changing its view.
+      setTimeout(() => {
+        if (request !== desktopRequest || !desktopDialog.open) return;
+        desktopTitle.textContent = "Folio didn’t open?";
+        desktopStart.hidden = true;
+        desktopHelp.hidden = false;
+        (desktopDownload.hidden || desktopDownload.disabled ? $("webUpdateDesktop") : desktopDownload).focus();
+      }, 0);
+    };
+    desktopDownload.onclick = () => {
+      if (!desktopBackup) return;
+      const {filename, blob, token} = desktopBackup;
+      library.download(filename, blob);
+      openDownloaded.href = "folio-reader://open/" + token + "/" + blob.size;
+      openDownloaded.hidden = false;
+      desktopStatus.textContent = "When the download finishes, open your tabs or use Import backup in Folio.";
     };
     $("webCloseDesktop").onclick = () => desktopDialog.close();
     desktopDialog.onclose = () => {

@@ -6,7 +6,7 @@ Use **Save backup** in the header to export selected decks, the active collectio
 
 From [PESUmate+](https://github.com/RealAdhi/pesumate-plus), choose **Open in Folio Web** to study a course unit as a collection of separate decks in a new Chrome tab. The extension transfers the collection directly inside Chrome. For offline sharing or desktop import, choose **Folio backup (.folio)** in PESUmate+ and open the downloaded file in Folio. Multi-unit exports from PESU-MAX and the original PESUmate open each included unit in its own Folio study tab.
 
-Use **Open in desktop** in the header to launch an installed copy of Folio. When study tabs are open, the browser saves a single .folio file with their decks and study data. An updated desktop app imports it from Downloads and reopens the tabs. If your browser saves elsewhere, use **Import backup** in the app. The dialog links to GitHub Releases for installation or updates.
+Use **Open in desktop → Open Folio** to launch the installed app. To bring over open tabs and decks, choose **Download .folio** in the follow-up dialog, then select **Open downloaded tabs** once the download finishes. If your browser saves elsewhere, open the file through **Import backup** in Folio. The follow-up dialog also links to Folio updates.
 
 On iPhone or iPad, open Folio in Safari and use **Share → Add to Home Screen → Open as Web App**. Once offline setup finishes during the first visit, Folio and saved PDFs can open without a connection.
 

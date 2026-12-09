@@ -34,10 +34,19 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <p id="webDesktopStatus" role="status"></p>
-  <div class="web-save-actions">
-    <a class="button small" href="https://github.com/youngcaptainkeos/Folio/releases" target="_blank" rel="noopener noreferrer">Get the latest Folio</a>
-    <a id="webLaunchDesktop" class="button primary" hidden>Open Folio</a>
+  <div id="webDesktopStart">
+    <p>Open the Folio app on this computer.</p>
+    <div class="web-save-actions">
+      <a id="webLaunchDesktop" class="button primary" href="folio-reader://open">Open Folio</a>
+    </div>
   </div>
-  <p class="settings-hint">If Folio doesn’t open, update your desktop app and try again.</p>
+  <div id="webDesktopHelp" hidden>
+    <p>Allow your browser to open Folio if prompted.</p>
+    <p id="webDesktopStatus" role="status"></p>
+    <div class="web-save-actions">
+      <button id="webDownloadDesktop" class="button small" type="button" hidden>Download .folio</button>
+      <a id="webUpdateDesktop" class="button small" href="https://github.com/youngcaptainkeos/Folio/releases" target="_blank" rel="noopener noreferrer">Update Folio</a>
+      <a id="webOpenDownloaded" class="button primary" hidden>Open downloaded tabs</a>
+    </div>
+  </div>
 </dialog>

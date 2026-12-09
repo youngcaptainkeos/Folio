@@ -478,17 +478,26 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#webDesktop").click();
     const desktopLink = page.locator("#webLaunchDesktop");
     await desktopLink.waitFor();
-    const launch = new URL(await desktopLink.getAttribute("href"));
+    assert.equal(await desktopLink.getAttribute("href"), "folio-reader://open");
+    await desktopLink.evaluate(link => link.addEventListener("click", event => event.preventDefault()));
+    let receivedDownload = false;
+    const trackDownload = () => { receivedDownload = true; };
+    page.on("download", trackDownload);
+    await desktopLink.click();
+    await page.locator("#webDesktopHelp").waitFor();
+    assert.equal(await page.locator("#webDesktopTitle").innerText(), "Folio didn’t open?");
+    assert.equal(receivedDownload, false, "launching Folio should not download a backup");
+    assert.equal(await page.locator("#webUpdateDesktop").getAttribute("href"),
+      "https://github.com/youngcaptainkeos/Folio/releases");
+    const desktopFile = page.waitForEvent("download");
+    await page.getByRole("button", {name:"Download .folio", exact:true}).click();
+    const desktopDownload = await desktopFile;
+    page.off("download", trackDownload);
+    const launch = new URL(await page.locator("#webOpenDownloaded").getAttribute("href"));
     assert.equal(launch.protocol, "folio-reader:");
     assert.equal(launch.hostname, "open");
     const [, token, size] = launch.pathname.split("/");
     assert.match(token, /^[0-9a-f]{32}$/);
-    assert.equal(await page.locator("#webDesktopDialog a").first().getAttribute("href"),
-      "https://github.com/youngcaptainkeos/Folio/releases");
-    await desktopLink.evaluate(link => link.addEventListener("click", event => event.preventDefault()));
-    const desktopFile = page.waitForEvent("download");
-    await desktopLink.click();
-    const desktopDownload = await desktopFile;
     assert.equal(desktopDownload.suggestedFilename(), "Folio-" + token + ".folio");
     const desktopBytes = await readFile(await desktopDownload.path());
     assert.equal(desktopBytes.length, Number(size));
