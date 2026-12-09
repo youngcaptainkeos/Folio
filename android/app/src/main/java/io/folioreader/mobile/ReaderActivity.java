@@ -24,6 +24,8 @@ import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -95,6 +97,7 @@ public final class ReaderActivity extends Activity {
     private String drawTool = "pen", drawInk = "lime";
     private LinearLayout drawBar;
     private Button undoInk;
+    private Button nativeDrawToggle;
     private Button markRead;
     private final android.os.Handler positionHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable saveReadingPosition = this::persistReadingPosition;
@@ -257,6 +260,7 @@ public final class ReaderActivity extends Activity {
         readerOptions = null;
         drawBar = null;
         undoInk = null;
+        nativeDrawToggle = null;
         deckTitle = null;
         progressText = null;
         readingProgress = null;
@@ -1183,6 +1187,7 @@ public final class ReaderActivity extends Activity {
     private void configureDrawing() {
         if (drawBar == null || !(pageList instanceof ZoomListView)) return;
         drawBar.setVisibility(drawActive ? View.VISIBLE : View.GONE);
+        if (nativeDrawToggle != null) nativeDrawToggle.setText(drawActive ? "Close Draw" : "Draw");
         if (drawActive) buildDrawBar();
         ((ZoomListView) pageList).setDrawInput(drawActive, settings.getBoolean("handsDrawing", true));
         refreshPageAnnotations();
@@ -1200,24 +1205,60 @@ public final class ReaderActivity extends Activity {
         addDrawTool(tools, "highlighter", "Highlighter", R.drawable.ic_draw_marker);
         addDrawTool(tools, "text", "Highlight text", R.drawable.ic_draw_text);
         addDrawTool(tools, "eraser", "Eraser", R.drawable.ic_draw_eraser);
-        SeekBar size = new SeekBar(this);
-        size.setMin("eraser".equals(drawTool) ? 8 : 1);
+        String tool = drawTool;
+        BrushSizeSlider size = new BrushSizeSlider(style);
+        size.setMin("eraser".equals(tool) ? 8 : 1);
         size.setMax(64);
-        size.setEnabled(!"text".equals(drawTool));
-        size.setProgress(brushSize(drawTool));
+        size.setEnabled(!"text".equals(tool));
+        size.setProgress(brushSize(tool));
         size.setContentDescription("Brush size");
         size.setTooltipText("Brush size");
-        android.content.res.ColorStateList accent = android.content.res.ColorStateList.valueOf(style.color("accent"));
-        size.setThumbTintList(accent);
-        size.setProgressTintList(accent);
+
+        EditText exact = field("", String.valueOf(size.getProgress()), 2);
+        exact.setInputType(InputType.TYPE_CLASS_NUMBER);
+        exact.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        exact.setSingleLine();
+        exact.setSelectAllOnFocus(true);
+        exact.setGravity(Gravity.CENTER);
+        exact.setTextSize(12);
+        exact.setContentDescription("Exact brush size");
+        exact.setTooltipText("Type an exact brush size");
+        exact.setEnabled(size.isEnabled());
+
+        Runnable applyExactSize = () -> {
+            int value = size.getProgress();
+            String entered = exact.getText().toString();
+            if (!entered.isEmpty()) {
+                try { value = Math.max(size.getMin(), Math.min(size.getMax(), Integer.parseInt(entered))); }
+                catch (NumberFormatException ignored) {}
+            }
+            if (value != size.getProgress()) {
+                size.setProgress(value);
+                settings.edit().putInt("drawSize_" + tool, value).apply();
+            }
+            exact.setText(String.valueOf(value));
+        };
+        exact.setOnFocusChangeListener((view, focused) -> {
+            if (!focused) applyExactSize.run();
+        });
+        exact.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            finishBrushValueEdit(exact);
+            return true;
+        });
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                if (user) settings.edit().putInt("drawSize_" + drawTool, value).apply();
+                if (!user) return;
+                settings.edit().putInt("drawSize_" + tool, value).apply();
+                exact.setText(String.valueOf(value));
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                if (exact.hasFocus()) finishBrushValueEdit(exact);
+            }
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
         tools.addView(size, new LinearLayout.LayoutParams(0, dp(48), 2));
+        tools.addView(exact, new LinearLayout.LayoutParams(dp(40), dp(48)));
         drawBar.addView(tools);
 
         LinearLayout actions = new LinearLayout(this);
@@ -1249,8 +1290,18 @@ public final class ReaderActivity extends Activity {
         Button drawSettings = chrome.action("⚙", this::showDrawingSettings);
         drawSettings.setContentDescription("Draw settings");
         addDockAction(actions, drawSettings);
-        addDockAction(actions, chrome.action("Done", this::toggleDrawing));
+        if (nativeDrawToggle == null) {
+            Button close = chrome.action("Close", this::toggleDrawing);
+            close.setContentDescription("Close Draw");
+            addDockAction(actions, close);
+        }
         drawBar.addView(actions);
+    }
+
+    private void finishBrushValueEdit(EditText exact) {
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(exact.getWindowToken(), 0);
+        exact.clearFocus();
     }
 
     private int brushSize(String tool) {
@@ -1545,7 +1596,8 @@ public final class ReaderActivity extends Activity {
         });
         addDockAction(actions, markRead);
         if (getResources().getConfiguration().screenWidthDp >= 650) {
-            addDockAction(actions, chrome.action("Draw", this::toggleDrawing));
+            nativeDrawToggle = chrome.action(drawActive ? "Close Draw" : "Draw", this::toggleDrawing);
+            addDockAction(actions, nativeDrawToggle);
         }
         bookmarkAction = chrome.action("Bookmarks", () -> showAnnotations(true));
         addDockAction(actions, bookmarkAction);
