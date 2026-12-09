@@ -8,16 +8,50 @@
 
   window.folioWebShell = ({tell, openCollection, showHome, getCollection, flush, refresh}) => {
     const dialog = $("webTransfer");
-    $("nearbyButton").setAttribute("aria-label", "Transfer and backup");
-    $("nearbyButton").title = "Transfer and backup";
-    $("nearbyButton").setAttribute("aria-controls", dialog.id);
-    $("nearbyButton").onclick = () => {
+    const button = $("nearbyButton");
+    const scope = $("webBackupScope");
+    const saveButton = $("webBackupCollection");
+    const deckPicker = $("webTransferDecks");
+    const draftLabel = document.createElement("span");
+    draftLabel.className = "web-backup-label";
+    draftLabel.textContent = "Back up changes";
+    draftLabel.hidden = true;
+    button.append(draftLabel);
+    button.setAttribute("aria-controls", dialog.id);
+
+    const confirmLeave = event => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    let hasLibrary = false;
+    function syncBackupStatus() {
+      void library.backupStatus().then(({needed, hasLibrary: available}) => {
+        hasLibrary = available;
+        const title = needed ? "Changes need a backup. Open Save backup, then Download .folio." : "Save backup";
+        button.title = title;
+        button.setAttribute("aria-label", title);
+        draftLabel.hidden = !needed;
+        if (needed) window.addEventListener("beforeunload", confirmLeave);
+        else window.removeEventListener("beforeunload", confirmLeave);
+      }).catch(error => console.error("Folio backup status:", error));
+    }
+    window.addEventListener("folio-backup-change", syncBackupStatus);
+    window.addEventListener("pageshow", syncBackupStatus);
+    syncBackupStatus();
+
+    let active;
+    function updateScope() {
+      deckPicker.hidden = scope.value !== "selected";
+      saveButton.disabled = !hasLibrary || (scope.value === "selected" &&
+        !deckPicker.querySelector("input:checked"));
+    }
+    scope.onchange = deckPicker.onchange = updateScope;
+    button.onclick = () => {
+      active = getCollection();
       status.textContent = "";
-      const active = getCollection();
-      $("webBackupCollection").disabled = !active;
-      const picker = $("webTransferDecks");
-      picker.open = false;
-      picker.hidden = !(active?.docs.length > 1);
+      scope.options[0].hidden = scope.options[0].disabled = !active;
+      scope.options[1].hidden = scope.options[1].disabled = !(active?.docs.length > 1);
+      scope.value = active ? "collection" : "library";
       $("webTransferDeckList").replaceChildren(...(active?.docs || []).map(deck => {
         const label = document.createElement("label");
         const box = document.createElement("input");
@@ -27,37 +61,31 @@
         label.append(box, " " + deck.title);
         return label;
       }));
+      updateScope();
       dialog.showModal();
     };
     $("webCloseTransfer").onclick = () => dialog.close();
 
     async function transferAction(action) {
-      const buttons = [...dialog.querySelectorAll("[data-transfer]")];
-      const disabled = buttons.map(button => button.disabled);
-      buttons.forEach(button => { button.disabled = true; });
+      const controls = [...dialog.querySelectorAll("[data-transfer], #webTransferDeckList input")];
+      controls.forEach(control => { control.disabled = true; });
       try {
         await action();
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        buttons.forEach((button, index) => { button.disabled = disabled[index]; });
+        controls.forEach(control => { control.disabled = false; });
+        updateScope();
       }
     }
 
-    $("webBackupCollection").onclick = () => void transferAction(async () => {
-      status.textContent = "Preparing collection…";
+    saveButton.onclick = () => void transferAction(async () => {
+      status.textContent = "Preparing backup…";
       await flush();
-      const picker = $("webTransferDecks");
-      const chosen = picker.open ? new Set(Array.from(
-        $("webTransferDeckList").querySelectorAll("input:checked"), input => input.value)) : null;
-      await transfer.backup(getCollection()?.path, chosen);
-      status.textContent = "Collection exported.";
-    });
-    $("webBackupLibrary").onclick = () => void transferAction(async () => {
-      status.textContent = "Preparing library…";
-      await flush();
-      await transfer.backup();
-      status.textContent = "Library exported.";
+      const selected = scope.value === "selected" ? new Set(Array.from(
+        deckPicker.querySelectorAll("input:checked"), input => input.value)) : null;
+      await transfer.backup(scope.value === "library" ? null : active.path, selected);
+      status.textContent = "Backup download started.";
     });
     $("webRestore").onclick = () => void transferAction(async () => {
       const [file] = await library.chooseFiles();
@@ -65,23 +93,10 @@
       status.textContent = "Checking and importing backup…";
       await flush();
       const count = await transfer.restore(file);
+      hasLibrary = true;
       await refresh();
       status.textContent = "Imported " + count + (count === 1 ? " PDF." : " PDFs.");
     });
-
-    $("webOpenAudio").onclick = async () => {
-      const [file] = await library.chooseFiles({accept: "audio/*"});
-      if (!file) return;
-      const player = $("webAudio");
-      if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
-      player.src = URL.createObjectURL(file);
-      $("webAudioName").textContent = file.name;
-      player.hidden = false;
-      try { await player.play(); }
-      catch { player.focus(); }
-    };
-    $("webMusicButton").onclick = () => $("webMusic").showModal();
-    $("webMusicClose").onclick = () => $("webMusic").close();
 
     $("webHome").onclick = showHome;
     $("webAddDecks").onclick = async () => {

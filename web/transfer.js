@@ -10,7 +10,7 @@
   const object = value => value && typeof value === "object" && !Array.isArray(value);
 
   function snapshot(state, path) {
-    if (!path) return state;
+    if (!path) return {settings: state.settings, docs: state.docs, collections: state.collections, scopes: state.scopes};
     const selected = state.collections[path];
     if (!selected) throw new Error("Open a collection before exporting it.");
     const ids = selected.entries.map(entry => entry.id);
@@ -24,7 +24,10 @@
   }
 
   async function backup(path, selected) {
-    const state = await library.transaction(false, state => snapshot(state, path));
+    const {state, changes} = await library.transaction(false, source => ({
+      state: snapshot(source, path),
+      changes: source.backupChanges || {}
+    }));
     if (selected) {
       const original = state.collections[path];
       const entries = original.entries.filter(entry => selected.has(entry.id) && !entry.removed);
@@ -58,6 +61,18 @@
     header.setUint32(0, metadata.size);
     const filename = library.cleanName(path ? state.collections[path].title : "Folio library") + ".folio";
     library.download(filename, new Blob([header.buffer, metadata, ...files], {type}));
+    await library.backupWrite(local => {
+      for (const [key, revision] of Object.entries(changes)) {
+        const colon = key.indexOf(":");
+        const kind = key.slice(0, colon);
+        const id = key.slice(colon + 1);
+        // A partial export gets a new collection ID. It only covers the selected documents.
+        const records = {doc: state.docs, collection: state.collections, scope: state.scopes}[kind];
+        if (records && Object.hasOwn(records, id) && local.backupChanges?.[key] === revision) {
+          delete local.backupChanges[key];
+        }
+      }
+    });
   }
 
   function checkState(state) {
@@ -125,7 +140,7 @@
     if (offset !== file.size || files.size !== Object.keys(state.docs).length) {
       throw new Error("The backup is incomplete.");
     }
-    await library.transaction(true, (local, store) => {
+    await library.backupWrite((local, store) => {
       for (const [id, pdf] of files) {
         store.put(pdf, id);
         const existing = local.docs[id];

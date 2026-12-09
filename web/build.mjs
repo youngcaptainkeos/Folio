@@ -39,7 +39,6 @@ replace('<script src="app.js" defer></script>', `<link rel="stylesheet" href="we
 replace('<div class="brand"><img src="icon.svg" alt=""><span>folio<span>.</span></span></div>',
   '<button id="webHome" class="brand" type="button" aria-label="Folio Home"><img src="icon.svg" alt=""><span>folio<span>.</span></span></button>');
 replace('<div class="top-actions">', `<div class="top-actions">
-    <button id="webMusicButton" class="icon" type="button" aria-label="Study audio" title="Study audio">♫</button>
     <button id="webUpdate" class="button small" type="button" hidden>Update Folio</button>`);
 replace(">Open a document</button>", ">Open PDFs</button>");
 replace('<div id="bookmarkList" class="deck-list" hidden></div>',

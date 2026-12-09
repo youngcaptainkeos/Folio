@@ -14,7 +14,24 @@
   };
   const database = requested(opening);
 
-  async function transaction(write, callback) {
+  const backupChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("folio-web-backup") : null;
+  const announceBackup = () => window.dispatchEvent(new Event("folio-backup-change"));
+  backupChannel?.addEventListener("message", announceBackup);
+
+  const backupStatus = () => transaction(false, state => ({
+    needed: Object.keys(state.backupChanges || {}).length > 0,
+    hasLibrary: Object.keys(state.docs).length > 0
+  }));
+
+  function markForBackup(state, key) {
+    (state.backupChanges ||= {})[key] = crypto.randomUUID();
+  }
+
+  function backupWrite(callback) {
+    return transaction(true, callback, true);
+  }
+
+  async function transaction(write, callback, notifyBackup = false) {
     const db = await database;
     const tx = db.transaction(["library", "files"], write ? "readwrite" : "readonly");
     return new Promise((resolve, reject) => {
@@ -33,7 +50,13 @@
           tx.abort();
         }
       };
-      tx.oncomplete = () => resolve(result);
+      tx.oncomplete = () => {
+        if (notifyBackup) {
+          announceBackup();
+          backupChannel?.postMessage("changed");
+        }
+        resolve(result);
+      };
       tx.onabort = () => reject(failure || tx.error || new Error("The browser cancelled the library operation."));
     });
   }
@@ -146,7 +169,7 @@
     const title = name || (kind === "folder" ? (selected[0].webkitRelativePath || "").split("/")[0] || "Study collection" : entries[0].title);
     const collectionKey = options.path || (options.demo ? "demo" : kind === "file" ? entries[0].path
       : "group:" + await hash(new Blob([JSON.stringify([title, entries.map(entry => entry.id)])])));
-    await transaction(true, (state, records) => {
+    await backupWrite((state, records) => {
       for (const entry of entries) {
         documentState(state, entry.id);
         records.put(documents.get(entry.id), entry.id);
@@ -164,8 +187,10 @@
           const original = entry.filename.replace(/\.pdf$/i, "");
           for (let copy = 2; used.has(entry.filename); copy++) entry.filename = original + " (" + copy + ").pdf";
           existing.entries.push({...entry, pending: true});
+          markForBackup(state, "collection:" + collectionKey);
         }
       } else {
+        if (!existing && !options.demo) markForBackup(state, "collection:" + collectionKey);
         state.collections[collectionKey] ||= {path: collectionKey, kind, title, originalTitle: title, entries, demo: options.demo};
       }
       if (kind === "file") state.collections[collectionKey].deckTab = false;
@@ -258,21 +283,24 @@
       return methods.collection(path, "folder");
     },
     collection: (path, kind, scope) => transaction(true, state => collection(state, path, scope || path)),
-    rename_collection: (path, name) => transaction(true, state => {
+    rename_collection: (path, name) => backupWrite(state => {
       const item = state.collections[path];
+      markForBackup(state, "collection:" + path);
       return item.title = String(name).trim().slice(0, 120) || item.originalTitle;
     }),
-    reorder_decks: (path, names) => transaction(true, state => {
+    reorder_decks: (path, names) => backupWrite(state => {
+      markForBackup(state, "collection:" + path);
       const order = new Map(names.map((name, index) => [name, index]));
       state.collections[path].entries.sort((a, b) =>
         (order.get(a.filename) ?? Infinity) - (order.get(b.filename) ?? Infinity));
     }),
     folder_additions: path => transaction(false, state =>
       state.collections[path]?.entries.filter(entry => entry.pending).map(entry => entry.filename) || []),
-    resolve_folder_additions: (path, names, placement, before) => transaction(true, state => {
+    resolve_folder_additions: (path, names, placement, before) => backupWrite(state => {
       const item = state.collections[path];
       const selected = item.entries.filter(entry => entry.pending && names.includes(entry.filename));
       if (!selected.length) return;
+      markForBackup(state, "collection:" + path);
       if (placement === "skip") {
         selected.forEach(entry => { delete entry.pending; entry.skipped = true; });
         return;
@@ -289,12 +317,13 @@
       if (placement === "filename") rest.sort((a, b) => order.compare(a.filename, b.filename));
       item.entries = rest;
     }),
-    set_deck_included: (path, filename, included) => transaction(true, state => {
+    set_deck_included: (path, filename, included) => backupWrite(state => {
       const entries = state.collections[path].entries;
       if (entries.filter(entry => !entry.removed && !entry.pending && !entry.skipped).length === 1 && !included) {
         throw new Error("Keep at least one deck in the collection.");
       }
       entries.find(entry => entry.filename === filename).removed = !included;
+      markForBackup(state, "collection:" + path);
     }),
     async metadata(id, scope) {
       const geometry = await sizes(id);
@@ -334,9 +363,10 @@
     progress: (id, page, time, done, scope, epoch) => transaction(true, state => {
       const doc = reading(state, scope, id);
       const previous = doc.pages[page] || [0, false];
+      if (done != null && done !== previous[1]) markForBackup(state, "scope:" + scope);
       const active = epoch == null || epoch === state.scopes[scope].epoch;
       return doc.pages[page] = [previous[0] + (active ? Math.max(0, Math.min(30_000, time)) : 0), done ?? previous[1]];
-    }),
+    }, done != null),
     reading_status: (scope, docs) => transaction(false, state => ({
       ...Object.fromEntries(docs.map(([id]) => [id, state.scopes[scope]?.docs[id] || blankReading()])),
       clock: clock(state, scope)
@@ -352,14 +382,16 @@
         else item.intervals.push(next);
       }
     }),
-    reset_clock: scope => transaction(true, state => {
+    reset_clock: scope => backupWrite(state => {
+      markForBackup(state, "scope:" + scope);
       const item = state.scopes[scope] ||= blankScope();
       for (const doc of Object.values(item.docs)) for (const page of Object.values(doc.pages)) page[0] = 0;
       item.intervals = [];
       item.epoch++;
       return clock(state, scope);
     }),
-    reset_progress: (scope, only = false) => transaction(true, state => {
+    reset_progress: (scope, only = false) => backupWrite(state => {
+      markForBackup(state, "scope:" + scope);
       const item = state.scopes[scope] ||= blankScope();
       if (only) {
         for (const doc of Object.values(item.docs)) {
@@ -373,17 +405,25 @@
         return clock(state, scope);
       }
     }),
-    reset_deck_progress: (scope, id) => transaction(true, state => {
+    reset_deck_progress: (scope, id) => backupWrite(state => {
+      markForBackup(state, "scope:" + scope);
       const doc = reading(state, scope, id);
       for (const page of Object.values(doc.pages)) page[1] = false;
       Object.assign(doc, {reached: 0, position: 1, rereading: true});
     }),
     collection_notes: ids => transaction(false, state => Object.fromEntries(ids.map(id =>
       [id, Object.values(state.docs[id]?.notes || {}).sort((a, b) => a.page - b.page)]))),
-    note: (id, value) => transaction(true, state => { documentState(state, id).notes[value.id] = value; }),
-    delete_note: (id, noteId) => transaction(true, state => { delete documentState(state, id).notes[noteId]; }),
-    bookmark: (id, page, title, description = "", partner) => transaction(true, state => {
+    note: (id, value) => backupWrite(state => {
+      documentState(state, id).notes[value.id] = value;
+      markForBackup(state, "doc:" + id);
+    }),
+    delete_note: (id, noteId) => backupWrite(state => {
+      delete documentState(state, id).notes[noteId];
+      markForBackup(state, "doc:" + id);
+    }),
+    bookmark: (id, page, title, description = "", partner) => backupWrite(state => {
       const marks = documentState(state, id).marks;
+      markForBackup(state, "doc:" + id);
       if (title === null) {
         delete marks[page];
         return;
@@ -413,7 +453,7 @@
     spotify: () => ({connected: false})
   };
 
-  window.folioWebLibrary = {transaction, getFile, chooseFiles, download, cleanName, hash, importFiles, fresh};
+  window.folioWebLibrary = {transaction, getFile, chooseFiles, download, cleanName, hash, importFiles, fresh, backupStatus, backupWrite};
   window.folioWebCall = (method, ...args) => Promise.resolve().then(() => {
     if (!Object.hasOwn(methods, method)) throw new Error("This action requires the desktop app.");
     return methods[method](...args);

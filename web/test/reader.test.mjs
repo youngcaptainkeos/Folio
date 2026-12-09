@@ -74,10 +74,26 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#findInput").fill(word);
     await page.waitForFunction(() => /\d+ \/ \d+/.test(document.getElementById("findStatus").textContent));
     await page.locator("#findClose").click();
+    const zoomValue = () => Number(document.getElementById("pages").style.getPropertyValue("--reading-zoom"));
+    const initialZoom = await page.evaluate(zoomValue);
+    const consumed = await page.locator("#appHeader").evaluate(header => !header.dispatchEvent(
+      new WheelEvent("wheel", {ctrlKey: true, deltaY: -30, bubbles: true, cancelable: true})));
+    assert.ok(consumed);
+    await page.waitForFunction(({initialZoom}) =>
+      Number(document.getElementById("pages").style.getPropertyValue("--reading-zoom")) > initialZoom, {initialZoom});
+    await page.keyboard.press("Control+-");
+    await page.keyboard.press("Control+0");
+    assert.equal(await page.evaluate(zoomValue), 1);
+    const needsBackup = page.locator(".web-backup-label");
+    await needsBackup.waitFor();
+    const triggersWarning = () => !window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
+    assert.equal(await page.evaluate(triggersWarning), true);
     await page.locator("#nearbyButton").click();
     const download = page.waitForEvent("download");
     await page.locator("#webBackupCollection").click();
     const archive = await (await download).path();
+    await needsBackup.waitFor({state: "hidden"});
+    assert.equal(await page.evaluate(triggersWarning), false);
     const second = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     const mobile = await second.newPage();
     mobile.on("pageerror", error => errors.push(error.message));
@@ -100,6 +116,33 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.ok(Object.values(restored.bookmarks).includes("Review this slide"));
     assert.ok(restored.notes.some(note => note.body === "A note stored only in this browser"));
     assert.ok(Object.values(restored.pages).some(([, done]) => done));
+    const bookmark = mobile.locator(".page-bookmark").first();
+    await bookmark.waitFor();
+    const leftOfPage = await bookmark.evaluate(card => {
+      const page = card.parentElement.firstElementChild.getBoundingClientRect();
+      const margin = card.getBoundingClientRect();
+      return margin.left >= 0 && margin.right <= page.left;
+    });
+    assert.ok(leftOfPage, "the bookmark stays visible in the left margin on mobile");
+    const mobileZoom = await mobile.evaluate(zoomValue);
+    const prevented = await mobile.locator("#scroll").evaluate(scroller => {
+      const rect = scroller.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      function send(type, span) {
+        const event = new Event(type, {bubbles: true, cancelable: true});
+        Object.defineProperty(event, "touches", {value: [{clientX: x - span, clientY: y},
+          {clientX: x + span, clientY: y}]});
+        return !scroller.dispatchEvent(event);
+      }
+      send("touchstart", 30);
+      const move = send("touchmove", 45);
+      scroller.dispatchEvent(new Event("touchend", {bubbles: true}));
+      return move;
+    });
+    assert.ok(prevented);
+    await mobile.waitForFunction(({mobileZoom}) =>
+      Number(document.getElementById("pages").style.getPropertyValue("--reading-zoom")) > mobileZoom, {mobileZoom});
     await mobile.evaluate(() => navigator.serviceWorker.ready);
     await mobile.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
     // Stop the real origin instead of relying on an engine-specific offline emulator.

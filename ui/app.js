@@ -28,6 +28,7 @@ const icons = {
   swap: '<path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/>',
   trash: '<path d="M5 7h14m-9-3h4l1 3m-8 0 1 13h8l1-13m-7 4v5m4-5v5"/>',
   export: '<path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/>',
+  saveBackup: '<path d="M4 3h13l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm3 0v6h9V3M7 21v-8h10v8"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-1 3-3 1-3 3 2 2-1 3 2 3 3-1 2 3h3l1-3 3-1 3-3-2-2 1-3-2-3-3 1-2-3Z"/>',
   bookmark: '<path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4Z"/>',
@@ -1217,9 +1218,12 @@ function resizePages() {
   const scroll = $("scroll");
   if (!scroll.clientWidth) return;
   const hasBookmarks = !controlsHidden && collection?.docs.some(doc => Object.keys(doc.bookmarks || {}).length);
-  const rail = hasBookmarks ? between(Math.round(scroll.clientWidth * .12), 126, 160) : 0;
+  const compactWeb = webWindow && matchMedia("(max-width:650px)").matches;
+  const rail = hasBookmarks ? (compactWeb ? between(Math.round(scroll.clientWidth * .26), 84, 112) :
+    between(Math.round(scroll.clientWidth * .12), 126, 160)) : 0;
   const spreadRail = settings.pageLayout === "dual" ? rail : 0;
-  const width = Math.max(250, Math.min(1370, scroll.clientWidth - 42 - rail - spreadRail)) * zoom + spreadRail;
+  const usableWidth = scroll.clientWidth - (compactWeb ? 10 : 42) - rail - spreadRail;
+  const width = Math.max(compactWeb ? 160 : 250, Math.min(1370, usableWidth)) * zoom + spreadRail;
   anchorLayout(() => {
     const pages = $("pages");
     pages.style.setProperty("--page-width", width + "px");
@@ -3159,7 +3163,7 @@ if (typeof ResizeObserver === "function") {
 
 Object.entries({sidebarButton:"index", newWindow:"new", previous:"left", next:"right", markRead:"check",
   zoomOut:"minus", zoomIn:"plus", paper:"contrast", notesButton:"note", moveNotes:"swap",
-  nearbyButton:"phone", settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
+  nearbyButton:webWindow ? "saveBackup" : "phone", settingsButton:"settings", bookmarkPage:"bookmark", findButton:"search", findPrevious:"left", findNext:"right", findClose:"close", hideUiButton:"hideUi",
   fullscreenButton:"fullscreen", addCollectionTab:"plus", focusExit:"close",
   collapseHeader:"collapse", expandHeader:"expand", compactSidebarButton:"index", windowMinimize:"minus",
   windowMaximize:"maximize", windowClose:"close", spotifyArtworkIcon:"music", spotifyLargeArtworkIcon:"music", spotifyIdle:"music",
@@ -4347,22 +4351,37 @@ function queuePinch(factor, x, y) {
   });
 }
 
-$("scroll").addEventListener("wheel", event => {
-  if (!event.ctrlKey || !event.deltaY) return;
+const zoomGestureTarget = webWindow ? document : $("scroll");
+const canUseReaderZoom = () => current && !$("reader").hidden && !document.querySelector("dialog[open]");
+
+function zoomGestureFocus(event) {
+  const bounds = $("scroll").getBoundingClientRect();
+  const {clientX: x, clientY: y} = event;
+  return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom
+    ? {x, y} : {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+}
+
+zoomGestureTarget.addEventListener("wheel", event => {
+  if (!event.ctrlKey || !event.deltaY || !canUseReaderZoom()) return;
   event.preventDefault();
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 160 : 1);
-  queuePinch(Math.exp(between(-delta * .008, -.35, .35)), event.clientX, event.clientY);
+  const {x, y} = zoomGestureFocus(event);
+  queuePinch(Math.exp(between(-delta * .008, -.35, .35)), x, y);
 }, {passive:false});
 
 let gestureScale = 1;
-$("scroll").addEventListener("gesturestart", event => {
+let lastReaderTouchPinch = -Infinity;
+zoomGestureTarget.addEventListener("gesturestart", event => {
+  if (!canUseReaderZoom()) return;
   event.preventDefault();
   gestureScale = 1;
 }, {passive:false});
-$("scroll").addEventListener("gesturechange", event => {
-  if (!Number.isFinite(event.scale) || event.scale <= 0) return;
+zoomGestureTarget.addEventListener("gesturechange", event => {
+  if (!canUseReaderZoom() || !Number.isFinite(event.scale) || event.scale <= 0) return;
   event.preventDefault();
-  queuePinch(event.scale / gestureScale, event.clientX, event.clientY);
+  if (webWindow && performance.now() - lastReaderTouchPinch < 350) return;
+  const {x, y} = zoomGestureFocus(event);
+  queuePinch(event.scale / gestureScale, x, y);
   gestureScale = event.scale;
 }, {passive:false});
 $("zoomIn").onclick = () => changeZoom(zoom + .15);
@@ -4444,7 +4463,7 @@ function hotkeyLabel(key) {
 }
 
 function drawHotkeys() {
-  $("hotkeysList").innerHTML = Object.entries(hotkeys).map(([action, binding]) =>
+  $("hotkeysList").innerHTML = Object.entries(hotkeys).filter(([action]) => !webWindow || !action.startsWith("spotify")).map(([action, binding]) =>
     '<div class="settings-row"><span>' + binding.label + '</span><button class="button small hotkey" type="button" ' +
     'data-hotkey="' + action + '" aria-pressed="' + (editingHotkey === action) + '">' +
     (editingHotkey === action ? "Press keys…" : effectiveKeys(action).map(hotkeyLabel).map(html).join(" / ") || "Unassigned") +
@@ -4548,6 +4567,12 @@ document.addEventListener("keydown", event => {
     return;
   }
   if (editing) return;
+  if (webWindow && canUseReaderZoom() && (event.ctrlKey || event.metaKey) && !event.altKey &&
+      ["+", "=", "-", "0"].includes(event.key)) {
+    event.preventDefault();
+    changeZoom(event.key === "0" ? 1 : zoom + (event.key === "-" ? -.15 : .15));
+    return;
+  }
   if (selection && (key === "Ctrl+c" || key === "Meta+c")) {
     event.preventDefault();
     void copySelectedText();
@@ -5017,25 +5042,21 @@ if (webWindow) {
   });
   const scroll = $("scroll");
   let distance = 0;
-  let lastTouch = 0;
   const updatePinch = event => {
-    if (event.touches.length !== 2 || diagramDrag) {
+    if (event.touches.length !== 2 || diagramDrag || !canUseReaderZoom()) {
       distance = 0;
       return;
     }
     const [a, b] = event.touches;
     const next = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     if (event.cancelable) event.preventDefault();
-    lastTouch = performance.now();
+    lastReaderTouchPinch = performance.now();
     if (distance > 0 && next > 0) queuePinch(next / distance, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
     distance = next;
   };
   scroll.addEventListener("touchstart", updatePinch, {passive:false});
   scroll.addEventListener("touchmove", updatePinch, {passive:false});
   for (const type of ["touchend", "touchcancel"]) scroll.addEventListener(type, () => { distance = 0; });
-  // Safari can emit glass-touch and trackpad gesture events for the same surface.
-  scroll.addEventListener("gesturechange", event => {
-    if (performance.now() - lastTouch < 350) event.stopImmediatePropagation();
-  }, {capture:true});
+
 }
 void boot();

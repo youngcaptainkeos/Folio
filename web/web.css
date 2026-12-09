@@ -1,10 +1,22 @@
 #webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
 #spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
-.web-actions { display:flex; flex-wrap:wrap; gap:8px; }
-#webTransferDeckList { max-height:200px; overflow:auto; padding:6px 0; }
-#webTransferDeckList label { display:block; padding-block:4px; }
-#webAudio { width:100%; }
-#webMusicButton { font-size:19px; }
+#webTransfer { width:min(400px, calc(100vw - 28px)); padding:18px; }
+.web-save-header,.web-save-actions,.web-save-scope { display:flex; align-items:center; gap:12px; }
+.web-save-header,.web-save-scope { justify-content:space-between; }
+.web-save-header h2 { margin:0; }
+.web-save-header .icon { flex:none; }
+#webTransferHelp { margin:8px 0 16px; color:var(--muted); }
+.web-save-scope { font-weight:650; }
+.web-save-scope select { border:1px solid var(--line); border-radius:7px; padding:7px 8px; background:var(--raised); color:var(--ink); font:inherit; }
+.web-save-actions { justify-content:space-between; margin-top:16px; }
+#webTransferDecks { border:1px solid var(--line); border-radius:7px; margin:12px 0 0; padding:4px 8px; }
+#webTransferDeckList { max-height:160px; overflow:auto; }
+#webTransferDeckList label { display:block; padding:4px; overflow-wrap:anywhere; }
+#webTransferStatus { margin:10px 0 0; }
+#webTransferStatus:empty { display:none; }
+#nearbyButton:has(.web-backup-label:not([hidden])) { width:auto; gap:5px; padding-inline:7px; }
+.web-backup-label { font-size:11px; white-space:nowrap; }
+.scroll,.words { touch-action:pan-x pan-y; }
 dialog { max-height:calc(100dvh - 20px); overflow:auto; }
 #webUpdate { white-space:nowrap; }
 @media (max-width:650px) {
@@ -17,7 +29,10 @@ dialog { max-height:calc(100dvh - 20px); overflow:auto; }
   .toolbar .tools-right { justify-content:flex-start; }
   .reader .notes { top:0; width:min(300px, 88vw); z-index:8; }
   .scroll { scrollbar-width:thin; }
-  #pages { padding-inline:5px; }
+  #pages { padding-inline:calc(5px + var(--bookmark-rail)) 5px; }
+  .page-bookmark { inset-inline-end:calc(100% + 5px); max-width:calc(var(--bookmark-rail) - 8px); padding:4px 5px; font-size:11px; }
+  .page-bookmark-label { font-size:10px; gap:3px; }
+  .page-bookmark-label svg { flex:none; width:10px; height:10px; }
   #progressDock { max-width:calc(100vw - 12px); }
 }
 .web-file-picker { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }

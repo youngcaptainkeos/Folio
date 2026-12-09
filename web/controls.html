@@ -1,25 +1,25 @@
-<dialog id="webTransfer" aria-labelledby="webTransferTitle">
-  <h2 id="webTransferTitle">Transfer and backup</h2>
-  <p>Save a Folio file to move PDFs, notes, bookmarks, and progress to another browser. Import it on the other device.</p>
-  <details id="webTransferDecks" hidden>
-    <summary>Choose decks</summary>
+<dialog id="webTransfer" aria-labelledby="webTransferTitle" aria-describedby="webTransferHelp">
+  <div class="web-save-header">
+    <h2 id="webTransferTitle">Save a backup</h2>
+    <button id="webCloseTransfer" class="icon" type="button" aria-label="Close backup dialog" title="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <p id="webTransferHelp">Folio autosaves in this browser. Download a .folio file to keep a copy of your PDFs and study data.</p>
+  <label class="web-save-scope" for="webBackupScope">Include
+    <select id="webBackupScope" data-transfer>
+      <option value="collection">This collection</option>
+      <option value="selected">Selected decks</option>
+      <option value="library">Entire library</option>
+    </select>
+  </label>
+  <fieldset id="webTransferDecks" hidden>
+    <legend>Choose decks</legend>
     <div id="webTransferDeckList"></div>
-  </details>
-  <div class="web-actions">
-    <button id="webBackupCollection" class="button" type="button" data-transfer>Export this collection</button>
-    <button id="webBackupLibrary" class="button" type="button" data-transfer>Export entire library</button>
-    <button id="webRestore" class="button" type="button" data-transfer>Import Folio file</button>
-  </div>
+  </fieldset>
   <p id="webTransferStatus" role="status"></p>
-  <div class="dialog-actions"><button id="webCloseTransfer" class="button" type="button">Done</button></div>
-</dialog>
-<dialog id="webMusic" aria-labelledby="webMusicTitle">
-  <h2 id="webMusicTitle">Study audio</h2>
-  <div class="web-actions">
-    <button id="webOpenAudio" class="button" type="button">Open an audio file</button>
-    <a class="button" href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Open Spotify</a>
+  <div class="web-save-actions">
+    <button id="webRestore" class="button" type="button" data-transfer>Import backup</button>
+    <button id="webBackupCollection" class="button primary" type="button" data-transfer>Download .folio</button>
   </div>
-  <p id="webAudioName"></p>
-  <audio id="webAudio" controls hidden></audio>
-  <div class="dialog-actions"><button id="webMusicClose" class="button" type="button">Done</button></div>
 </dialog>
