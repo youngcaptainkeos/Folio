@@ -22,3 +22,4 @@
 Add an entry after each task with the date, task, agent, branch or commit, decisions, verification, and unresolved issues. Keep earlier entries that still provide context.
 
 - **2026-12-09 · Coordination setup · Codex CLI · `main`**. Reviewed the repository guidance and build commands. The setup changed documentation only. See [AGENTS.md](AGENTS.md#two-agent-collaboration) for the account-to-worktree mapping.
+- **2026-12-09 · Analytics archive · Codex CLI · `agent/cli`**. The standalone Worker in `analytics/` archives daily Cloudflare aggregates in D1 and exposes the running total and a badge payload. Verified backfill, retry, totals, and missing-day behavior with mocked Cloudflare data and SQLite. The local D1 migration and Wrangler dry run passed. Live deployment and dashboard comparison are pending Cloudflare authentication and configuration. See [deployment instructions](analytics/README.md).
