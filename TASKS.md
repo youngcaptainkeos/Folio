@@ -8,7 +8,7 @@ None recorded.
 
 ## Active
 
-- Deploy and verify the Folio Web analytics archive. Assigned to Codex CLI on `agent/cli`. Blocked until an authenticated Cloudflare session and a scoped Analytics API token are available.
+- Verify the first scheduled Folio Web analytics archive run. Assigned to Codex CLI on `agent/cli`. The Worker and D1 migration are deployed. Wait for the public endpoint and the first scheduled import, then compare the archived daily totals with Cloudflare.
 
 ## Completed
 
