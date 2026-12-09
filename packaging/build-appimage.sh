@@ -57,10 +57,10 @@ cat > "$work/AppDir"/io.folioreader.Folio.desktop <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Folio
-Exec=Folio %F
+Exec=Folio %U
 Icon=io.folioreader.Folio
 Categories=Office;Viewer;
-MimeType=application/pdf;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+MimeType=application/pdf;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;x-scheme-handler/folio-reader;
 StartupWMClass=Folio
 Terminal=false
 DESKTOP

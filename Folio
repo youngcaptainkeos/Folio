@@ -19,16 +19,19 @@ if [ "${1:-}" = "--install" ]; then
 Type=Application
 Name=Folio
 Comment=Read and annotate study decks
-Exec="$exec_path" %F
+Exec="$exec_path" %U
 Icon=$install_dir/ui/icon.svg
 Terminal=false
 Categories=Office;Viewer;
-MimeType=application/pdf;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;x-scheme-handler/folio-reader;
 StartupNotify=true
 StartupWMClass=io.folioreader.Folio
 EOF
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$applications"
+    fi
+    if command -v xdg-mime >/dev/null 2>&1; then
+        xdg-mime default io.folioreader.Folio.desktop x-scheme-handler/folio-reader || true
     fi
     printf 'Folio is ready in your applications menu.\n'
     exit 0

@@ -23,5 +23,10 @@ Source: "..\dist\Folio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [Icons]
 Name: "{userprograms}\Folio"; Filename: "{app}\Folio.exe"; WorkingDir: "{app}"; AppUserModelID: "io.folioreader.Folio"
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\folio-reader"; ValueType: string; ValueName: ""; ValueData: "URL:Folio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\folio-reader"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\folio-reader\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Folio.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\Folio.exe"; Description: "Launch Folio"; Flags: nowait postinstall skipifsilent

@@ -27,13 +27,20 @@ cat > "$work/Folio.desktop" <<DESKTOP
 Type=Application
 Name=Folio
 Comment=Read and annotate study decks
-Exec="$exec_path" %F
+Exec="$exec_path" %U
 Icon=$icon_path
 Terminal=false
 Categories=Office;Viewer;
+MimeType=x-scheme-handler/folio-reader;
 StartupWMClass=Folio
 DESKTOP
 mv -f -- "$work/Folio.AppImage" "$app"
 mv -f -- "$work/folio.png" "$icon"
 install -m 644 "$work/Folio.desktop" "$launcher"
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$data_dir/applications"
+fi
+if command -v xdg-mime >/dev/null 2>&1; then
+    xdg-mime default io.folioreader.Folio.desktop x-scheme-handler/folio-reader || true
+fi
 printf '%s\n' 'Folio is ready in your applications menu.'

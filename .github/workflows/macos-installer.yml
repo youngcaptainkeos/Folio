@@ -63,6 +63,12 @@ jobs:
           python -m PyInstaller --noconfirm --name Folio --onedir --windowed \
             --target-arch "$FOLIO_ARCH" --osx-bundle-identifier io.folioreader.Folio \
             --runtime-hook "$RUNNER_TEMP/folio_macos_runtime.py" --add-data "$RUNNER_TEMP/folio-release/version.txt:." --add-data "ui:ui" --add-data "build/icons/folio.png:ui" --icon build/icons/folio.icns qt_desktop.py
+          plist=dist/Folio.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' "$plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string io.folioreader.Folio' "$plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string folio-reader' "$plist"
       - name: Bundle LibreOffice
         run: |
           if [[ "$FOLIO_ARCH" == arm64 ]]; then

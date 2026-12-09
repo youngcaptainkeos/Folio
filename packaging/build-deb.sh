@@ -29,12 +29,12 @@ cat > "$stage/usr/share/applications/$icon.desktop" <<'DESKTOP'
 Type=Application
 Name=Folio
 Comment=Read and annotate study decks
-Exec=/usr/bin/folio-reader %F
+Exec=/usr/bin/folio-reader %U
 TryExec=/usr/bin/folio-reader
 Icon=io.folioreader.Folio
 Terminal=false
 Categories=Office;Viewer;
-MimeType=application/pdf;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-powerpoint;x-scheme-handler/folio-reader;
 StartupNotify=true
 StartupWMClass=io.folioreader.Folio
 DESKTOP
