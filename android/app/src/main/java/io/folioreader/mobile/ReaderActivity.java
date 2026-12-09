@@ -14,9 +14,12 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
+import android.text.Editable;
 import android.text.InputFilter;
+import android.text.InputType;
 import android.text.SpannableString;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.view.Gravity;
@@ -48,6 +51,7 @@ import java.util.Iterator;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 
 public final class ReaderActivity extends Activity {
     private static final int OPEN_PDF = 11;
@@ -85,6 +89,7 @@ public final class ReaderActivity extends Activity {
     private Button markRead;
     private final android.os.Handler positionHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable saveReadingPosition = this::persistReadingPosition;
+    private BooleanSupplier saveOpenNote;
     private boolean readingOnly;
     private float zoom = 1;
     private int horizontalOffset;
@@ -167,6 +172,7 @@ public final class ReaderActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (saveOpenNote != null) saveOpenNote.getAsBoolean();
         persistReadingPosition();
         super.onPause();
     }
@@ -1303,25 +1309,98 @@ public final class ReaderActivity extends Activity {
             showError(new IOException("Wait for the transfer to finish before editing."));
             return;
         }
-        EditText note = field("Page note", existing == null ? "" : existing.optString("body"), 24000);
-        AlertDialog.Builder dialog = dialog().setTitle(existing == null ? "Add note" : "Edit note")
-                .setView(note).setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (ignored, which) -> {
-                    String body = note.getText().toString().trim();
-                    if (existing != null) changeState(item, () -> existing.put("body", body).put("annotate", true));
-                    else if (!body.isEmpty()) {
-                        String id = UUID.randomUUID().toString();
-                        changeState(item, () -> item.state.getJSONObject("notes").put(id,
-                                new JSONObject().put("id", id).put("page", number).put("body", body)
-                                        .put("rects", new JSONArray()).put("color", "lime").put("annotate", true)));
-                    }
-                    refreshPageAnnotations();
-                });
-        if (existing != null) dialog.setNeutralButton("Remove", (ignored, which) -> {
-            changeState(item, () -> item.state.getJSONObject("notes").remove(existing.getString("id")));
-            refreshPageAnnotations();
+        String id = existing == null ? UUID.randomUUID().toString() : existing.optString("id");
+        String[] savedBody = {existing == null ? "" : existing.optString("body")};
+        EditText note = field("Page note", savedBody[0], 24000);
+        note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        note.setGravity(Gravity.TOP | Gravity.START);
+        note.setMinLines(3);
+        note.setMaxLines(7);
+        TextView status = style.text(existing == null ? "Changes save automatically" : "Saved", 12, "muted", false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout content = column();
+        content.setPadding(dp(20), dp(8), dp(20), dp(12));
+        content.addView(note);
+        addSpaced(content, status, 10);
+
+        BooleanSupplier persistDraft = () -> {
+            String body = note.getText().toString();
+            if (existing == null && body.trim().isEmpty()) body = "";
+            if (body.equals(savedBody[0])) {
+                status.setText(existing == null && body.isEmpty() ? "Changes save automatically" : "Saved");
+                return true;
+            }
+            try {
+                JSONObject updated = null;
+                if (existing != null) updated = new JSONObject(existing.toString());
+                else if (!body.isEmpty()) updated = new JSONObject().put("id", id).put("page", number)
+                        .put("rects", new JSONArray()).put("color", "lime");
+                if (updated != null) updated.put("body", body).put("annotate", true);
+                writeNote(item, id, updated);
+                savedBody[0] = body;
+                status.setText("Saved");
+                return true;
+            } catch (Exception error) {
+                status.setText("Couldn’t save");
+                showError(error);
+                return false;
+            }
+        };
+        Runnable saveDraft = persistDraft::getAsBoolean;
+        BooleanSupplier flushDraft = () -> {
+            positionHandler.removeCallbacks(saveDraft);
+            return persistDraft.getAsBoolean();
+        };
+        note.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                status.setText("Saving…");
+                positionHandler.removeCallbacks(saveDraft);
+                positionHandler.postDelayed(saveDraft, 350);
+            }
+            @Override public void afterTextChanged(Editable editable) {}
         });
-        dialog.show();
+
+        AlertDialog.Builder builder = dialog().setTitle(existing == null ? "Add note" : "Edit note")
+                .setView(content).setPositiveButton("Done", null);
+        if (existing != null) builder.setNeutralButton("Remove", null);
+        AlertDialog editor = builder.show();
+        editor.setCanceledOnTouchOutside(false);
+        saveOpenNote = flushDraft;
+        editor.setOnDismissListener(ignored -> {
+            if (saveOpenNote == flushDraft) {
+                flushDraft.getAsBoolean();
+                saveOpenNote = null;
+            }
+            if (!isDestroyed()) refreshPageAnnotations();
+        });
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (flushDraft.getAsBoolean()) editor.dismiss();
+        });
+        if (existing != null) editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+            try {
+                writeNote(item, id, null);
+                positionHandler.removeCallbacks(saveDraft);
+                saveOpenNote = null;
+                editor.dismiss();
+            } catch (Exception error) {
+                showError(error);
+            }
+        });
+    }
+
+    private void writeNote(StudyLibrary.Document item, String id, JSONObject updated) throws Exception {
+        if (busy) throw new IOException("Wait for the transfer to finish before editing.");
+        JSONObject notes = item.state.getJSONObject("notes");
+        JSONObject previous = notes.optJSONObject(id);
+        notes.put(id, updated);
+        try {
+            readingLibrary.save(item);
+        } catch (Exception error) {
+            notes.put(id, previous);
+            throw error;
+        }
     }
 
     private interface Operation { void run() throws Exception; }
