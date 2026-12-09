@@ -10,12 +10,18 @@
   const object = value => value && typeof value === "object" && !Array.isArray(value);
 
   const drawInks = ["adaptive", "blue", "red", "gold", "lime", "violet", "aqua", "amber"];
+  function validPoints(points) {
+    return Array.isArray(points) && points.length > 0 && points.length <= 4000
+      && points.every(point => Array.isArray(point) && point.length === 2
+        && point.every(value => Number.isFinite(value) && value >= 0 && value <= 1));
+  }
+
+  const validSize = size => Number.isInteger(size) && size >= 1 && size <= 64;
   function validStroke(stroke) {
     return object(stroke) && ["pen", "highlighter"].includes(stroke.tool) && drawInks.includes(stroke.ink)
-      && (stroke.size == null || Number.isInteger(stroke.size) && stroke.size >= 1 && stroke.size <= 64)
-      && Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 4000
-      && stroke.points.every(point => Array.isArray(point) && point.length === 2
-        && point.every(value => Number.isFinite(value) && value >= 0 && value <= 1));
+      && (stroke.size == null || validSize(stroke.size)) && validPoints(stroke.points)
+      && (stroke.cuts == null || Array.isArray(stroke.cuts)
+        && stroke.cuts.every(cut => object(cut) && validSize(cut.size) && validPoints(cut.points)));
   }
 
   function snapshot(state, path) {

@@ -164,16 +164,38 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.equal(await penStrokes.first().evaluate(stroke => stroke.parentElement.children.length), 1);
     assert.equal(await face.locator("svg.draw-layer").getAttribute("shape-rendering"), "geometricPrecision");
     assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 11);
+    const originalPath = await penStrokes.first().getAttribute("d");
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
+    await exactSize.fill("2");
+    await exactSize.press("Enter");
+    const cuts = face.locator("mask path");
     await drawGesture(.5, .4, .5, async () => {
-      assert.equal(await penStrokes.count(), 2, "ink disappears before the eraser is released");
+      assert.equal(await cuts.count(), 1, "the eraser previews its mask before release");
+      assert.equal(await penStrokes.count(), 1);
+      assert.equal(await penStrokes.first().getAttribute("d"), originalPath);
     });
+    assert.equal(await cuts.count(), 1);
+    assert.equal(await cuts.first().getAttribute("stroke-width"), "2");
+    assert.equal(await penStrokes.first().getAttribute("d"), originalPath);
+
+    // A small eraser touching the side of the pen must cut ink without hitting its centerline.
+    const edge = await face.evaluate(element => .4 + 4 / Number(
+      element.querySelector("svg.draw-layer").getAttribute("viewBox").split(" ")[3]));
+    await drawGesture(.6, edge);
+    assert.equal(await cuts.count(), 2);
+    assert.equal(await penStrokes.count(), 1);
+    assert.equal(await penStrokes.first().getAttribute("d"), originalPath);
+
+    await page.getByRole("button", {name:"Pen", exact:true}).click();
+    await drawGesture(.25, .46, .5);
     assert.equal(await penStrokes.count(), 2);
+    await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await page.locator("#drawSettingsToggle").click();
     await page.locator("#eraserMode").selectOption("object");
     await page.locator("#closeDrawSettings").click();
-    await drawGesture(.3, .4);
+    await drawGesture(.3, .46);
     assert.equal(await penStrokes.count(), 1);
+    assert.equal(await penStrokes.first().getAttribute("d"), originalPath);
 
     await page.getByRole("button", {name:"Highlighter", exact:true}).click();
     await drawGesture(.3, .52, .6);
@@ -343,9 +365,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     assert.ok(Object.values(restored.bookmarks).includes("Review this slide"));
     assert.ok(restored.notes.some(note => note.body === "A note stored only in this browser"));
-    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.ink === "lime" && note.stroke.size === 11));
+    assert.ok(restored.notes.some(note => note.stroke?.tool === "pen" && note.stroke.ink === "lime" && note.stroke.size === 11
+      && note.stroke.cuts?.length === 2));
     assert.ok(restored.notes.some(note => note.stroke?.tool === "highlighter"));
     assert.equal(await mobile.locator(".pen-stroke").count(), 1);
+    assert.equal(await mobile.locator("svg.draw-layer mask path").count(), 2);
     assert.ok(Object.values(restored.pages).some(([, done]) => done));
     const bookmark = mobile.locator(".page-bookmark").first();
     await bookmark.waitFor();

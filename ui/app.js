@@ -2320,7 +2320,7 @@ function syncDrawingControls() {
   $("highlightsInNotes").checked = settings.highlightsInNotes;
   const size = $("drawSize");
   size.disabled = drawTool === "text";
-  size.min = drawTool === "eraser" ? 8 : 1;
+  size.min = !webWindow && drawTool === "eraser" ? 8 : 1;
   size.value = settings.drawSizes?.[drawTool] ?? drawSizes[drawTool] ?? drawSizes.pen;
   const exact = $("drawSizeValue");
   const toolChanged = exact.dataset.tool !== drawTool;
@@ -2351,6 +2351,49 @@ function inkLayer(sheet) {
   return {layer, height};
 }
 
+function inkPath(points, height) {
+  const position = ([x,y]) => (x * 1000).toFixed(4) + " " + (y * height).toFixed(4);
+  let path = "M" + position(points[0]);
+  inkSegments(points, (start, control, end) => {
+    path += control ? "Q" + position(control) + " " + position(end) : "L" + position(end);
+  });
+  return path;
+}
+
+function maskErasedInk(layer, group, stroke, height) {
+  const mask = document.createElementNS(svgNamespace, "mask");
+  mask.id = "ink-mask-" + annotationId();
+  mask.setAttribute("maskUnits", "userSpaceOnUse");
+  mask.setAttribute("mask-type", "luminance");
+  const xs = stroke.points.map(point => point[0] * 1000);
+  const ys = stroke.points.map(point => point[1] * height);
+  const padding = inkSize(stroke) / 2 + 2;
+  const bounds = {
+    x: Math.min(...xs) - padding, y: Math.min(...ys) - padding,
+    width: Math.max(...xs) - Math.min(...xs) + 2 * padding,
+    height: Math.max(...ys) - Math.min(...ys) + 2 * padding
+  };
+  const visible = document.createElementNS(svgNamespace, "rect");
+  for (const [name, value] of Object.entries(bounds)) {
+    mask.setAttribute(name, value);
+    visible.setAttribute(name, value);
+  }
+  visible.setAttribute("fill", "white");
+  mask.append(visible);
+  for (const cut of stroke.cuts) {
+    const path = document.createElementNS(svgNamespace, "path");
+    path.setAttribute("d", inkPath(cut.points, height));
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "black");
+    path.setAttribute("stroke-width", cut.size);
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    mask.append(path);
+  }
+  layer.append(mask);
+  group.setAttribute("mask", "url(#" + mask.id + ")");
+}
+
 function paintInk(sheet, stroke, group) {
   const {layer, height} = inkLayer(sheet);
   if (!group) {
@@ -2373,12 +2416,9 @@ function paintInk(sheet, stroke, group) {
   // Reattach the preview if an annotation refresh rebuilt the overlay mid-stroke.
   if (group.parentNode !== layer) layer.append(group);
   group.style.setProperty("--stroke-size", inkSize(stroke));
-  const position = ([x,y]) => (x * 1000).toFixed(4) + " " + (y * height).toFixed(4);
-  let path = "M" + position(stroke.points[0]);
-  inkSegments(stroke.points, (start, control, end) => {
-    path += control ? "Q" + position(control) + " " + position(end) : "L" + position(end);
-  });
+  const path = inkPath(stroke.points, height);
   for (const part of group.children) part.setAttribute("d", path);
+  if (webWindow && stroke.cuts?.length) maskErasedInk(layer, group, stroke, height);
   return group;
 }
 
@@ -2447,18 +2487,19 @@ function sampleInk(points, aspect, step, visit) {
 }
 
 function makeInkEraser(points, aspect, radius) {
+  const cellSize = radius + (webWindow ? .033 : 0);
   const cells = new Map();
   const key = (x,y) => x + "," + y;
   sampleInk(points, aspect, radius / 2, ([x,y]) => {
-    const id = key(Math.floor(x / radius), Math.floor(y * aspect / radius));
+    const id = key(Math.floor(x / cellSize), Math.floor(y * aspect / cellSize));
     if (!cells.has(id)) cells.set(id, []);
     cells.get(id).push([x, y * aspect]);
   });
-  return ([x,y]) => {
+  return ([x,y], padding = 0) => {
     y *= aspect;
-    const ix = Math.floor(x / radius), iy = Math.floor(y / radius);
+    const ix = Math.floor(x / cellSize), iy = Math.floor(y / cellSize);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      if (cells.get(key(ix + dx, iy + dy))?.some(([px,py]) => Math.hypot(px - x, py - y) <= radius)) return true;
+      if (cells.get(key(ix + dx, iy + dy))?.some(([px,py]) => Math.hypot(px - x, py - y) <= radius + padding)) return true;
     }
     return false;
   };
@@ -2490,6 +2531,22 @@ function eraseInkPlan(doc, sheet, {points, size}) {
         next.push(note);
       } else if (hit) deleted.push(note.id);
       else next.push(note);
+      continue;
+    }
+    if (webWindow) {
+      const {stroke} = note;
+      const padding = (inkSize(stroke) + (stroke.tool === "highlighter" ? 1.5 : 0)) / 2000;
+      let hit = false;
+      sampleInk(stroke.points, aspect, radius / 2, point => {
+        if (!hit && isErased(point, padding)) hit = true;
+      });
+      if (!hit) next.push(note);
+      else if (settings.eraserMode === "object") deleted.push(note.id);
+      else {
+        const masked = {...note, stroke:{...stroke, cuts:[...(stroke.cuts || []), {points, size}]}};
+        next.push(masked);
+        fragments.push(masked);
+      }
       continue;
     }
     const pieces = [];
