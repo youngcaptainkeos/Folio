@@ -2342,6 +2342,7 @@ function inkLayer(sheet) {
     layer.setAttribute("class", "draw-layer");
     layer.setAttribute("aria-hidden", "true");
     layer.setAttribute("preserveAspectRatio", "none");
+    layer.setAttribute("shape-rendering", "geometricPrecision");
     face.append(layer);
   }
   const [width, heightPart] = face.style.getPropertyValue("--ratio").split("/").map(Number);
@@ -2357,7 +2358,7 @@ function paintInk(sheet, stroke, group) {
     group.setAttribute("class", "draw-ink");
     group.dataset.ink = drawInks.includes(stroke.ink) ? stroke.ink : "adaptive";
     const layers = {
-      pen:["pen-outline", "pen-stroke"],
+      pen:["pen-stroke"],
       highlighter:["highlighter-outline", "highlighter-stroke"]
     }[stroke.tool];
     for (const name of layers) {
@@ -2372,7 +2373,7 @@ function paintInk(sheet, stroke, group) {
   // Reattach the preview if an annotation refresh rebuilt the overlay mid-stroke.
   if (group.parentNode !== layer) layer.append(group);
   group.style.setProperty("--stroke-size", inkSize(stroke));
-  const position = ([x,y]) => (x * 1000).toFixed(2) + " " + (y * height).toFixed(2);
+  const position = ([x,y]) => (x * 1000).toFixed(4) + " " + (y * height).toFixed(4);
   let path = "M" + position(stroke.points[0]);
   inkSegments(stroke.points, (start, control, end) => {
     path += control ? "Q" + position(control) + " " + position(end) : "L" + position(end);
@@ -2381,8 +2382,7 @@ function paintInk(sheet, stroke, group) {
   return group;
 }
 
-function inkPoint(face, event) {
-  const bounds = face.getBoundingClientRect();
+function inkPoint(bounds, event) {
   return [between((event.clientX - bounds.left) / bounds.width, 0, 1),
           between((event.clientY - bounds.top) / bounds.height, 0, 1)];
 }
@@ -2398,13 +2398,15 @@ function updateInk(event) {
     return;
   }
   const points = stroke.points;
+  const bounds = sheet.firstElementChild.getBoundingClientRect();
+  const minMovement = .25 / (window.devicePixelRatio || 1);
   const events = event.getCoalescedEvents?.() || [];
   let changed = false;
   for (const sample of [...events, event]) {
     if (points.length >= 4000) break;
-    const point = inkPoint(sheet.firstElementChild, sample);
+    const point = inkPoint(bounds, sample);
     const [x,y] = points[points.length - 1];
-    if (Math.hypot(point[0] - x, point[1] - y) < .0005) continue;
+    if (Math.hypot((point[0] - x) * bounds.width, (point[1] - y) * bounds.height) < minMovement) continue;
     points.push(point);
     changed = true;
   }
@@ -2593,7 +2595,7 @@ $("pages").addEventListener("pointerdown", event => {
   clearSelection();
   activate(doc, Number(sheet.dataset.page));
   const stroke = {tool:drawTool, ink:drawInk, size:Number($("drawSize").value),
-    points:[inkPoint(face, event)]};
+    points:[inkPoint(face.getBoundingClientRect(), event)]};
   const index = word ? Number(word.dataset.word) : null;
   const text = word ? {sheet, doc, layer:word.parentElement, start:index, end:index} : null;
   activeInk = {doc, sheet, stroke, text, pointer:event.pointerId, pointerType:event.pointerType};

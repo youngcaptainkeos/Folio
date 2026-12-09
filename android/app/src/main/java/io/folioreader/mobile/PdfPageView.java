@@ -26,6 +26,7 @@ final class PdfPageView extends View {
     private boolean unavailable;
     private List<JSONObject> notes = java.util.Collections.emptyList();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint inkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bounds = new RectF();
     private BiConsumer<List<PointF>, Integer> draw;
     private BiFunction<List<PointF>, Integer, List<JSONObject>> erasePreview;
@@ -57,7 +58,7 @@ final class PdfPageView extends View {
                 Math.max(0, Math.min(1, py / getHeight())));
         if (!draft.isEmpty()) {
             PointF last = draft.get(draft.size() - 1);
-            if (Math.hypot(last.x - point.x, last.y - point.y) < .0005) return;
+            if (Math.hypot((last.x - point.x) * getWidth(), (last.y - point.y) * getHeight()) < .25) return;
         }
         draft.add(point);
     }
@@ -181,10 +182,9 @@ final class PdfPageView extends View {
             else path.quadTo(control.x * getWidth(), control.y * getHeight(),
                     end.x * getWidth(), end.y * getHeight());
         });
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
+        inkPaint.setStrokeCap(Paint.Cap.ROUND);
+        inkPaint.setStrokeJoin(Paint.Join.ROUND);
         if ("pen".equals(type)) {
-            strokePart(canvas, path, points, width + .8f, 0x47ffffff);
             strokePart(canvas, path, points, width, SlideInk.color(color, light));
         } else {
             strokePart(canvas, path, points, width + 1.5f, 0x29ffffff);
@@ -194,14 +194,14 @@ final class PdfPageView extends View {
 
     private void strokePart(Canvas canvas, Path path, List<PointF> points, float width, int color) {
         float size = width * getWidth() / 1000;
-        paint.setColor(color);
+        inkPaint.setColor(color);
         if (points.size() == 1) {
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(points.get(0).x * getWidth(), points.get(0).y * getHeight(), size / 2, paint);
+            inkPaint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(points.get(0).x * getWidth(), points.get(0).y * getHeight(), size / 2, inkPaint);
         } else {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(size);
-            canvas.drawPath(path, paint);
+            inkPaint.setStyle(Paint.Style.STROKE);
+            inkPaint.setStrokeWidth(size);
+            canvas.drawPath(path, inkPaint);
         }
     }
 

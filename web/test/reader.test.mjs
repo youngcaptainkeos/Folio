@@ -161,6 +161,8 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await drawGesture(.25, .4, .75);
     assert.equal(await penStrokes.count(), 1);
     assert.match(await penStrokes.first().getAttribute("d"), /Q/);
+    assert.equal(await penStrokes.first().evaluate(stroke => stroke.parentElement.children.length), 1);
+    assert.equal(await face.locator("svg.draw-layer").getAttribute("shape-rendering"), "geometricPrecision");
     assert.equal(await penStrokes.first().evaluate(stroke => parseFloat(getComputedStyle(stroke).strokeWidth)), 11);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await drawGesture(.5, .4, .5, async () => {
@@ -256,11 +258,17 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#findClose").click();
     const zoomValue = () => Number(document.getElementById("pages").style.getPropertyValue("--reading-zoom"));
     const initialZoom = await page.evaluate(zoomValue);
+    const savedPen = penStrokes.first();
+    const pathBeforeZoom = await savedPen.getAttribute("d");
+    const scaleBeforeZoom = await savedPen.evaluate(path => path.getScreenCTM().a);
     const consumed = await page.locator("#appHeader").evaluate(header => !header.dispatchEvent(
       new WheelEvent("wheel", {ctrlKey: true, deltaY: -30, bubbles: true, cancelable: true})));
     assert.ok(consumed);
     await page.waitForFunction(({initialZoom}) =>
       Number(document.getElementById("pages").style.getPropertyValue("--reading-zoom")) > initialZoom, {initialZoom});
+    assert.equal(await savedPen.getAttribute("d"), pathBeforeZoom);
+    assert.ok(await savedPen.evaluate(path => path.getScreenCTM().a) > scaleBeforeZoom,
+      "zoom scales the vector path with its slide");
     await page.keyboard.press("Control+-");
     await page.keyboard.press("Control+0");
     assert.equal(await page.evaluate(zoomValue), 1);
