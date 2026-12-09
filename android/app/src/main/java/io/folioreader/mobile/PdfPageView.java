@@ -35,7 +35,6 @@ final class PdfPageView extends View {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        // HorizontalScrollView measures its child with an unspecified width.
         setMeasuredDimension(resolveSize(pageWidth, widthSpec), resolveSize(pageHeight, heightSpec));
     }
 

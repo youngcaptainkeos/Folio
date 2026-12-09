@@ -87,6 +87,7 @@ public final class ReaderActivity extends Activity {
     private final Runnable saveReadingPosition = this::persistReadingPosition;
     private boolean readingOnly;
     private float zoom = 1;
+    private int horizontalOffset;
     private StudyLibrary.Document rewindDocument;
     private int rewindPage;
     private volatile int renderRequest;
@@ -229,6 +230,7 @@ public final class ReaderActivity extends Activity {
         readingSequence = null;
         rewindDocument = null;
         readingOnly = false;
+        horizontalOffset = 0;
         zoom = ReaderSettings.ZOOM_VALUES[ReaderSettings.defaultZoomIndex(settings)];
         screen();
         addHeader();
@@ -803,7 +805,7 @@ public final class ReaderActivity extends Activity {
         pageCount = deck.count();
         chrome = new ReaderChrome(style);
         if (!readingOnly) addHeader();
-        ListView list = new ZoomListView(this, zoom, this::pinchZoom);
+        ListView list = new ZoomListView(this, zoom, this::pinchZoom, this::panReader);
         list.setDivider(null);
         list.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         list.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -852,7 +854,10 @@ public final class ReaderActivity extends Activity {
             }
         });
         list.addOnLayoutChangeListener((view, left, top, right, bottom, previousLeft, previousTop, previousRight, previousBottom) -> {
-            if (pageList == list && bottom > top) adapter.renderNear(list);
+            if (pageList == list && bottom > top) {
+                horizontalOffset = adapter.setHorizontalOffset(list, horizontalOffset);
+                adapter.renderNear(list);
+            }
         });
         list.post(() -> {
             if (pageList == list) adapter.renderNear(list);
@@ -871,6 +876,12 @@ public final class ReaderActivity extends Activity {
         updateReaderControls();
         positionHandler.removeCallbacks(saveReadingPosition);
         positionHandler.postDelayed(saveReadingPosition, 350);
+    }
+
+    private void panReader(int distance) {
+        if (pageList != null && pageAdapter != null) {
+            horizontalOffset = pageAdapter.setHorizontalOffset(pageList, horizontalOffset + distance);
+        }
     }
 
     private void pinchZoom(float newZoom, float focusX, float focusY) {
@@ -892,15 +903,14 @@ public final class ReaderActivity extends Activity {
         }
         int position = first + index;
         int top = Math.round(focusY - (focusY - anchor.getTop()) * scale) - list.getPaddingTop();
-        int x = Math.round((adapter.horizontalOffset(anchor) + focusX) * scale - focusX);
+        float localFocus = focusX - list.getPaddingLeft();
+        int x = Math.round((horizontalOffset + localFocus) * scale - localFocus);
         adapter.setZoom(zoom);
+        horizontalOffset = adapter.setHorizontalOffset(list, x);
         list.setSelectionFromTop(position, top);
         list.post(() -> {
             if (pageList != list) return;
-            int visible = position - list.getFirstVisiblePosition();
-            if (visible >= 0 && visible < list.getChildCount()) {
-                adapter.scrollPageHorizontally(list.getChildAt(visible), x);
-            }
+
             adapter.renderNear(list);
         });
     }

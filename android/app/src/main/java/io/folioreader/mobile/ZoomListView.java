@@ -4,6 +4,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.ViewConfiguration;
+
+import java.util.function.IntConsumer;
 import android.widget.ListView;
 
 final class ZoomListView extends ListView {
@@ -12,14 +15,21 @@ final class ZoomListView extends ListView {
     }
 
     private final ScaleGestureDetector detector;
+    private final IntConsumer pan;
+    private final int slop;
     private boolean multiTouch;
+    private boolean panning;
+    private boolean vertical;
+    private float downX, downY, lastX;
     private float zoom;
     private float pendingZoom;
     private float focusX;
     private float focusY;
 
-    ZoomListView(Context context, float zoom, ZoomListener listener) {
+    ZoomListView(Context context, float zoom, ZoomListener listener, IntConsumer pan) {
         super(context);
+        this.pan = pan;
+        slop = ViewConfiguration.get(context).getScaledTouchSlop();
         this.zoom = zoom;
         pendingZoom = zoom;
         detector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -48,19 +58,47 @@ final class ZoomListView extends ListView {
         detector.setQuickScaleEnabled(false);
     }
 
+    private void cancelListGesture(MotionEvent event) {
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+    }
+
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) multiTouch = false;
-        if (action == MotionEvent.ACTION_POINTER_DOWN && !multiTouch) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            multiTouch = panning = vertical = false;
+            downX = lastX = event.getX();
+            downY = event.getY();
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN && !multiTouch) {
             multiTouch = true;
-            MotionEvent cancel = MotionEvent.obtain(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
+            if (!panning) cancelListGesture(event);
         }
         detector.onTouchEvent(event);
         if (multiTouch) return true;
-        return super.dispatchTouchEvent(event);
+        if (zoom > 1 && action == MotionEvent.ACTION_MOVE && !vertical) {
+            float x = event.getX();
+            if (!panning) {
+                float horizontal = Math.abs(x - downX);
+                float height = Math.abs(event.getY() - downY);
+                if (horizontal > slop && horizontal > height) {
+                    panning = true;
+                    cancelListGesture(event);
+                } else if (height > slop) {
+                    vertical = true;
+                }
+            }
+            if (panning) {
+                int distance = Math.round(lastX - x);
+                if (distance != 0) {
+                    pan.accept(distance);
+                    lastX -= distance;
+                }
+                return true;
+            }
+        }
+        return panning || super.dispatchTouchEvent(event);
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {

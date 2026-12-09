@@ -10,7 +10,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ListView;
 
 import java.util.HashSet;
@@ -26,6 +25,7 @@ final class PdfScrollAdapter extends BaseAdapter {
     private final Executor worker;
     private final PdfDeckSequence sequence;
     private float zoom;
+    private int horizontalOffset;
     private final int horizontalPadding;
     private final PageLayout layout;
     private final Set<Integer> failed = new HashSet<>();
@@ -55,14 +55,13 @@ final class PdfScrollAdapter extends BaseAdapter {
     private final class PageRow extends FrameLayout {
         private int index = -1;
         private final PdfPageView page = new PdfPageView(activity);
-        private final HorizontalScrollView viewport = new HorizontalScrollView(activity);
+        private final FrameLayout viewport = new FrameLayout(activity);
         private Bitmap bound;
         private float boundZoom;
         private float ratio;
 
         PageRow() {
             super(activity);
-            viewport.setHorizontalScrollBarEnabled(zoom > 1);
             viewport.addView(page, new FrameLayout.LayoutParams(-2, -2));
             viewport.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
                 if (right > left && index >= 0) measurePage(right - left);
@@ -81,19 +80,30 @@ final class PdfScrollAdapter extends BaseAdapter {
             removeAllViews();
             attachBitmap(changed ? cache.get(position) : bound);
             if (bound == null) attachBitmap(cache.get(position));
-            viewport.setHorizontalScrollBarEnabled(zoom > 1);
             page.setContentDescription("PDF page " + number + " of " + deck.count());
             addView(layout.create(deck, number, page, viewport),
                     new FrameLayout.LayoutParams(-1, -2));
             int viewportWidth = viewport.getWidth() > 0 ? viewport.getWidth() : width;
             measurePage(viewportWidth);
-            if (changed) viewport.scrollTo(0, 0);
+
         }
 
         private void measurePage(int width) {
             int desiredWidth = Math.max(1, Math.round(width * zoom));
             int desiredHeight = Math.max(1, Math.round(desiredWidth * ratio));
+            FrameLayout.LayoutParams size = (FrameLayout.LayoutParams) page.getLayoutParams();
+            if (size.width != desiredWidth || size.height != desiredHeight) {
+                size.width = desiredWidth;
+                size.height = desiredHeight;
+                page.setLayoutParams(size);
+            }
             page.setPageSize(desiredWidth, desiredHeight);
+            applyHorizontalOffset(width);
+        }
+
+        void applyHorizontalOffset(int width) {
+            int overflow = Math.max(0, Math.round(width * zoom) - width);
+            viewport.scrollTo(Math.min(horizontalOffset, overflow), 0);
         }
 
         void attachBitmap(Bitmap bitmap) {
@@ -180,12 +190,17 @@ final class PdfScrollAdapter extends BaseAdapter {
         notifyDataSetChanged();
     }
 
-    int horizontalOffset(View row) {
-        return row instanceof PageRow ? ((PageRow) row).viewport.getScrollX() : 0;
-    }
-
-    void scrollPageHorizontally(View row, int offset) {
-        if (row instanceof PageRow) ((PageRow) row).viewport.scrollTo(Math.max(0, offset), 0);
+    int setHorizontalOffset(ListView list, int offset) {
+        int width = Math.max(0, list.getWidth() - horizontalPadding);
+        horizontalOffset = Math.min(Math.max(0, offset), Math.max(0, Math.round(width * zoom) - width));
+        for (int index = 0; index < list.getChildCount(); index++) {
+            View view = list.getChildAt(index);
+            if (view instanceof PageRow) {
+                PageRow row = (PageRow) view;
+                row.applyHorizontalOffset(row.viewport.getWidth());
+            }
+        }
+        return horizontalOffset;
     }
 
     void close() {
