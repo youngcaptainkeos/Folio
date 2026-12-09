@@ -60,7 +60,7 @@
       status.textContent = "Library exported.";
     });
     $("webRestore").onclick = () => void transferAction(async () => {
-      const [file] = await library.chooseFiles({accept: ".folio"});
+      const [file] = await library.chooseFiles();
       if (!file) return;
       status.textContent = "Checking and importing backup…";
       await flush();

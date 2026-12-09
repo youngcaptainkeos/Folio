@@ -101,9 +101,20 @@ test("reads local decks, saves study state, and transfers an offline collection"
     assert.ok(Object.values(restored.pages).some(([, done]) => done));
     await mobile.evaluate(() => navigator.serviceWorker.ready);
     await mobile.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
-    await second.setOffline(true);
-    await mobile.reload();
+    // Stop the real origin instead of relying on an engine-specific offline emulator.
+    // A fresh navigation matches relaunching from the Home Screen and keeps service workers enabled.
+    await new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+    await mobile.goto(url + "?offline-launch=1");
     await mobile.locator("#recentList button").first().waitFor();
+    await mobile.evaluate(async () => {
+      const [item] = await window.folioWebCall("recent");
+      const group = await window.folioWebCall("collection", item.path, item.kind);
+      const first = await window.folioWebCall("metadata", group.docs[0].id, group.scope);
+      if (!first.total) throw new Error("The saved PDF could not be opened offline.");
+    });
     assert.deepEqual(errors, []);
   } finally {
     if (browser) await browser.close();
