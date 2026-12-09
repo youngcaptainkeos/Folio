@@ -13,7 +13,7 @@
     if (!extension && !token) return null;
     history.replaceState(history.state, "", location.pathname + location.search);
     const runtime = globalThis.chrome?.runtime;
-    const expired = "Couldn’t receive this PESUmate+ export. Download its .folio backup and use Import backup.";
+    const expired = "Couldn’t receive this PESU export. Download its .folio backup and use Import backup.";
     if (!/^[a-p]{32}$/.test(extension) || !/^[a-f0-9]{32}$/.test(token) || !runtime?.sendMessage) {
       throw new Error(expired);
     }
@@ -52,7 +52,7 @@
     return {read, complete: imported => request(imported ? "done" : "failed")};
   }
 
-  window.folioWebShell = ({tell, openCollection, showHome, getCollection, getDesktopSession, flush, refresh}) => {
+  window.folioWebShell = ({tell, openCollection, openImportedCollections, showHome, getCollection, getDesktopSession, flush, refresh}) => {
     const dialog = $("webTransfer");
     const button = $("nearbyButton");
     const scope = $("webBackupScope");
@@ -138,10 +138,17 @@
       if (!file) return;
       status.textContent = "Checking and importing backup…";
       await flush();
-      const {count} = await transfer.restore(file);
+      const {count, openCollections} = await transfer.restore(file);
       hasLibrary = true;
       await refresh();
-      status.textContent = "Imported " + count + (count === 1 ? " PDF." : " PDFs.");
+      const message = "Imported " + count + (count === 1 ? " PDF." : " PDFs.");
+      if (openCollections?.length) {
+        dialog.close();
+        await openImportedCollections(openCollections);
+        tell(message);
+      } else {
+        status.textContent = message;
+      }
     });
 
     const desktopDialog = $("webDesktopDialog");
@@ -191,9 +198,9 @@
         homeImport.disabled = true;
         tell("Importing Folio backup…");
         await flush();
-        const {count, primary} = await transfer.restore(file);
+        const {count, primary, openCollections} = await transfer.restore(file);
         await refresh();
-        if (primary) await openCollection(primary.path, primary.kind, null, null, true);
+        await openImportedCollections(openCollections || (primary ? [primary] : []));
         tell("Imported " + count + (count === 1 ? " PDF." : " PDFs."));
       } catch (error) {
         tell(error.message);
@@ -234,14 +241,14 @@
       if (!fragment.has("pesumate") && !fragment.has("transfer")) return;
       let handoff;
       try {
-        tell("Receiving your PESUmate+ decks…");
+        tell("Receiving your PESU decks…");
         handoff = pesumateTransfer();
         if (!handoff) return;
-        const {count, primary} = await transfer.restore(await handoff.read(), {importSettings: false});
+        const {count, primary, openCollections} = await transfer.restore(await handoff.read(), {importSettings: false});
         void handoff.complete(true).catch(() => {});
         await refresh();
-        if (primary) await openCollection(primary.path, primary.kind, null, null, true);
-        tell("Imported " + count + (count === 1 ? " PESUmate+ deck." : " PESUmate+ decks."));
+        await openImportedCollections(openCollections || (primary ? [primary] : []));
+        tell("Imported " + count + (count === 1 ? " PESU deck." : " PESU decks."));
       } catch (error) {
         if (handoff) void handoff.complete(false).catch(() => {});
         tell(error.message);

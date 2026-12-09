@@ -395,7 +395,19 @@ test("reads local decks, saves study state, and transfers an offline collection"
     const handoff = await browser.newContext();
     try {
       const incoming = await handoff.newPage();
-      const payload = (await readFile(archive)).toString("base64");
+      const saved = await readFile(archive);
+      const size = saved.readUInt32BE(0);
+      const manifest = JSON.parse(saved.subarray(4, size + 4).toString("utf8"));
+      const collection = Object.values(manifest.state.collections).find(item => !item.deckTab);
+      const otherPath = "group:" + "a".repeat(64);
+      manifest.state.collections[otherPath] = {...collection, path: otherPath,
+        title: "Unit 2", originalTitle: "Unit 2", entries: collection.entries.slice(-1),
+        resume: collection.entries.at(-1).id};
+      manifest.openCollections = true;
+      const metadata = Buffer.from(JSON.stringify(manifest));
+      const header = Buffer.alloc(4);
+      header.writeUInt32BE(metadata.length);
+      const payload = Buffer.concat([header, metadata, saved.subarray(size + 4)]).toString("base64");
       const extensionId = "a".repeat(32);
       const token = "0".repeat(32);
       await incoming.addInitScript(({payload, extensionId, token}) => {
@@ -420,7 +432,15 @@ test("reads local decks, saves study state, and transfers an offline collection"
       await incoming.goto(url + "#pesumate=" + extensionId + "&transfer=" + token);
       await incoming.locator(".sheet-face[data-ready=true] img").first().waitFor();
       await incoming.waitForFunction(() => window.handoffResult === "done");
+      const tabs = incoming.locator("#collectionTabs .collection-switch");
+      await incoming.waitForFunction(() =>
+        document.querySelectorAll("#collectionTabs .collection-switch").length === 2 &&
+        document.querySelectorAll("#deckList [data-deck]").length === 2 &&
+        document.querySelector("#collectionTabs .collection-tab.active") ===
+          document.querySelector("#collectionTabs .collection-tab"));
       assert.equal(await incoming.locator("#deckList [data-deck]").count(), 2);
+      await tabs.last().click();
+      await incoming.waitForFunction(() => document.querySelectorAll("#deckList [data-deck]").length === 1);
       assert.equal(incoming.url(), url);
     } finally {
       await handoff.close();

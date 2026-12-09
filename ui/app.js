@@ -6047,6 +6047,15 @@ if (webWindow) {
   setupPhoneControls();
   receiveWebHandoff = window.folioWebShell({
     tell, openCollection, showHome, getCollection: () => collection,
+    openImportedCollections: async collections => {
+      if (collections.length === 1) {
+        const [{path, kind}] = collections;
+        await openCollection(path, kind, null, null, true);
+      } else if (collections.length > 1) {
+        const tabs = collections.map(({path, kind}) => ({path, kind, scope:path}));
+        await restoreLibrarySession({active:0, tabs});
+      }
+    },
     getDesktopSession: () => {
       const tabs = collectionTabs;
       const active = tabs.includes(activeTab) ? activeTab : lastLibraryTab;

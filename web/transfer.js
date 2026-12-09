@@ -204,9 +204,10 @@
       local.scopes = {...state.scopes, ...local.scopes};
       if (importSettings) local.settings = {...state.settings, ...local.settings};
     });
-    const primary = Object.values(state.collections).find(item => !item.deckTab &&
+    const collections = Object.values(state.collections).filter(item => !item.deckTab &&
       item.entries.some(entry => !entry.removed && !entry.pending && !entry.skipped));
-    return {count: files.size, primary};
+    return {count: files.size, primary: collections[0],
+      openCollections: manifest.openCollections === true ? collections : null};
   }
 
   window.folioWebTransfer = {backup, prepareBackup, prepareDesktopBackup, restore};
