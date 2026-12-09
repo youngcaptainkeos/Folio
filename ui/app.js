@@ -111,7 +111,7 @@ function call(method, ...args) {
   });
 }
 
-let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single", handsDrawing:true, highlightsInNotes:false, eraserMode:"normal", eraseTextHighlights:false};
+let settings = {theme:"dark", paper:null, sidebar:true, color:"lime", progressMode:"cumulative", pageLayout:"single", handsDrawing:true, highlightsInNotes:false, eraserMode:"normal", eraseTextHighlights:true};
 let drawOpen = false, drawTool = "pen", drawInk = "lime", activeInk;
 let showOriginalPdf = false;
 let guidedTour = null;
@@ -2265,7 +2265,8 @@ function drawingOnPage() {
   const notes = current?.doc.notes || [];
   for (let index = notes.length - 1; index >= 0; index--) {
     const note = notes[index];
-    if (note.page === current.number && (note.stroke || note.ink)) return note;
+    if (note.page === current.number &&
+        (note.stroke || note.ink && note.rects.length && !note.annotate && !note.body)) return note;
   }
   return null;
 }

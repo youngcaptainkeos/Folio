@@ -1277,7 +1277,7 @@ public final class ReaderActivity extends Activity {
         content.setPadding(dp(16), 0, dp(16), dp(8));
         addDrawingSwitch(content, "Hands drawing", "handsDrawing", true);
         addSpaced(content, style.text("A stylus can always draw.", 12, "muted", false), 3);
-        addDrawingSwitch(content, "Erase text highlights", "eraseTextHighlights", false);
+        addDrawingSwitch(content, "Erase text highlights", "eraseTextHighlights", true);
         addDrawingSwitch(content, "Object eraser", "objectEraser", false);
         addSpaced(content, style.text("Turn off to erase only the part of a stroke you touch.", 12, "muted", false), 4);
         ScrollView scroll = new ScrollView(this);
@@ -1312,7 +1312,9 @@ public final class ReaderActivity extends Activity {
         if (document == null) return null;
         JSONObject latest = null;
         for (JSONObject note : notesForPage(document, currentPage)) {
-            if (note.has("stroke") || note.has("ink") && !note.optBoolean("annotate")) latest = note;
+            JSONArray rects = note.optJSONArray("rects");
+            if (note.has("stroke") || note.has("ink") && rects != null && rects.length() > 0
+                    && !note.optBoolean("annotate") && note.optString("body").isEmpty()) latest = note;
         }
         return latest;
     }
@@ -1375,7 +1377,7 @@ public final class ReaderActivity extends Activity {
         if (busy) return;
         float radius = size / 2000f;
         Predicate<PointF> erased = SlideInk.eraser(trail, aspect, radius);
-        boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", false);
+        boolean eraseHighlights = settings.getBoolean("eraseTextHighlights", true);
         boolean whole = settings.getBoolean("objectEraser", false);
         List<PointF> sweep = new ArrayList<>();
         if (eraseHighlights) SlideInk.sample(trail, aspect, radius / 2, sweep::add);
