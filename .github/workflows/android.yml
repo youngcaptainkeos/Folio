@@ -3,6 +3,8 @@ name: Android APK
 on:
   push:
     branches: [main]
+    tags:
+      - 'v*'
     paths:
       - 'android/**'
       - 'ui/themes.js'
@@ -22,8 +24,15 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          version="$(sed -nE "s/^[[:space:]]*versionName[[:space:]]+'([^']+)'.*/\1/p" android/app/build.gradle | head -n1)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -40,3 +49,29 @@ jobs:
           name: Folio-Android-preview
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Folio-Android-preview
+      - name: Publish verified Android APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANDROID_VERSION: ${{ needs.apk.outputs.version }}
+        run: |
+          apk="Folio-Android-${ANDROID_VERSION}.apk"
+          mv app-debug.apk "$apk"
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and N hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
+          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Folio $version" --notes "$notes" || gh release view "$tag" --json tagName >/dev/null
+          fi
+          gh release upload "$tag" "$apk" --clobber

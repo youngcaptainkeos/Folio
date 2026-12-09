@@ -121,7 +121,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/folio-reader_*_all.deb
+        run: |
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and N hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
+          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Folio $version" --notes "$notes" || gh release view "$tag" --json tagName >/dev/null
+          fi
+          gh release upload "$tag" dist/folio-reader_*_all.deb --clobber
 
   publish:
     if: github.ref_type == 'tag'
@@ -137,4 +144,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$GITHUB_REF_NAME" Folio_*_Linux_x86_64.AppImage
+        run: |
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          notes="- Smooth vector pen ink across Web, Desktop, and Android with SVG pixel & object erasers"$'\n'"- Dynamic popout brush size slider, per-slide Read check toggles, and N hotkey for margin notes"$'\n'"- Linked Drawing & Highlight settings, cleaner Web backup dialog, and GitHub Releases link"
+          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Folio $version" --notes "$notes" || gh release view "$tag" --json tagName >/dev/null
+          fi
+          gh release upload "$tag" Folio_*_Linux_x86_64.AppImage --clobber

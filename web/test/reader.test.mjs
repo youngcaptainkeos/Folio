@@ -114,6 +114,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.locator("#notesButton").click();
     assert.equal(await notesOnLeft(), true);
     await page.locator("#closeNotes").click();
+    assert.equal(await notesPanel.isVisible(), false);
+    await page.keyboard.press("n");
+    assert.equal(await notesPanel.isVisible(), true);
+    await page.keyboard.press("n");
+    assert.equal(await notesPanel.isVisible(), false);
     await page.locator("#drawToggle").click();
     const face = page.locator(".sheet-face[data-ready=true]").first();
     const drawGesture = async (x, y, end = x, beforeRelease) => {
