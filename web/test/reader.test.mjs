@@ -133,7 +133,8 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await mobile.setViewportSize({width:820, height:1050});
     await mobile.locator("#webDeckButton").waitFor({state:"hidden"});
     assert.equal(await mobile.locator("#webReaderTools").isVisible(), true);
-    await mobile.locator("#hideUiButton").click();
+    await mobile.locator("#fullscreenButton").click();
+    assert.equal(await mobile.evaluate(() => Boolean(document.fullscreenElement)), false);
     assert.equal(await mobile.locator("#controlsHint").isVisible(), false);
     await mobile.locator("#focusExit").click();
     await mobile.setViewportSize({width:390, height:844});
