@@ -8,6 +8,10 @@ on:
     paths: [web/**, ui/**, .github/workflows/web.yml]
   workflow_dispatch:
 
+concurrency:
+  group: folio-web-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -32,17 +36,17 @@ jobs:
         env:
           FOLIO_BROWSER: ${{ matrix.browser }}
       - name: Configure website analytics for publication
-        if: matrix.browser == 'chromium' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.FOLIO_WEB_ANALYTICS_TOKEN != ''
+        if: matrix.browser == 'chromium' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.FOLIO_WEB_ANALYTICS_TOKEN != ''
         run: npm --prefix web run build
         env:
           FOLIO_WEB_ANALYTICS_TOKEN: ${{ vars.FOLIO_WEB_ANALYTICS_TOKEN }}
       - uses: actions/upload-pages-artifact@v3
-        if: matrix.browser == 'chromium' && github.event_name != 'pull_request'
+        if: matrix.browser == 'chromium' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: dist/web
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: web
     runs-on: ubuntu-latest
     permissions:

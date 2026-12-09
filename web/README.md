@@ -26,7 +26,7 @@ npm --prefix web test
 FOLIO_BROWSER=webkit npm --prefix web test
 ```
 
-The GitHub Actions workflow runs both browser tests. To publish, configure GitHub Pages to use GitHub Actions and run **Folio Web** manually from the default branch. The web build is written to `dist/web/`. For other static hosts, serve that directory over HTTPS without rewriting JavaScript modules or their MIME types.
+With GitHub Pages set to GitHub Actions, pushes that change the web build on `main` publish automatically after Chromium and WebKit pass. Run **Folio Web** manually on `main` to redeploy the current version. The web build is written to `dist/web/`. For other static hosts, serve that directory over HTTPS without rewriting JavaScript modules or their MIME types.
 
 The [implementation plan](../docs/folio-web-plan.md) maps the desktop features to their browser equivalents and follow-up work.
 
