@@ -84,6 +84,10 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.keyboard.press("Control+-");
     await page.keyboard.press("Control+0");
     assert.equal(await page.evaluate(zoomValue), 1);
+    await page.locator("#hideUiButton").click();
+    assert.equal(await page.locator("#controlsHint").isVisible(), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#focusExit").isVisible(), false);
     const needsBackup = page.locator(".web-backup-label");
     await needsBackup.waitFor();
     const triggersWarning = () => !window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
@@ -112,7 +116,11 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await mobile.locator("#webReaderMore").click();
     assert.equal(await mobile.locator("#webReaderTools").isVisible(), true);
     assert.equal(await mobile.locator("#bookmarkPage").isVisible(), true);
-    await mobile.locator("#webReaderMore").click();
+    await mobile.locator("#webMobileReadingView").click();
+    assert.equal(await mobile.locator("#controlsHint").isVisible(), false);
+    assert.equal(await mobile.locator("#focusExit").getAttribute("title"), "Exit slide-only view");
+    await mobile.locator("#focusExit").click();
+    assert.equal(await mobile.locator("#focusExit").isVisible(), false);
     await mobile.setViewportSize({width:320, height:740});
     const fits = await mobile.locator("#reader .toolbar").evaluate(toolbar => {
       const width = document.documentElement.clientWidth;
@@ -125,6 +133,9 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await mobile.setViewportSize({width:820, height:1050});
     await mobile.locator("#webDeckButton").waitFor({state:"hidden"});
     assert.equal(await mobile.locator("#webReaderTools").isVisible(), true);
+    await mobile.locator("#hideUiButton").click();
+    assert.equal(await mobile.locator("#controlsHint").isVisible(), false);
+    await mobile.locator("#focusExit").click();
     await mobile.setViewportSize({width:390, height:844});
     await mobile.locator("#webDeckButton").waitFor({state:"visible"});
     const restored = await mobile.evaluate(async () => {

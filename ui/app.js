@@ -2020,11 +2020,14 @@ function setControlsHidden(hidden) {
     resizePages();
   });
   const hint = $("controlsHint");
-  $("focusExit").hidden = !hidden;
+  const exitButton = $("focusExit");
+  const touchWeb = webWindow && matchMedia("(pointer: coarse)").matches;
+  exitButton.hidden = !hidden;
+  exitButton.title = touchWeb ? "Exit slide-only view" : "Exit slide-only view (Esc)";
   clearTimeout(controlsHintTimer);
-  hint.hidden = !hidden;
+  hint.hidden = !hidden || touchWeb;
+  if (!hint.hidden) controlsHintTimer = setTimeout(() => { hint.hidden = true; }, 3000);
   if (hidden) {
-    controlsHintTimer = setTimeout(() => { hint.hidden = true; }, 3000);
     $("scroll").focus({preventScroll:true});
   } else if (!$("reader").hidden) {
     $(headerCollapsed ? "expandHeader" : "hideUiButton").focus({preventScroll:true});
