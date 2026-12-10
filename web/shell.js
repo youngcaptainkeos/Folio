@@ -157,7 +157,7 @@
     const mobileDevice = userAgentData?.mobile || userAgentData?.platform === "Android" ||
       /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent) ||
       (/Macintosh/i.test(userAgent) && maxTouchPoints > 1) ||
-      (maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches);
+      matchMedia("(pointer: coarse)").matches;
     desktopButton.hidden = Boolean(mobileDevice);
     const desktopDialog = $("webDesktopDialog");
     const desktopStart = $("webDesktopStart");
