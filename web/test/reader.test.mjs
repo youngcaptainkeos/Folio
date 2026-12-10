@@ -604,10 +604,20 @@ test("reads local decks, saves study state, and transfers an offline collection"
       {collection:secondCollection, notes:false}
     ]});
     await page.locator("#webCloseDesktop").click();
+    const ipad = await browser.newPage({
+      viewport: {width: 1180, height: 820},
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15"
+    });
+    await ipad.addInitScript(() => Object.defineProperty(navigator, "maxTouchPoints", {value: 5}));
+    await ipad.goto(url);
+    assert.equal(await ipad.locator("#webDesktop").isVisible(), false, "desktop-mode iPad");
+    await ipad.close();
+
     const second = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     const mobile = await second.newPage();
     mobile.on("pageerror", error => errors.push(error.message));
     await mobile.goto(url);
+    assert.equal(await mobile.locator("#webDesktop").isVisible(), false);
     assert.equal(await mobile.locator("#startDemo").innerText(), "Demo");
     const restore = mobile.waitForEvent("filechooser");
     await mobile.locator("#openBackup").click();
@@ -646,6 +656,7 @@ test("reads local decks, saves study state, and transfers an offline collection"
     });
     assert.ok(fits, "reader controls fit a 320 px phone");
     await mobile.setViewportSize({width:820, height:1050});
+    assert.equal(await mobile.locator("#webDesktop").isVisible(), false);
     await mobile.locator("#webDeckButton").waitFor({state:"hidden"});
     assert.equal(await mobile.locator("#webReaderTools").isVisible(), true);
     await mobile.locator("#fullscreenButton").click();

@@ -151,6 +151,14 @@
       }
     });
 
+    const desktopButton = $("webDesktop");
+    const {userAgent, userAgentData, maxTouchPoints} = navigator;
+    // iPadOS can identify itself as macOS even when a trackpad is connected.
+    const mobileDevice = userAgentData?.mobile || userAgentData?.platform === "Android" ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent) ||
+      (/Macintosh/i.test(userAgent) && maxTouchPoints > 1) ||
+      (maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches);
+    desktopButton.hidden = Boolean(mobileDevice);
     const desktopDialog = $("webDesktopDialog");
     const desktopStart = $("webDesktopStart");
     const desktopHelp = $("webDesktopHelp");
@@ -160,7 +168,7 @@
     const openDownloaded = $("webOpenDownloaded");
     let desktopBackup;
     let desktopRequest = 0;
-    $("webDesktop").onclick = async event => {
+    desktopButton.onclick = async event => {
       event.preventDefault();
       const session = getDesktopSession();
       const hasTabs = session.tabs.length > 0;
