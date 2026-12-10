@@ -128,7 +128,7 @@ let diagramDrag = null;
 let selectedNote = null, selection = null, drag = null, noteSide = "right";
 let sessionStart = null, sessionFocus = 0, lastTick = performance.now();
 let resettingClock = false;
-let ignoreScrollUntil = 0, scrollFrame = 0, toastTimer;
+let ignoreScrollUntil = 0, anchoredScrollTop = 0, scrollFrame = 0, toastTimer;
 let writes = Promise.resolve();
 let syncTimer;
 const chunks = new Map();
@@ -610,7 +610,7 @@ async function switchCollectionTab(tab) {
   $("notes").classList.toggle("left", noteSide === "left");
   $("notesButton").setAttribute("aria-expanded", Boolean(view?.notes));
   setProgressOpen(Boolean(view?.progress));
-  ignoreScrollUntil = performance.now() + 150;
+  holdReadingScroll(150);
   showReader();
   showSidebarView(view?.bookmarks ? "bookmarks" : "decks");
   buildSections();
@@ -860,8 +860,8 @@ function anchorLayout(change) {
   if (anchor?.isConnected && !scroll.closest("[hidden]")) {
     const shift = anchor.getBoundingClientRect().top - previous;
     if (Math.abs(shift) > 0.5) {
-      ignoreScrollUntil = performance.now() + 80;
       scroll.scrollTop += shift;
+      holdReadingScroll(80);
     }
   }
 }
@@ -943,9 +943,9 @@ function buildDeckSheets(doc) {
 }
 
 function revealSection(doc) {
-  ignoreScrollUntil = performance.now() + 130;
   const scroll = $("scroll");
   scrollToReadingTop(scroll.scrollTop + doc.section.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 12);
+  holdReadingScroll(130);
 }
 
 async function openDeck(doc, page, recordJump = false, countProgress = true) {
@@ -987,6 +987,7 @@ function activate(doc, number, countProgress = true) {
   clearSelection();
   selectedNote = null;
   current = {doc, number};
+  if (webWindow) window.folioWebLibrary.rememberLinkedPage(collection.path, collection.scope, number);
   visitMillis = 0;
   suppressAutoRead = !countProgress;
   ready = Boolean(doc.sheets[number - 1]?.rendered);
@@ -1026,8 +1027,8 @@ function placePage(doc, number, offset = -14) {
   const scroll = $("scroll");
   const bounds = scroll.getBoundingClientRect();
   const page = sheet.getBoundingClientRect();
-  ignoreScrollUntil = performance.now() + 150;
   scrollToReadingTop(scroll.scrollTop + page.top - bounds.top + offset);
+  holdReadingScroll(150);
   if (settings.pageLayout === "dual" && (page.left >= bounds.right || page.right <= bounds.left)) {
     scroll.scrollLeft += page.left - bounds.left - 12;
   }
@@ -1045,12 +1046,46 @@ function scrollToReadingTop(top) {
   scroll.scrollTop = top;
 }
 
+function holdReadingScroll(duration) {
+  ignoreScrollUntil = performance.now() + duration;
+  if (webWindow) anchoredScrollTop = $("scroll").scrollTop;
+}
+
+function firstVisibleIndex(count, target, bottom) {
+  let lo = 0, hi = count - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (bottom(mid) <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function followWebScroll(target) {
+  const docs = collection.docs;
+  const index = firstVisibleIndex(docs.length, target, i => docs[i].section.getBoundingClientRect().bottom);
+  const doc = docs[index];
+  if (!doc.sheets.length) {
+    if (current?.doc !== doc) activate(doc, 1);
+    return;
+  }
+  const spread = settings.pageLayout === "dual" ? 2 : 1;
+  const row = firstVisibleIndex(Math.ceil(doc.sheets.length / spread), target, i => {
+    const sheet = doc.sheets[i * spread];
+    return (spread === 2 ? sheet.parentElement : sheet).getBoundingClientRect().bottom;
+  });
+  if (spread === 2) followSpread(doc, row * spread + 1);
+  else followScroll(doc, row + 1);
+}
+
 function assessScroll() {
   scrollFrame = 0;
   updateReadingBack();
-  if (!collection || performance.now() < ignoreScrollUntil || $("reader").hidden || drag) return;
-  const bounds = $("scroll").getBoundingClientRect();
+  if (!collection || $("reader").hidden || drag) return;
   const scroll = $("scroll");
+  if (performance.now() < ignoreScrollUntil &&
+      (!webWindow || Math.abs(scroll.scrollTop - anchoredScrollTop) < 1)) return;
+  const bounds = scroll.getBoundingClientRect();
   const last = collection.docs[collection.docs.length - 1];
   if (scroll.scrollHeight > scroll.clientHeight && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 3 && last.total) {
     if (settings.pageLayout === "dual") followSpread(last, firstPageOfSpread(last.total));
@@ -1058,6 +1093,7 @@ function assessScroll() {
     return;
   }
   const target = bounds.top + Math.min(104, bounds.height * .26);
+  if (webWindow) return followWebScroll(target);
   let hit = document.elementFromPoint(bounds.left + bounds.width / 2, target);
   let section = hit?.closest(".deck-section");
   if (!section && settings.pageLayout === "dual") {
@@ -1333,7 +1369,7 @@ async function jumpToOverallPage(number) {
   if (last) jumpToReference(last, last.total);
 }
 
-let activePageSheet;
+let activePageSheet, editingPageNumber = false;
 function updateHeader() {
   updateStudyPauseButton();
   const doc = current?.doc;
@@ -1345,7 +1381,9 @@ function updateHeader() {
   }
   const {page, total, pending, unavailable} = overallPageNumbers();
   $("pageInput").disabled = page === null;
-  if (document.activeElement !== $("pageInput")) $("pageInput").value = page ?? "";
+  if (document.activeElement !== $("pageInput") || (webWindow && !editingPageNumber)) {
+    $("pageInput").value = page ?? "";
+  }
   $("pageTotal").textContent = pending ? "/ …" : total ? "/ " + total + (unavailable ? "+" : "") : "/ –";
   $("pageTotal").title = unavailable ? "Total for available decks" : "Total pages";
   const index = collection?.docs.indexOf(doc) ?? 0;
@@ -2196,13 +2234,13 @@ function revealFindMatch(sheet) {
   const scroll = $("scroll");
   const bounds = scroll.getBoundingClientRect();
   const hit = target.getBoundingClientRect();
-  ignoreScrollUntil = performance.now() + 150;
   if (hit.top < bounds.top || hit.bottom > bounds.bottom) {
     scroll.scrollTop += hit.top - bounds.top - bounds.height * .4;
   }
   if (hit.left < bounds.left || hit.right > bounds.right) {
     scroll.scrollLeft += hit.left - bounds.left - bounds.width * .4;
   }
+  holdReadingScroll(150);
 }
 
 function drawFindMarks(sheet) {
@@ -3250,9 +3288,11 @@ document.addEventListener("pointerup", event => {
   finished.layer.classList.remove("selecting");
   if (finished.started) showWordSelection(finished, event);
 });
-document.addEventListener("pointercancel", event => {
+function cancelWordDrag(event) {
   if (drag?.pointer === event.pointerId) clearSelection();
-});
+}
+document.addEventListener("pointercancel", cancelWordDrag);
+if (webWindow) $("pages").addEventListener("lostpointercapture", cancelWordDrag);
 $("pages").addEventListener("dblclick", event => {
   const word = event.target.closest(".word");
   if (drawOpen || !word || event.button !== 0) return;
@@ -3510,8 +3550,8 @@ $("noteList").addEventListener("click", event => {
     const scroll = $("scroll");
     const visual = sheet.firstElementChild.getBoundingClientRect();
     const markerY = note.rects[0]?.[1] || 0;
-    ignoreScrollUntil = performance.now() + 160;
     scroll.scrollTop += visual.top + markerY * visual.height - scroll.getBoundingClientRect().top - 80;
+    holdReadingScroll(160);
   }
   drawMarks(doc, doc.sheets[number - 1]);
   updateNotes();
@@ -5219,7 +5259,11 @@ $("bookmarkForm").onsubmit = event => {
 $("previous").onclick = () => navigate(-1);
 $("next").onclick = () => navigate(1);
 $("readingBack").onclick = goBackInReading;
-$("pageInput").addEventListener("focus", event => event.target.select());
+$("pageInput").addEventListener("focus", event => {
+  editingPageNumber = false;
+  event.target.select();
+});
+$("pageInput").addEventListener("input", () => { editingPageNumber = true; });
 $("pageInput").addEventListener("change", async event => {
   const input = event.target;
   if (/^[0-9]+$/.test(input.value)) await jumpToOverallPage(Number(input.value));
@@ -5240,7 +5284,7 @@ function changeZoom(value, point) {
     const scroll = $("scroll");
     scroll.scrollLeft += after.left + (point.x - before.left) * after.width / before.width - point.x;
     scroll.scrollTop += after.top + (point.y - before.top) * after.height / before.height - point.y;
-    ignoreScrollUntil = performance.now() + 100;
+    holdReadingScroll(100);
   }
   updateHeader();
 }
@@ -5530,10 +5574,18 @@ document.addEventListener("keydown", event => {
     else if (!$("notes").hidden) showNotes(false);
   }
 });
+function checkpointWebScroll() {
+  if (scrollFrame) {
+    cancelAnimationFrame(scrollFrame);
+    assessScroll();
+  }
+}
+
 document.addEventListener("visibilitychange", () => {
   syncSpotifyVisibility();
   lastTick = performance.now();
   if (document.hidden) {
+    if (webWindow) checkpointWebScroll();
     flushTime(true);
     saveLibrarySession();
   }
@@ -5542,6 +5594,7 @@ if (localWindow || webWindow) {
   window.addEventListener("focus", () => window.folioBridge.focus(true));
   window.addEventListener("blur", () => window.folioBridge.focus(false));
   window.addEventListener("pagehide", () => {
+    if (webWindow) checkpointWebScroll();
     clock();
     flushStudyClock(true, call);
     for (const [key, record] of progressWrites) {

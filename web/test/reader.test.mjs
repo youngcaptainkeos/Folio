@@ -12,7 +12,7 @@ const samples = fileURLToPath(new URL("../../ui/", import.meta.url));
 const types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
   ".pdf": "application/pdf", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".webmanifest": "application/manifest+json"};
 
-test("reads local decks, saves study state, and transfers an offline collection", {timeout: 180000}, async () => {
+async function startReaderServer() {
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -27,10 +27,68 @@ test("reads local decks, saves study state, and transfers an offline collection"
     }
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
-  const url = `http://127.0.0.1:${server.address().port}/Folio/`;
+  return {server, url: `http://127.0.0.1:${server.address().port}/Folio/`};
+}
+
+const engine = process.env.FOLIO_BROWSER === "webkit" ? webkit : chromium;
+
+test("tracks a web scroll beneath an overlay and resumes at the saved page", {timeout: 60000}, async () => {
+  const {server, url} = await startReaderServer();
   let browser;
   try {
-    const engine = process.env.FOLIO_BROWSER === "webkit" ? webkit : chromium;
+    browser = await engine.launch({executablePath: process.env.FOLIO_CHROME || undefined});
+    const context = await browser.newContext({viewport:{width:820, height:620}, hasTouch:true});
+    const page = await context.newPage();
+    await page.goto(url);
+    const picker = page.waitForEvent("filechooser");
+    await page.locator("#openFile").click();
+    await (await picker).setFiles(join(samples, "demo-01.pdf"));
+    const sheet = page.locator('.sheet[data-page="2"]');
+    await sheet.waitFor({state:"attached"});
+    await page.locator('#pageInput').focus();
+    await page.evaluate(() => {
+      const scroll = document.getElementById("scroll");
+      const area = scroll.getBoundingClientRect();
+      const overlay = document.createElement("div");
+      Object.assign(overlay.style, {position:"fixed", zIndex:"10000", width:"32px", height:"32px",
+        left:(area.left + area.width / 2 - 16) + "px",
+        top:(area.top + Math.min(104, area.height * .26) - 16) + "px"});
+      overlay.id = "scrollHitCover";
+      document.body.append(overlay);
+      // Align page 1, then scroll during the programmatic-scroll guard.
+      window.jumpTo(current.doc, 1);
+      const second = document.querySelector('.sheet[data-page="2"]').getBoundingClientRect();
+      scroll.style.paddingBottom = "250px";
+      scroll.scrollTop += second.top - area.top - 10;
+    });
+    await page.waitForFunction(() => document.getElementById("pageInput").value === "2", null, {timeout:8000});
+    assert.equal(await sheet.evaluate(element => element.classList.contains("active-page")), true);
+    assert.equal(await page.locator("#progressPercent").innerText(), "100%");
+    const deck = await sheet.evaluate(element => element.closest(".deck-section").dataset.doc);
+    await page.evaluate(() => window.folioBridge.flush());
+    await page.close();
+
+    const reopened = await context.newPage();
+    await reopened.goto(url);
+    await reopened.locator("#recentList button").first().click();
+    await reopened.waitForFunction(() => document.getElementById("pageInput").value === "2", null, {timeout:8000});
+    assert.equal(await reopened.locator('.sheet.active-page').getAttribute("data-page"), "2");
+    await reopened.goto(url + "?deck=pdf%3A" + deck + "&page=1");
+    await reopened.waitForFunction(() => document.getElementById("pageInput").value === "1");
+    await reopened.locator("#next").click();
+    await reopened.waitForFunction(() => document.getElementById("pageInput").value === "2");
+    await reopened.reload();
+    await reopened.waitForFunction(() => document.getElementById("pageInput").value === "2", null, {timeout:8000});
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+});
+
+test("reads local decks, saves study state, and transfers an offline collection", {timeout: 180000}, async () => {
+  const {server, url} = await startReaderServer();
+  let browser;
+  try {
     browser = await engine.launch({executablePath: process.env.FOLIO_CHROME || undefined});
     const context = await browser.newContext();
     const page = await context.newPage();

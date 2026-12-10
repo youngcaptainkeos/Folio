@@ -252,6 +252,27 @@
     return dimensions.get(id);
   }
 
+  const linkedPageKey = () => "folio-linked-page:" + location.search;
+  function rememberLinkedPage(path, scope, page) {
+    const link = new URLSearchParams(location.search);
+    if (link.get("deck") !== path || (link.get("scope") || path) !== scope) return;
+    try {
+      sessionStorage.setItem(linkedPageKey(), page);
+    } catch {
+      // The browser may have disabled session storage.
+    }
+  }
+
+  function linkedPage(link) {
+    try {
+      const savedPage = Number(sessionStorage.getItem(linkedPageKey()));
+      if (Number.isInteger(savedPage) && savedPage > 0) return savedPage;
+    } catch {
+      // The linked page still works without session storage.
+    }
+    return Number(link.get("page")) || 1;
+  }
+
   const methods = {
     async boot() {
       const initial = new URLSearchParams(location.search);
@@ -260,7 +281,7 @@
         nativeClipboard: Boolean(navigator.clipboard?.writeText),
         initial: state.collections[initial.get("deck")] ? {
           path: initial.get("deck"), kind: "file", scope: initial.get("scope") || undefined,
-          page: Number(initial.get("page")) || 1
+          page: linkedPage(initial)
         } : null
       }));
     },
@@ -453,7 +474,7 @@
     spotify: () => ({connected: false})
   };
 
-  window.folioWebLibrary = {transaction, getFile, chooseFiles, download, cleanName, hash, importFiles, fresh, backupStatus, backupWrite};
+  window.folioWebLibrary = {rememberLinkedPage, transaction, getFile, chooseFiles, download, cleanName, hash, importFiles, fresh, backupStatus, backupWrite};
   window.folioWebCall = (method, ...args) => Promise.resolve().then(() => {
     if (!Object.hasOwn(methods, method)) throw new Error("This action requires the desktop app.");
     return methods[method](...args);
