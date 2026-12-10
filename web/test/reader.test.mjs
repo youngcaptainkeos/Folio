@@ -49,18 +49,21 @@ test("reopens a closed library connection and saves without reloading", {timeout
     await page.goto(url);
     const result = await page.evaluate(async () => {
       const library = window.folioWebLibrary;
-      const id = await library.hash(new Blob(["PDF bytes"]));
-      await library.backupWrite((state, files) => {
-        state.settings.reconnectTest = [];
-        files.put(new Blob(["PDF bytes"]), id);
-      });
+      const path = await library.importFiles([new File(["PDF bytes"], "Recovery.pdf")], "file");
+      await library.backupWrite(state => { state.settings.reconnectTest = []; });
       window.testLibrary.close();
       await library.backupWrite(state => state.settings.reconnectTest.push("saved once"));
       window.testLibrary.close();
-      const pdf = await library.getFile(id);
-      return {saved: await library.transaction(false, state => state.settings.reconnectTest), file: await pdf.text()};
+      const pdf = await library.getFile(path.slice(4));
+      window.testLibrary.close();
+      const {filename, blob} = await window.folioWebTransfer.prepareBackup(path);
+      const length = new DataView(await blob.slice(0, 4).arrayBuffer()).getUint32(0);
+      return {
+        saved: await library.transaction(false, state => state.settings.reconnectTest),
+        file: await pdf.text(), filename, backupFile: await blob.slice(4 + length).text()
+      };
     });
-    assert.deepEqual(result, {saved:["saved once"], file:"PDF bytes"});
+    assert.deepEqual(result, {saved:["saved once"], file:"PDF bytes", filename:"Recovery.folio", backupFile:"PDF bytes"});
   } finally {
     if (browser) await browser.close();
     server.close();
