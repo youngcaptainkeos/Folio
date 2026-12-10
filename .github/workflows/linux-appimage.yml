@@ -48,6 +48,7 @@ jobs:
           python packaging/make-smoke-deck.py "$work/squashfs-root/usr/folio/LibreOffice/program/soffice" "$work/Sample Deck.ppt"
           rm -r "$work/squashfs-root"
           test -s "$work/desktop data/folio-appimage/folio.png"
+          grep -F 'x-scheme-handler/folio-reader;' "$work/desktop data/applications/io.folioreader.Folio.desktop"
           grep -F 'StartupWMClass=Folio' "$work/desktop data/applications/io.folioreader.Folio.desktop"
           timeout 240 xvfb-run -a bash -e -s -- "${image[0]}" "$work" <<'CHECK'
           work="$2"
@@ -109,6 +110,7 @@ jobs:
           sudo apt-get install -y "./$package"
           test -x /usr/bin/folio-reader
           desktop-file-validate /usr/share/applications/io.folioreader.Folio.desktop
+          grep -F 'x-scheme-handler/folio-reader;' /usr/share/applications/io.folioreader.Folio.desktop
           test -s /usr/share/icons/hicolor/scalable/apps/io.folioreader.Folio.svg
           test "$(dpkg-query -W -f='${Version}' folio-reader)" = "$version"
       - uses: actions/upload-artifact@v4

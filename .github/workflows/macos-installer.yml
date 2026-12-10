@@ -123,6 +123,8 @@ jobs:
           test "$(readlink "$work/mounted/Applications")" = /Applications
           mkdir "$work/Applications"
           ditto "$work/mounted/Folio.app" "$work/Applications/Folio.app"
+          plist="$work/Applications/Folio.app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$plist")" = folio-reader
           export FOLIO_DATA_DIR="$work/state" FOLIO_CACHE_DIR="$work/cache"
           python -m pip install python-pptx
           converter="$work/Applications/Folio.app/Contents/Helpers/LibreOffice.app/Contents/MacOS/soffice"

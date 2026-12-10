@@ -85,6 +85,11 @@ jobs:
           }
           if ((Get-Content $sentinel) -ne 'Existing Folio user data') { throw "Folio user data changed during upgrade" }
           $app = Join-Path $updated.InstallLocation 'Folio.exe'
+          $protocol = Get-Item 'HKCU:\Software\Classes\folio-reader'
+          $command = (Get-Item 'HKCU:\Software\Classes\folio-reader\shell\open\command').GetValue('')
+          if ($protocol.GetValueNames() -notcontains 'URL Protocol' -or $command -ne ('"{0}" "%1"' -f $app)) {
+            throw "The folio-reader URL protocol is missing or points to the wrong executable"
+          }
           $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Folio.lnk'
           if (-not (Test-Path $app) -or -not (Test-Path $link)) { throw "Folio or its Start menu shortcut is missing" }
           $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
