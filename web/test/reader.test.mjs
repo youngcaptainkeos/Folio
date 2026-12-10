@@ -32,6 +32,41 @@ async function startReaderServer() {
 
 const engine = process.env.FOLIO_BROWSER === "webkit" ? webkit : chromium;
 
+test("reopens a closed library connection and saves without reloading", {timeout: 30000}, async () => {
+  const {server, url} = await startReaderServer();
+  let browser;
+  try {
+    browser = await engine.launch({executablePath: process.env.FOLIO_CHROME || undefined});
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (...args) => {
+        const request = open(...args);
+        if (args[0] === "folio-web") request.addEventListener("success", () => { window.testLibrary = request.result; });
+        return request;
+      };
+    });
+    await page.goto(url);
+    const result = await page.evaluate(async () => {
+      const library = window.folioWebLibrary;
+      const id = await library.hash(new Blob(["PDF bytes"]));
+      await library.backupWrite((state, files) => {
+        state.settings.reconnectTest = [];
+        files.put(new Blob(["PDF bytes"]), id);
+      });
+      window.testLibrary.close();
+      await library.backupWrite(state => state.settings.reconnectTest.push("saved once"));
+      window.testLibrary.close();
+      const pdf = await library.getFile(id);
+      return {saved: await library.transaction(false, state => state.settings.reconnectTest), file: await pdf.text()};
+    });
+    assert.deepEqual(result, {saved:["saved once"], file:"PDF bytes"});
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+});
+
 test("tracks a web scroll beneath an overlay and resumes at the saved page", {timeout: 60000}, async () => {
   const {server, url} = await startReaderServer();
   let browser;

@@ -7,12 +7,50 @@
   });
 
   const fresh = () => ({settings: {}, collections: {}, docs: {}, scopes: {}});
-  const opening = indexedDB.open("folio-web", 1);
-  opening.onupgradeneeded = () => {
-    opening.result.createObjectStore("library");
-    opening.result.createObjectStore("files");
-  };
-  const database = requested(opening);
+  let database;
+
+  function connect() {
+    if (database) return database;
+    const opening = indexedDB.open("folio-web", 1);
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore("library");
+      opening.result.createObjectStore("files");
+    };
+    const connection = requested(opening).then(db => {
+      db.addEventListener("close", invalidate);
+      db.addEventListener("versionchange", () => {
+        invalidate();
+        db.close();
+      });
+      return db;
+    }, error => {
+      invalidate();
+      throw error;
+    });
+    function invalidate() {
+      if (database === connection) database = undefined;
+    }
+    database = connection;
+    return connection;
+  }
+
+  async function withTransaction(stores, mode, run) {
+    for (let attempt = 0; ; attempt++) {
+      const connection = connect();
+      const db = await connection;
+      let tx;
+      try {
+        tx = db.transaction(stores, mode);
+      } catch (error) {
+        if (error.name !== "InvalidStateError") throw error;
+        if (database === connection) database = undefined;
+        // Retry only before starting work, so writes are never replayed.
+        if (attempt) throw error;
+        continue;
+      }
+      return run(tx);
+    }
+  }
 
   const backupChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("folio-web-backup") : null;
   const announceBackup = () => window.dispatchEvent(new Event("folio-backup-change"));
@@ -31,10 +69,8 @@
     return transaction(true, callback, true);
   }
 
-  async function transaction(write, callback, notifyBackup = false) {
-    const db = await database;
-    const tx = db.transaction(["library", "files"], write ? "readwrite" : "readonly");
-    return new Promise((resolve, reject) => {
+  function transaction(write, callback, notifyBackup = false) {
+    return withTransaction(["library", "files"], write ? "readwrite" : "readonly", tx => new Promise((resolve, reject) => {
       const records = tx.objectStore("library");
       const stateRequest = records.get("state");
       let result;
@@ -58,12 +94,11 @@
         resolve(result);
       };
       tx.onabort = () => reject(failure || tx.error || new Error("The browser cancelled the library operation."));
-    });
+    }));
   }
 
   async function getFile(id) {
-    const db = await database;
-    const saved = await requested(db.transaction("files").objectStore("files").get(id));
+    const saved = await withTransaction("files", "readonly", tx => requested(tx.objectStore("files").get(id)));
     return saved instanceof ArrayBuffer ? new Blob([saved], {type: "application/pdf"}) : saved;
   }
 
