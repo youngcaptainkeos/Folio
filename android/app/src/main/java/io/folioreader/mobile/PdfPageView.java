@@ -3,6 +3,7 @@ package io.folioreader.mobile;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PointF;
@@ -22,12 +23,20 @@ import java.util.function.BiFunction;
 import java.util.function.IntSupplier;
 
 final class PdfPageView extends View {
+    // Match the sRGB slide filter in web/controls.html. Android matrix offsets use 0–255.
+    private static final ColorMatrixColorFilter DARK_PAPER = new ColorMatrixColorFilter(new float[] {
+            .186667f, -.513333f, -.513333f, 0, 234.6f,
+            -.513333f, .186667f, -.513333f, 0, 234.6f,
+            -.513333f, -.513333f, .186667f, 0, 234.6f,
+            0, 0, 0, 1, 0
+    });
     private Bitmap bitmap;
     private int pageWidth = 1;
     private int pageHeight = 1;
     private boolean unavailable;
     private List<JSONObject> notes = java.util.Collections.emptyList();
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint inkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint eraserPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bounds = new RectF();
@@ -40,8 +49,10 @@ final class PdfPageView extends View {
     private String tool, ink;
     private List<PointF> draft;
 
-    void inkTheme(boolean light) {
+    void setLightMode(boolean light) {
         this.light = light;
+        bitmapPaint.setColorFilter(light ? null : DARK_PAPER);
+        invalidate();
     }
 
     void drawing(boolean hands, String tool, String ink, IntSupplier size,
@@ -153,8 +164,7 @@ final class PdfPageView extends View {
             return;
         }
         bounds.set(0, 0, getWidth(), getHeight());
-        paint.setAlpha(255);
-        canvas.drawBitmap(bitmap, null, bounds, paint);
+        canvas.drawBitmap(bitmap, null, bounds, bitmapPaint);
         List<JSONObject> activeNotes = previewNotes == null ? notes : previewNotes;
         boolean livePixelErase = draft != null && "eraser".equals(tool) && !objectEraser;
         for (JSONObject note : activeNotes) {

@@ -57,6 +57,41 @@ test("reads local decks, saves study state, and transfers an offline collection"
       console.log("Reader:", (await page.locator("body").innerText()).slice(-1800));
       throw error;
     }
+    await page.evaluate(async () => {
+      const probe = document.createElement("div");
+      probe.id = "paperColorProbe";
+      probe.className = "dark-paper";
+      Object.assign(probe.style, {position:"fixed", top:"0", left:"0", width:"90px", zIndex:"10000"});
+      probe.innerHTML = '<div class="sheet-face" style="height:30px"><img alt=""></div>';
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="30">' +
+        '<rect width="30" height="30" fill="white"/><rect x="30" width="30" height="30" fill="black"/>' +
+        '<rect x="60" width="30" height="30" fill="red"/></svg>';
+      const image = probe.querySelector("img");
+      image.src = "data:image/svg+xml," + encodeURIComponent(svg);
+      document.body.append(probe);
+      await image.decode();
+    });
+    const swatches = async () => {
+      const screenshot = await page.locator("#paperColorProbe").screenshot({scale:"css"});
+      return page.evaluate(async base64 => {
+        const source = new Image();
+        source.src = "data:image/png;base64," + base64;
+        await source.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = source.width;
+        canvas.height = source.height;
+        const context = canvas.getContext("2d", {willReadFrequently:true});
+        context.drawImage(source, 0, 0);
+        return [15, 45, 75].map(x => Array.from(context.getImageData(x, 15, 1, 1).data).slice(0, 3));
+      }, screenshot.toString("base64"));
+    };
+    const [paper, text, red] = await swatches();
+    assert.ok(paper.every(channel => channel < 35), "dark slides have dark paper");
+    assert.ok(text.every(channel => channel > 220), "original black text becomes light");
+    assert.ok(red[0] - red[1] > 100 && red[0] - red[2] > 100, "original reds stay red");
+    await page.locator("#paperColorProbe").evaluate(probe => probe.classList.remove("dark-paper"));
+    assert.deepEqual(await swatches(), [[255, 255, 255], [0, 0, 0], [255, 0, 0]]);
+    await page.locator("#paperColorProbe").evaluate(probe => probe.remove());
     assert.equal(await page.locator("#deckList [data-deck]").count(), 2);
     const id = () => page.locator(".sheet[data-page]").first().getAttribute("data-page");
     assert.equal(await id(), "1");

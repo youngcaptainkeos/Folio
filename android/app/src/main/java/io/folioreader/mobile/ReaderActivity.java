@@ -994,7 +994,7 @@ public final class ReaderActivity extends Activity {
         JSONArray bookmark = item.state.optJSONObject("bookmarks").optJSONArray(String.valueOf(number));
         List<JSONObject> notes = notesForPage(item, number);
         page.setNotes(notes);
-        page.inkTheme(style.light);
+        page.setLightMode(style.light);
         if (drawActive && !readingOnly) {
             String tool = drawTool, ink = drawInk;
             boolean objectEraser = settings.getBoolean("objectEraser", false);

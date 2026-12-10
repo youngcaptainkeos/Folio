@@ -1,3 +1,5 @@
+.web-paper-filters { position:absolute; pointer-events:none; }
+.dark-paper .sheet-face img { filter:url(#web-dark-paper); }
 #webHome { border:0; padding:0; color:var(--ink); background:transparent; text-align:start; }
 #spotifyHeaderSlot, #spotifyToolbarSlot, #focusMusic, #checkUpdates { display:none !important; }
 #webDownloads { text-decoration:none; }
