@@ -164,6 +164,15 @@ class TestStudy(unittest.TestCase):
                 metadata = reader.metadata(collection["docs"][0]["id"], collection["scope"])
                 self.assertEqual(metadata["bookmarks"], {1: "Review"})
 
+            del manifest["desktopSession"]
+            manifest["openCollections"] = True
+            metadata = json.dumps(manifest).encode()
+            handoff.write_bytes(len(metadata).to_bytes(4, "big") + metadata + payload)
+            course_session = reader.import_folio(handoff)["librarySession"]
+            self.assertEqual(course_session["active"], 0)
+            self.assertEqual([tab["kind"] for tab in course_session["tabs"]], ["file", "folder"])
+            self.assertEqual([tab["notes"] for tab in course_session["tabs"]], [False, False])
+
 
 
     def setUp(self):

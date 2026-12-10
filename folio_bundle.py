@@ -77,7 +77,8 @@ def _extract(file, staging):
         seen.add(key)
     if file.read(1):
         raise ValueError("The Folio backup contains unexpected data.")
-    return state, hashlib.sha256(metadata).hexdigest(), manifest.get("desktopSession")
+    return (state, hashlib.sha256(metadata).hexdigest(), manifest.get("desktopSession"),
+            manifest.get("openCollections") is True)
 
 
 def _reading(raw, total):
@@ -238,7 +239,7 @@ def import_bundle(study, source, root, identifier):
             staging.mkdir()
             files.mkdir()
             with Path(source).open("rb") as archive:
-                state, digest, desktop_session = _extract(archive, files)
+                state, digest, desktop_session, open_collections = _extract(archive, files)
             destination = root / digest
             prepared = _prepare(study, state, staging, files, destination)
             groups = list(prepared.values())
@@ -259,6 +260,8 @@ def import_bundle(study, source, root, identifier):
     except (json.JSONDecodeError, UnicodeError, TypeError, OverflowError) as error:
         raise ValueError("The Folio backup contains invalid metadata.") from error
     result = {"path": str(groups[0][0]), "kind": groups[0][1], "count": len(groups)}
+    if desktop_session is None and open_collections and len(prepared) > 1:
+        desktop_session = {"active": 0, "tabs": [{"collection": key, "notes": False} for key in prepared]}
     if session := _desktop_session(desktop_session, prepared):
         result["librarySession"] = session
     return result
