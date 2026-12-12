@@ -2517,6 +2517,7 @@ function appendInk(event, gesture, isFinal = false) {
     inkLayer(gesture.sheet).content.append(gesture.preview);
   }
   const paths = gesture.eraserPath ? [gesture.eraserPath] : gesture.preview.children;
+  const chunkPen = stroke.linear && stroke.tool === "pen";
   const points = stroke.points;
   const previousLength = points.length;
   const samples = inkSamples(event);
@@ -2526,6 +2527,13 @@ function appendInk(event, gesture, isFinal = false) {
       const point = inkPoint(bounds, sample).map(value => Math.round(value * 10000) / 10000);
       const [x,y] = points[points.length - 1];
       if (x === point[0] && y === point[1]) continue;
+      // Keep the live SVG edit small even when a stroke has thousands of samples.
+      if (chunkPen && points.length % 64 === 0) {
+        const path = gesture.preview.lastElementChild;
+        path.setAttribute("d", gesture.pathData);
+        gesture.preview.append(path.cloneNode(false));
+        gesture.pathData = "M" + inkPosition([x, y], height);
+      }
       points.push(point);
       gesture.pathData += "L" + inkPosition(point, height);
     }
@@ -2546,7 +2554,8 @@ function appendInk(event, gesture, isFinal = false) {
     }
   }
   if (points.length !== previousLength) {
-    for (const path of paths) path.setAttribute("d", gesture.pathData);
+    if (chunkPen) gesture.preview.lastElementChild.setAttribute("d", gesture.pathData);
+    else for (const path of paths) path.setAttribute("d", gesture.pathData);
   }
 }
 
@@ -2728,7 +2737,7 @@ function eraseInk(doc, sheet, stroke, objectHits) {
 
 function finishInk(keep) {
   if (!activeInk) return;
-  const {sheet, doc, stroke, text, preview, pointer, mask, objectHits} = activeInk;
+  const {sheet, doc, stroke, text, preview, pointer, mask, objectHits, height} = activeInk;
   activeInk = null;
   if ($("pages").hasPointerCapture(pointer)) $("pages").releasePointerCapture(pointer);
   const keepPreview = webWindow && keep && sheet.isConnected && preview?.isConnected;
@@ -2747,8 +2756,14 @@ function finishInk(keep) {
         quote:"", body:"", rects:[], color:"amber", annotate:false};
       doc.notes.push(note);
       saveNote(doc, note);
-      if (keepPreview) preview.dataset.strokeId = note.id;
-      else drawMarks(doc, sheet);
+      if (keepPreview) {
+        if (stroke.tool === "pen" && preview.childElementCount > 1) {
+          const path = preview.firstElementChild;
+          path.setAttribute("d", inkPath(stroke.points, height, stroke.linear));
+          preview.replaceChildren(path);
+        }
+        preview.dataset.strokeId = note.id;
+      } else drawMarks(doc, sheet);
     }
   } else if (stroke.tool === "eraser") drawMarks(doc, sheet);
   clearSelection();
@@ -2761,8 +2776,10 @@ $("pages").addEventListener("pointerdown", event => {
     finishInk(false);
     return;
   }
-  if (activeInk || !event.isPrimary || event.button !== 0 ||
+  if (!event.isPrimary || event.button !== 0 ||
       (event.pointerType !== "pen" && !settings.handsDrawing)) return;
+  if (webWindow && activeInk?.pointerType === "touch" && event.pointerType === "pen") finishInk(false);
+  if (activeInk) return;
   const face = event.target.closest('.sheet-face[data-ready="true"]');
   if (!face) return;
   if ($("pages").classList.contains("reading-text-view") && drawTool !== "text") {
@@ -2813,11 +2830,14 @@ $("pages").addEventListener("pointerdown", event => {
   } catch {}
 }, true);
 $("pages").addEventListener("pointermove", event => {
-  if (activeInk?.pointer === event.pointerId) updateInk(event);
+  if (activeInk?.pointer !== event.pointerId) return;
+  if (activeInk.stroke.linear && activeInk.preview && event.buttons === 0 && event.pressure === 0) return;
+  updateInk(event);
 });
 $("pages").addEventListener("pointerup", event => {
   if (activeInk?.pointer !== event.pointerId) return;
-  updateInk(event, true);
+  // A Pencil lift can report a hover position away from its last contact.
+  if (!(activeInk.stroke.linear && activeInk.preview)) updateInk(event, true);
   finishInk(true);
 });
 for (const type of ["pointercancel", "lostpointercapture"]) $("pages").addEventListener(type, event => {
