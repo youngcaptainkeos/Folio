@@ -2505,6 +2505,11 @@ function inkPoint(bounds, event) {
           between((event.clientY - bounds.top) / bounds.height, 0, 1)];
 }
 
+function inkSamples(event) {
+  const samples = event.getCoalescedEvents?.();
+  return samples?.length ? samples : [event];
+}
+
 function appendInk(event, gesture, isFinal = false) {
   const {stroke, bounds, height} = gesture;
   if (gesture.mask && !gesture.mask.isConnected) previewEraserMask(gesture);
@@ -2514,7 +2519,7 @@ function appendInk(event, gesture, isFinal = false) {
   const paths = gesture.eraserPath ? [gesture.eraserPath] : gesture.preview.children;
   const points = stroke.points;
   const previousLength = points.length;
-  const samples = [...(event.getCoalescedEvents?.() || []), event];
+  const samples = inkSamples(event);
   if (stroke.linear) {
     for (const sample of samples) {
       if (points.length >= 4000) break;
@@ -2561,7 +2566,7 @@ function eraserObjects(doc, sheet) {
 
 function hitEraserObjects(event, gesture) {
   const {bounds, height, objects, objectHits} = gesture;
-  for (const sample of [...(event.getCoalescedEvents?.() || []), event]) {
+  for (const sample of inkSamples(event)) {
     const x = (sample.clientX - bounds.left) / bounds.width;
     const y = (sample.clientY - bounds.top) / bounds.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) continue;
@@ -2726,7 +2731,8 @@ function finishInk(keep) {
   const {sheet, doc, stroke, text, preview, pointer, mask, objectHits} = activeInk;
   activeInk = null;
   if ($("pages").hasPointerCapture(pointer)) $("pages").releasePointerCapture(pointer);
-  preview?.remove();
+  const keepPreview = webWindow && keep && sheet.isConnected && preview?.isConnected;
+  if (!keepPreview) preview?.remove();
   if (mask) {
     mask.parentElement?.querySelector(".draw-content").removeAttribute("mask");
     mask.remove();
@@ -2741,7 +2747,8 @@ function finishInk(keep) {
         quote:"", body:"", rects:[], color:"amber", annotate:false};
       doc.notes.push(note);
       saveNote(doc, note);
-      drawMarks(doc, sheet);
+      if (keepPreview) preview.dataset.strokeId = note.id;
+      else drawMarks(doc, sheet);
     }
   } else if (stroke.tool === "eraser") drawMarks(doc, sheet);
   clearSelection();

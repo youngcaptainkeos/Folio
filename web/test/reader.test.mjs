@@ -351,21 +351,35 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.getByRole("button", {name:"Pen", exact:true}).click();
     await drawGesture(.25, .46, .5);
     assert.equal(await penStrokes.count(), 2);
-    const stylusLivePath = await face.evaluate(() => {
-      const box = document.querySelector(".sheet-face[data-ready=true]").getBoundingClientRect();
-      const target = document.querySelector(".sheet-face[data-ready=true]");
-      const send = (type, fx, fy) => target.dispatchEvent(new PointerEvent(type, {
-        pointerId: 42, pointerType: "pen", isPrimary: true, button: 0, bubbles: true, cancelable: true,
-        clientX: box.left + box.width * fx, clientY: box.top + box.height * fy
-      }));
+    const stylus = await face.evaluate(target => {
+      const box = target.getBoundingClientRect();
+      const send = (type, fx, fy, coalesced) => {
+        const event = new PointerEvent(type, {
+          pointerId: 42, pointerType: "pen", isPrimary: true, button: 0, bubbles: true, cancelable: true,
+          clientX: box.left + box.width * fx, clientY: box.top + box.height * fy
+        });
+        if (coalesced) Object.defineProperty(event, "getCoalescedEvents", {
+          value: () => coalesced.map(x => ({clientX: box.left + box.width * x, clientY: event.clientY}))
+        });
+        target.dispatchEvent(event);
+      };
       send("pointerdown", .25, .49);
-      send("pointermove", .35, .49);
-      const preview = target.querySelectorAll(".pen-stroke")[2]?.getAttribute("d");
-      send("pointerup", .45, .49);
-      return preview;
+      const previousInk = target.querySelector(".pen-stroke");
+      const preview = target.querySelectorAll(".pen-stroke")[2];
+      send("pointermove", .27, .49, [.29, .35]);
+      const coalescedPath = preview.getAttribute("d");
+      send("pointermove", .4, .49);
+      const livePath = preview.getAttribute("d");
+      send("pointerup", .4, .49);
+      return {coalescedPath, livePath, savedPath: preview.getAttribute("d"),
+        keptPreview: preview.isConnected, keptPreviousInk: previousInk.isConnected};
     });
-    assert.match(stylusLivePath, /L/);
-    assert.doesNotMatch(stylusLivePath, /Q/);
+    assert.deepEqual([...stylus.coalescedPath.matchAll(/[ML]([\d.]+)/g)].map(match => Number(match[1])), [250, 290, 350]);
+    assert.match(stylus.livePath, /L400\.0000 /);
+    assert.doesNotMatch(stylus.livePath, /Q/);
+    assert.equal(stylus.savedPath, stylus.livePath);
+    assert.equal(stylus.keptPreview, true, "the visible pen stroke becomes the saved stroke");
+    assert.equal(stylus.keptPreviousInk, true, "saving a stroke keeps previous ink on screen");
     assert.equal(await penStrokes.count(), 3);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await page.locator("#drawSettingsToggle").click();
