@@ -2505,39 +2505,6 @@ function inkPoint(bounds, event) {
           between((event.clientY - bounds.top) / bounds.height, 0, 1)];
 }
 
-function appendLinearInk(gesture, point, isFinal) {
-  const {stroke, bounds, height} = gesture;
-  const points = stroke.points;
-  const last = points[points.length - 1];
-  const distance = (a, b) => Math.hypot(
-    (a[0] - b[0]) * bounds.width, (a[1] - b[1]) * bounds.height);
-  const step = distance(last, point);
-  const pending = gesture.pendingInkPoint;
-
-  // Hold only unusually large jumps. A return to the nearby path on the
-  // next sample identifies a stray point without smoothing genuine turns.
-  if (pending) {
-    const fromPending = distance(pending, point);
-    if (fromPending < .5 && !isFinal) return;
-    const jump = distance(last, pending);
-    gesture.pendingInkPoint = null;
-    if (step > jump / 3 || fromPending < jump * 2 / 3) {
-      points.push(pending);
-      gesture.pathData += "L" + inkPosition(pending, height);
-      if (!fromPending || points.length === 4000) return;
-    }
-  } else if (gesture.preview && !isFinal && points.length > 1 &&
-      step >= Math.max(12, 4 * distance(points[points.length - 2], last))) {
-    gesture.pendingInkPoint = point;
-    return;
-  }
-
-  const [x, y] = points[points.length - 1];
-  if (x === point[0] && y === point[1]) return;
-  points.push(point);
-  gesture.pathData += "L" + inkPosition(point, height);
-}
-
 function appendInk(event, gesture, isFinal = false) {
   const {stroke, bounds, height} = gesture;
   if (gesture.mask && !gesture.mask.isConnected) previewEraserMask(gesture);
@@ -2549,10 +2516,13 @@ function appendInk(event, gesture, isFinal = false) {
   const previousLength = points.length;
   const samples = [...(event.getCoalescedEvents?.() || []), event];
   if (stroke.linear) {
-    for (let index = 0; index < samples.length; index++) {
+    for (const sample of samples) {
       if (points.length >= 4000) break;
-      const point = inkPoint(bounds, samples[index]).map(value => Math.round(value * 10000) / 10000);
-      appendLinearInk(gesture, point, isFinal && index === samples.length - 1);
+      const point = inkPoint(bounds, sample).map(value => Math.round(value * 10000) / 10000);
+      const [x,y] = points[points.length - 1];
+      if (x === point[0] && y === point[1]) continue;
+      points.push(point);
+      gesture.pathData += "L" + inkPosition(point, height);
     }
   } else {
     const baseThreshold = gesture.pointerType === "pen" ? .25 / (window.devicePixelRatio || 1) : 2.5;
