@@ -351,21 +351,45 @@ test("reads local decks, saves study state, and transfers an offline collection"
     await page.getByRole("button", {name:"Pen", exact:true}).click();
     await drawGesture(.25, .46, .5);
     assert.equal(await penStrokes.count(), 2);
-    const stylusLivePath = await face.evaluate(() => {
-      const box = document.querySelector(".sheet-face[data-ready=true]").getBoundingClientRect();
-      const target = document.querySelector(".sheet-face[data-ready=true]");
-      const send = (type, fx, fy) => target.dispatchEvent(new PointerEvent(type, {
-        pointerId: 42, pointerType: "pen", isPrimary: true, button: 0, bubbles: true, cancelable: true,
-        clientX: box.left + box.width * fx, clientY: box.top + box.height * fy
-      }));
-      send("pointerdown", .25, .49);
-      send("pointermove", .35, .49);
-      const preview = target.querySelectorAll(".pen-stroke")[2]?.getAttribute("d");
-      send("pointerup", .45, .49);
-      return preview;
+    const stylus = await face.evaluate(target => {
+      const box = target.getBoundingClientRect();
+      const x = box.left + box.width * .3;
+      const y = box.top + box.height * .49;
+      const send = (type, dx, dy, samples) => {
+        const event = new PointerEvent(type, {
+          pointerId: 42, pointerType: "pen", isPrimary: true, button: 0, bubbles: true, cancelable: true,
+          clientX: x + dx, clientY: y + dy
+        });
+        if (samples) Object.defineProperty(event, "getCoalescedEvents", {
+          value: () => samples.map(([sampleX, sampleY]) => ({clientX:x + sampleX, clientY:y + sampleY}))
+        });
+        target.dispatchEvent(event);
+      };
+      const preview = () => target.querySelectorAll(".pen-stroke")[2].getAttribute("d");
+      send("pointerdown", 0, 0);
+      send("pointermove", 2, -2);
+      const initial = preview();
+      send("pointermove", -40, 35, [[-40, 35]]);
+      const whileJumping = preview();
+      send("pointermove", 4, -4);
+      const recovered = preview();
+      send("pointermove", 6, -2); // The point after a genuine quick reversal.
+      const turn = preview();
+      send("pointermove", 23, -5); // A fast movement that the next sample confirms.
+      send("pointermove", 27, -6);
+      const fast = preview();
+      send("pointermove", -36, 35);
+      send("pointerup", 27, -6);
+      return {initial, whileJumping, recovered, turn, fast, saved:preview()};
     });
-    assert.match(stylusLivePath, /L/);
-    assert.doesNotMatch(stylusLivePath, /Q/);
+    const segments = path => path.split("L").length - 1;
+    assert.equal(segments(stylus.initial), 1, "normal Pencil movement draws immediately");
+    assert.equal(stylus.whileJumping, stylus.initial, "a repeated stray sample never draws a connector");
+    assert.equal(segments(stylus.recovered), 2, "returning to the stroke discards the stray point");
+    assert.equal(segments(stylus.turn), 3, "a genuine turn remains visible");
+    assert.equal(segments(stylus.fast), 5, "a confirmed fast movement retains both points");
+    assert.equal(stylus.saved, stylus.fast, "a final excursion does not leak into saved ink");
+    assert.doesNotMatch(stylus.saved, /Q/);
     assert.equal(await penStrokes.count(), 3);
     await page.getByRole("button", {name:"Eraser", exact:true}).click();
     await page.locator("#drawSettingsToggle").click();
